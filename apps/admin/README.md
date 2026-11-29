@@ -14,7 +14,8 @@ Same design system and client as `apps/web`; sessions are separate. `/api/v1/*` 
 | `/deposits` | Held deposits: why each was held; credit to the company or send back, with a reason | compliance |
 | `/tickets`, `/tickets/[id]` | Support tickets: queue with due times and overdue flags, conversation, take, close | all staff |
 | `/invoices` | Fee invoices; waive with a reason (OTP) | fund manager, finance |
-| `/config` | Fee tariff (new version with OTP), rate policy, scoring method (read-only), templates for checklist items (lease, credit-inquiry form) | fund manager and others (read) |
+| `/config` | Fee tariff, rate policy and scoring method — each a new version with OTP (fund manager); templates for checklist items |
+| `/ops` | Ledger trial balance; blockchain transactions (process, retry); background jobs (run now); audit log and integrity check | finance, tokenisation, super admin, auditor | fund manager and others (read) |
 
 Not built yet: committee, terms and tokenisation queue, series control, payout runs, reconciliation, reports.
 

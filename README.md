@@ -46,7 +46,7 @@ npm run dev -w @tp/admin            # :3002 staff app (log in with a DEV_STAFF m
 ```
 
 `DATABASE_URL=pglite:./.pgdata` keeps the data between restarts. In development, uploads go to in-memory storage served by
-dev-only API routes, and any well-formed IBAN is accepted as the company's (never in staging or production).
+dev-only API routes, any well-formed IBAN is accepted as the company's, and `POST /api/v1/dev/cobank/deposit` simulates a bank transfer (none of this exists in staging or production).
 
 ## Quick start
 

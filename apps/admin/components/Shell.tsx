@@ -21,7 +21,8 @@ const NAV: [string | null, Item[]][] = [
     ["/applications", "درخواست‌های تأمین مالی", ["analyst", "fund_manager", "auditor", "super_admin"]],
   ]],
   ["مالی", [["/invoices", "صورتحساب‌ها", ["fund_manager", "finance_officer", "auditor", "super_admin"]]]],
-  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["fund_manager", "analyst", "finance_officer", "auditor", "super_admin"]]]],
+  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["fund_manager", "analyst", "finance_officer", "auditor", "super_admin"]],
+    ["/ops", "عملیات و ممیزی", ["finance_officer", "tokenisation_officer", "auditor", "super_admin"]]]],
 ];
 
 /** Staff layout: sign-in gate, staff-only gate, role-filtered sidebar. */

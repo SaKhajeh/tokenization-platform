@@ -1,6 +1,6 @@
 # User stories — what the platform supports today
 
-_Version 5 · 2026-11-29 · Based on the code on `main` (master plan v0.30). Stories marked **(API only)** work in the
+_Version 6 · 2026-11-29 · Based on the code on `main` (master plan v0.31). Every story now has a screen._ Stories marked **(API only)** work in the
 backend but have no screen yet. Update this document together with the code (01 §7)._
 
 Three groups use the platform: **companies that invest**, **companies that want financing (applicants)**, and **fund
@@ -25,14 +25,14 @@ flowchart TD
 - As a new user, I sign up with my mobile number (or email) and a 6-digit code; no password. This browser is remembered as my device.
 - As a user, I verify my national code against my mobile (Shahkar) before I can act for a company.
 - As a user who belongs to several companies, I switch between them from the header.
-- As a user, I see and revoke my logged-in devices. **(API only)**
+- As a user, I see my logged-in devices and sign any of them out.
 - Login codes and confirmation codes are throttled separately: confirming an action right after logging in, or two different actions in a row, is never refused.
 
 **Company and team**
 - As the first user, I register the company with its 11-digit national ID and become its admin.
 - As an admin, I choose what the company does here: invest, get financing, or both. When I choose financing I am told that credit assessment does not mean the fund will grant financing or services.
 - As an admin, I invite members (preparer, approver, viewer) by mobile or email with OTP; the code reaches them even if the server crashes right after the invitation. I can revoke an invitation.
-- As an admin, I change a member's role or suspend them. **(API only)**
+- As an admin, I change a member's role, suspend, reactivate or remove them, with OTP.
 - With two or more members, money actions need two people: one prepares, the other approves with OTP. A one-person company does both.
 
 **Company verification (KYB)**
@@ -129,11 +129,11 @@ flowchart TD
 
 **Technical expert** — files the visit report and records originals received.
 
-**Fund manager (the fund's CEO)** — decides on each limit after the compliance officer's referral: confirms the committee meeting was held and enters its date; sees both calculations, each period separately (the trial balance marked as not annualised), and the guarantee and facility ceilings for each collateral; may edit those numbers; accepts or declines with a comment, with OTP (never a round they prepared); **adjusts an issued limit** up or down by changing Rc/Ra/Re or the collateral class, with a live preview, a reason and OTP (the old limit is kept in history; the company is notified); **exempts a company from a fee in advance** (assessment or application fee, OTP; unpaid invoices are waived), or waives single invoices; publishes fee tariff versions (a fee can also be set to zero for everyone); uploads templates for checklist items (currently the credit-inquiry form only); approves large withdrawals (10 billion rials and above); edits the scoring method and rate policy **(API only)**.
+**Fund manager (the fund's CEO)** — decides on each limit after the compliance officer's referral: confirms the committee meeting was held and enters its date; sees both calculations, each period separately (the trial balance marked as not annualised), and the guarantee and facility ceilings for each collateral; may edit those numbers; accepts or declines with a comment, with OTP (never a round they prepared); **adjusts an issued limit** up or down by changing Rc/Ra/Re or the collateral class, with a live preview, a reason and OTP (the old limit is kept in history; the company is notified); **exempts a company from a fee in advance** (assessment or application fee, OTP; unpaid invoices are waived), or waives single invoices; publishes fee tariff versions (a fee can also be set to zero for everyone); uploads templates for checklist items (currently the credit-inquiry form only); approves large withdrawals (10 billion rials and above); edits the rate policy (rates, minimum spread, repayment order, VAT) and publishes new versions of the scoring method (every number of the workbook, validated), with OTP.
 
-**Finance officer** — takes withdrawals into the finance queue or rejects them, sends them through Jibit Cobank with OTP; sees invoices; trial balance **(API only)**.
+**Finance officer** — takes withdrawals into the finance queue or rejects them, sends them through Jibit Cobank with OTP; sees invoices and the ledger trial balance (balanced or not, balances per account).
 
-**Super admin and auditor** — staff roles from the command line, jobs, chain retries **(API only)**; read-only access and the audit-log check **(API only)**.
+**Super admin and auditor** — staff roles from the command line; the operations page: blockchain transactions (process now, retry failed), background jobs (run now), the audit log and its integrity check.
 
 ```mermaid
 flowchart TD

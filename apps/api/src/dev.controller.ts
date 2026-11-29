@@ -2,10 +2,11 @@
  * Local development only: stands in for MinIO when STORAGE_PROVIDER=memory, so the apps can upload and open files.
  * Registered only when APP_ENV=development and the storage is in memory (see app.module.ts); never in staging/prod.
  */
-import { Controller, Get, Inject, Param, Put, Req, Res } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, Inject, Param, Post, Put, Req, Res } from "@nestjs/common";
 import type { Request, Response } from "express";
 import { Public } from "./common/guards.js";
 import { MemoryStorage, STORAGE } from "./integrations/providers.js";
+import { COBANK, MockCobank } from "./integrations/cobank.js";
 
 @Controller("dev/storage")
 export class DevStorageController {
@@ -27,5 +28,25 @@ export class DevStorageController {
     if (!o) return res.status(404).end();
     res.setHeader("content-type", o.mime);
     res.send(o.data);
+  }
+}
+
+/**
+ * Development only (registered only when APP_ENV=development and the bank is the mock): simulates an incoming bank
+ * transfer, so the deposit screens can be tried locally. The next deposit poll (worker or admin) picks it up.
+ */
+@Controller("dev/cobank")
+export class DevCobankController {
+  constructor(@Inject(COBANK) private readonly cobank: MockCobank) {}
+
+  @Post("deposit")
+  @Public()
+  @HttpCode(201)
+  deposit(@Body() body: any) {
+    const ref = this.cobank.deposit({
+      payId: body?.pay_id ?? null, amount: BigInt(String(body?.amount ?? "0")), sourceIban: String(body?.source_iban ?? ""),
+      sourceName: body?.source_name ?? "واریزکننده", ...(body?.kyt ? { kyt: body.kyt } : {}),
+    });
+    return { reference: ref };
   }
 }

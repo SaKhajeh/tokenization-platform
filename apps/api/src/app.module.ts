@@ -48,7 +48,7 @@ import { LimitsService } from "./cases/limits.service.js";
 import { ReportService } from "./cases/report.service.js";
 import { TicketsService } from "./tickets/tickets.service.js";
 import { TicketsController } from "./tickets.controllers.js";
-import { DevStorageController } from "./dev.controller.js";
+import { DevCobankController, DevStorageController } from "./dev.controller.js";
 
 export interface AppDeps {
   config: AppConfig;
@@ -74,6 +74,7 @@ export class AppModule {
         PricingController, InvoicesController, CasesController, TicketsController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
+        ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
       ],
       // useFactory, not useValue: Nest serialises useValue providers into the module token,
       // which explodes on large objects such as a PGlite instance.

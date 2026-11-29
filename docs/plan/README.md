@@ -5,7 +5,7 @@ change as the code, so the plan always says what has been decided and what has b
 
 | Doc | Content | Last updated |
 |---|---|---|
-| `01-master-plan.md` | Decisions (D1–D27), roadmap, legal track, open questions, **deliverables log** (what was built, with test counts) | 2026-11-29 (v0.30) |
+| `01-master-plan.md` | Decisions (D1–D27), roadmap, legal track, open questions, **deliverables log** (what was built, with test counts) | 2026-11-29 (v0.31) |
 | `02-prd-v1.md` | Phase 1 requirements (FR IDs; **(built)** marks what exists), state machines, business rules, permissions | 2026-11-25 (v1.1) |
 | `03-data-model-and-api.md` | Tables, ledger posting map, jobs, REST API, contract interfaces | 2026-11-25 |
 | `04-integrations-jibit.md` | Jibit endpoints per flow, data model additions, jobs, open questions | 2026-11-04 (v0.2) |

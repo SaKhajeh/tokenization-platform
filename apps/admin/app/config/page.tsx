@@ -4,6 +4,8 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { ACTIVITY_FA, Button, COLLATERAL_FA, Card, JalaliDateInput, KV, Tabs, TextArea, TextInput, Toast, dec, fa, jdate, jdatetime, latin, pct, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { CASE_CHECKLIST } from "@tp/domain/caseFile";
+import { PolicyEditor } from "@/components/config/PolicyEditor";
+import { MethodEditor } from "@/components/config/MethodEditor";
 import { useStaff } from "@/lib/me";
 
 interface Tariff { version: number; effective_from: string; assessment_fee_tehran: string; assessment_fee_outside: string; application_fee: string; servicing_fee_bps: number; investor_fee_bps: number; platform_share_bps: number; note: string | null; created_at: string }
@@ -75,7 +77,8 @@ export default function Config() {
         {tab === "policy" && (
           <Card title="سیاست نرخ (پیش‌فرض‌ها؛ هر سری می‌تواند تغییر دهد)">
             <ErrorBanner error={p.error} />
-            {p.data && <KV rows={[
+            {!p.error && !p.data?.rate_basis && <p className="t-muted">هنوز سیاست نرخی ثبت نشده است.</p>}
+            {p.data?.rate_basis && <KV rows={[
               ["مبنای نرخ", p.data.rate_basis === "monthly" ? "ماهانه" : "سالانه"], ["نرخ متقاضی", pct(Number(p.data.default_applicant_rate), 2)],
               ["نرخ سرمایه‌گذار", pct(Number(p.data.default_investor_rate), 2)], ["حداقل فاصله‌ی نرخ", p.data.min_spread ? pct(Number(p.data.min_spread), 2) : "—"],
               ["ترتیب بازپرداخت", ({ fund_first: "ابتدا سهم صندوق", investors_first: "ابتدا سرمایه‌گذاران", pro_rata: "نسبی" } as Record<string, string>)[p.data.waterfall_order]],
@@ -83,6 +86,8 @@ export default function Config() {
             ]} />}
           </Card>
         )}
+        {tab === "policy" && has("fund_manager") && !p.error && <PolicyEditor policy={p.data ?? null} onSaved={() => { p.reload(); setToast("سیاست نرخ جدید ثبت شد"); }} />}
+        {tab === "method" && m.data && has("fund_manager") && <MethodEditor method={m.data as any} onSaved={() => { m.reload(); setToast("نسخه‌ی جدید روش محاسبه منتشر شد"); }} />}
         {tab === "method" && m.data && (
           <div className="stack">
             <Card title={`روش محاسبه — نسخه‌ی ${fa(m.data.version)}`}>

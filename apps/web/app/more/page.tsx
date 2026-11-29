@@ -3,11 +3,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Button, Card, ORG_ROLE_FA, Select, Status, TextInput, latin } from "@tp/ui";
+import { Button, Card, ORG_ROLE_FA, Select, Status, TextInput, jdatetime, latin } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 
-interface Member { id: string; role: string; status: string; full_name: string | null; mobile: string | null; email: string | null }
+interface Member { id: string; user_id: string; role: string; status: string; full_name: string | null; mobile: string | null; email: string | null }
+interface Device { id: string; label: string | null; first_seen_at: string; last_seen_at: string; revoked_at: string | null; current: boolean }
 
 /** «بیشتر»: organisation, members and invitations (FR-ORG-3), settings, sign out. */
 export default function MorePage() {
@@ -16,6 +17,13 @@ export default function MorePage() {
   const router = useRouter();
   const { me, org } = useMe();
   const members = useQuery(org ? `members:${org.id}` : null, () => api.get<Member[]>("/orgs/current/members"));
+  const devices = useQuery("devices", () => api.get<Device[]>("/me/devices"));
+  const change = useAction(async (_k, m: Member, body: { role?: string; status?: string }) => {
+    await stepUp("PATCH", `/orgs/current/members/${m.id}`, body, { title: body.status === "removed" ? "حذف عضو" : body.status === "suspended" ? "تعلیق عضو" : body.status === "active" ? "فعال‌سازی عضو" : "تغییر نقش عضو",
+      summary: <span>{m.full_name ?? m.mobile ?? m.email}</span> });
+    members.reload();
+  });
+  const signOut = useAction(async (_k, id: string) => { await api.del(`/me/devices/${id}`); devices.reload(); });
   const [dest, setDest] = useState("");
   const [role, setRole] = useState("preparer");
   const [invited, setInvited] = useState<string | null>(null);
@@ -49,11 +57,39 @@ export default function MorePage() {
             <div style={{ marginTop: 12 }}><Button variant="outline" onClick={async () => { await api.logout(); router.replace("/login"); }}>خروج</Button></div>
           </Card>
         </div>
+        <Card title="دستگاه‌های وارد شده">
+          <ErrorBanner error={devices.error ?? signOut.error} />
+          <ul className="list">{devices.data?.filter((d) => !d.revoked_at).map((d) => (
+            <li key={d.id}>
+              <span><span className="t-small">{d.label ? d.label.slice(0, 60) : "مرورگر"}</span><div className="t-small t-muted">آخرین استفاده {jdatetime(d.last_seen_at)}</div></span>
+              {d.current ? <span className="chip chip-info">همین دستگاه</span> : <Button size="sm" variant="ghost" onClick={() => signOut.run(d.id)}>خروج این دستگاه</Button>}
+            </li>
+          ))}</ul>
+          <p className="t-small t-muted">اگر دستگاهی را نمی‌شناسید، از آن خارج شوید؛ ورود دوباره با رمز یکبارمصرف لازم می‌شود.</p>
+        </Card>
         <Card title="اعضای سازمان">
           <ErrorBanner error={members.error} />
-          <ul className="list">{members.data?.map((m) => (
-            <li key={m.id}><span>{m.full_name ?? <span className="ltr">{m.mobile ?? m.email}</span>}</span><span className="row"><span>{ORG_ROLE_FA[m.role] ?? m.role}</span>{m.status !== "active" && <span className="chip chip-neutral">{m.status}</span>}</span></li>
-          ))}</ul>
+          <ErrorBanner error={change.error} />
+          <ul className="list">{members.data?.filter((m) => m.status !== "removed").map((m) => {
+            const self = m.user_id === me?.id;
+            return (
+              <li key={m.id} style={{ flexWrap: "wrap" }}>
+                <span>{m.full_name ?? <span className="ltr">{m.mobile ?? m.email}</span>}{self && <span className="t-small t-muted"> (شما)</span>}</span>
+                <span className="row">
+                  {isAdmin && !self ? (
+                    <select className="select" style={{ minHeight: 34, width: "auto" }} aria-label="نقش" value={m.role} onChange={(e) => change.run(m, { role: e.target.value })}>
+                      {Object.entries(ORG_ROLE_FA).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                    </select>
+                  ) : <span>{ORG_ROLE_FA[m.role] ?? m.role}</span>}
+                  {m.status === "suspended" && <span className="chip chip-warning">معلق</span>}
+                  {isAdmin && !self && (m.status === "active"
+                    ? <Button size="sm" variant="ghost" onClick={() => change.run(m, { status: "suspended" })}>تعلیق</Button>
+                    : <Button size="sm" variant="ghost" onClick={() => change.run(m, { status: "active" })}>فعال‌سازی</Button>)}
+                  {isAdmin && !self && <Button size="sm" variant="ghost" onClick={() => change.run(m, { status: "removed" })}>حذف</Button>}
+                </span>
+              </li>
+            );
+          })}</ul>
           {isAdmin && (
             <form className="stack" style={{ marginTop: 16 }} onSubmit={(e) => { e.preventDefault(); void invite.run(); }}>
               <div className="fieldset-grid">
