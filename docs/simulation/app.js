@@ -28,7 +28,7 @@ function fresh() {
     org: { name: "شرکت فناوران حسگر", nid: "10320145678", purposes: { invest: true, financing: true }, kyb: "not_started", bank: null, balance: 0n, hold: 0n, paymentId: "4012300987" },
     tariff: { feeTehran: 200000000n, feeOutside: 150000000n, appFee: 50000000n },
     exempt: { case_submission: false, after_screening: false },
-    figures: { tb: 160000, y: [310000, 205000, 138000, 90000] },
+    figs: {}, docs: {}, cfTab: "form", statementType: {},
     kase: { state: "none", sections: 0, docs: 0, docsTotal: 0, letterSigned: false, feePaid: false, returned: false, analyst: null, locked: false, visit: null, originals: false },
     score: { activity: "production_line", rc: "0.9", ra: "0.8", re: "0.7", tbChecked: false, result: null },
     round: null, limit: null, app: null, withdrawal: null, wd: null,
@@ -40,14 +40,21 @@ const tbPeriod = () => T.trialBalancePeriod(S.date);
 const log = (who, text, sys) => S.log.unshift({ who, text, sys, at: jd(S.date) });
 
 /* ---------------------------------------------------------------- the engine: calculation A and B */
-function year(sales) { return T.toFinancialYear({ cash: "116000", tangibleFixed: "141500", payables: "60000", longLoans: "62500", capital: "135000", sales: String(sales), cogs: String(Math.round(sales * 0.85)) }); }
+const SAMPLE_SALES = [160000, 310000, 205000, 138000, 90000]; // trial balance, then Y0..Y3 (million rials)
+function sample(sales) { return { cash: 116000, tangibleFixed: 141500, payables: 60000, longLoans: 62500, capital: 135000, sales, cogs: Math.round(sales * 0.85) }; }
+/** Periods asked for: the current-year trial balance (not in spring), then four years of statements. */
+function periods() { const L = latest(); return [...(tbPeriod() ? [L + 1] : []), L, L - 1, L - 2, L - 3]; }
+function ensureFigs() { const L = latest(); [L + 1, L, L - 1, L - 2, L - 3].forEach((y, i) => { if (!S.figs[y]) S.figs[y] = sample(SAMPLE_SALES[i]); }); }
+function yearOf(y) { ensureFigs(); const f = S.figs[y]; return T.toFinancialYear(Object.fromEntries(T.FINANCIAL_FIELDS.map((k) => [k, String(Math.round(f[k] || 0))]))); }
+function stmt(y) { return T.statement(yearOf(y)); }
+const isTb = (y) => y === latest() + 1;
 function calc() {
   const v2 = { ...T.DEFAULT_SCORING_METHOD, ...T.SCORING_METHOD_V2_CHANGES, version: 2 };
   const g = { rc: Number(S.score.rc), ra: Number(S.score.ra), re: Number(S.score.re) };
   const L = latest();
-  const run = (sales, ys) => { try { return { r: T.scoreCase({ activityType: S.score.activity, years: sales.map(year), guarantee: g }, v2), ys }; } catch (e) { return { err: e.problems || [String(e)] }; } };
-  const a = run(S.figures.y, [L, L - 1, L - 2, L - 3]);
-  const b = tbPeriod() ? run([S.figures.tb, ...S.figures.y.slice(0, 3)], [L + 1, L, L - 1, L - 2]) : { err: ["در بهار تراز آزمایشی پذیرفته نمی‌شود"] };
+  const run = (ys) => { try { return { r: T.scoreCase({ activityType: S.score.activity, years: ys.map(yearOf), guarantee: g }, v2), ys }; } catch (e) { return { err: e.problems || [String(e)] }; } };
+  const a = run([L, L - 1, L - 2, L - 3]);
+  const b = tbPeriod() ? run([L + 1, L, L - 1, L - 2]) : { err: ["در بهار تراز آزمایشی پذیرفته نمی‌شود"] };
   const bHigher = !!(a.r && b.r && b.r.creditLimit > a.r.creditLimit);
   const chosen = bHigher && S.score.tbChecked ? "b" : "a";
   return { a, b, bHigher, chosen, pick: chosen === "b" ? b.r : a.r };
@@ -139,37 +146,36 @@ function screen() {
         log("company", "حساب بانکی با رمز یکبارمصرف اضافه و خودکار تأیید شد", `واریز ${toman(d)} با شناسه‌ی پرداخت تأیید و به موجودی اضافه شد (دفتر کل دوطرفه)`);
         go(S.org.purposes.financing ? "caseFill" : "next"); }]] };
     case "caseFill": case "fix": {
-      const L = latest(), tb = tbPeriod();
-      const slots = T.expectedSlots({ people: [{ national_id: "0012345678", name: "سارا احمدی", roles: ["ceo", "board", "shareholder"] }, { national_id: "0712345671", name: "رضا کریمی", roles: ["board", "shareholder"] }], latestFiscalYear: L, locations: [{ id: "L1", usage: "head_office", address: "تهران" }], banks: [{ id: "B1", name: "ملت" }], trialBalanceDue: !!tb });
-      k.docsTotal = slots.filter((x) => x.required === "yes").length;
+      const L = latest(), tb = tbPeriod(); ensureFigs();
+      const slots = caseSlots();
+      const req = slots.filter((x) => x.required === "yes");
+      const done = (x) => { const d = S.docs[x.code + "|" + x.slotKey]; return d && !d.needsFix && (d.file || d.alt || d.na); };
+      k.docs = req.filter(done).length; k.docsTotal = req.length;
+      const optOpen = slots.filter((x) => x.required !== "yes" && !done(x)).length;
+      const unbalanced = periods().filter((y) => stmt(y).balanceDifference !== 0);
       const fee = S.exempt.case_submission ? 0n : S.tariff.feeTehran;
       const blockers = [];
       if (k.sections < 9) blockers.push(`فرم اطلاعات: ${fa(9 - k.sections)} بخش ناقص`);
-      if (k.docs < k.docsTotal) blockers.push(`مدارک: ${fa(k.docsTotal - k.docs)} مورد بارگذاری نشده`);
-      if (!S.figuresIn) blockers.push(tb ? "ارقام تراز آزمایشی و چهار سال صورت مالی" : "ارقام چهار سال صورت مالی");
+      if (k.docs < k.docsTotal) blockers.push(`مدارک الزامی: ${fa(k.docsTotal - k.docs)} مورد بارگذاری نشده`);
+      if (optOpen) blockers.push(`مدارک اختیاری: برای ${fa(optOpen)} مورد فایل بارگذاری کنید یا «ندارم» بزنید`);
+      if (!S.figuresIn) blockers.push(`ارقام مالی ذخیره نشده است (${tb ? "تراز آزمایشی و " : ""}چهار سال صورت مالی)`);
+      if (unbalanced.length) blockers.push(`ارقام دوره‌ی ${unbalanced.map(fa).join("، ")} تراز نیست`);
       if (!k.letterSigned) blockers.push("درخواست‌نامه امضا نشده است");
       if (fee > 0n && !k.feePaid) blockers.push(`کارمزد ارزیابی (${toman(fee)}) پرداخت نشده است`);
-      if (S.step === "fix" && !k.fixed) blockers.push("مدرک برگشتی (گواهی ثنا) اصلاح نشده است");
+      const tabs = [["form", "فرم اطلاعات"], ["figs", "ارقام مالی"], ["docs", `مدارک (${fa(k.docs)}/${fa(k.docsTotal)})`], ["submit", "ارسال"]];
+      const tabBody = { form: formTab(), figs: figsTab(), docs: docsTab(slots), submit: submitTab(fee, blockers) }[S.cfTab];
       return { body: `<p class="note">${esc(T.ASSESSMENT_DISCLAIMER_FA)}</p>
-        ${S.step === "fix" ? `<div class="warn">صندوق «گواهی ثنا — رضا کریمی» را برای اصلاح برگرداند: «تصویر خوانا نیست».</div><button class="btn sec" data-a="fixDoc">بارگذاری دوباره‌ی مدرک</button>` : ""}
-        <div class="grid3"><div class="box"><b>فرم اطلاعات</b><p>${fa(k.sections)} از ۹ بخش</p><button class="btn sec" data-a="sections">تکمیل همه‌ی بخش‌ها (نمونه)</button></div>
-        <div class="box"><b>مدارک</b><p>${fa(k.docs)} از ${fa(k.docsTotal)} مورد الزامی</p><button class="btn sec" data-a="docs">بارگذاری همه (نمونه)</button>
-          <p class="muted sm">شامل اظهارنامه‌ی مالیاتی ۴ سال (یا نامه با دلیل)، شناسنامه همه‌ی صفحات و کارت ملی پشت و رو، ${tb ? "تراز آزمایشی شش‌ستونی در سه سطح، " : ""}کاتالوگ الزامی، راهنمای اعتباریتو.</p></div>
-        <div class="box"><b>ارقام مالی (میلیون ریال)</b>
-          ${tb ? `<label class="lb sm">فروش در تراز آزمایشی (${fa(tb.label)})<input class="in ltr" data-fig="tb" value="${S.figures.tb}"></label>` : `<p class="muted sm">بهار: تراز آزمایشی پذیرفته نمی‌شود؛ فقط چهار سال.</p>`}
-          ${S.figures.y.map((v, i) => `<label class="lb sm">فروش صورت مالی ${fa(L - i)}<input class="in ltr" data-fig="y${i}" value="${v}"></label>`).join("")}
-          <button class="btn sec" data-a="figs">ثبت ارقام</button></div></div>
-        <div class="row">${k.letterSigned ? `<span class="chip ok">درخواست‌نامه امضا شد</span>` : `<button class="btn sec" data-a="letter">امضای درخواست‌نامه (رمز یکبارمصرف)</button>`}
-        ${fee === 0n ? `<span class="chip ok">${S.exempt.case_submission ? "معاف از کارمزد ارزیابی" : "بدون کارمزد"}</span>` : k.feePaid ? `<span class="chip ok">کارمزد پرداخت شد</span>` : `<button class="btn sec" data-a="fee">پرداخت کارمزد از موجودی (${toman(fee)})</button>`}</div>
-        ${blockers.length ? `<div class="warn"><b>پیش از ارسال:</b><ul>${blockers.map((b) => `<li>${b}</li>`).join("")}</ul></div>` : `<div class="okbox">پرونده آماده‌ی ارسال است.</div>`}`,
-        actions: [[S.step === "fix" ? "ارسال دوباره (رمز یکبارمصرف)" : "ارسال پرونده با تعهدنامه (رمز یکبارمصرف)", () => { if (blockers.length) return toast("موارد مانع ارسال برطرف نشده است");
-          const again = S.step === "fix"; S.kase.state = again ? "resubmitted" : "submitted"; log("company", again ? "پرونده دوباره ارسال شد" : "پرونده با تعهدنامه ارسال شد", "در صف کارشناسان اعتباری؛ مدیر اعتبارات می‌تواند واگذار کند"); go("review"); }]] };
+        ${S.step === "fix" ? `<div class="warn">صندوق «گواهی ثنا — رضا کریمی» را برگرداند: «تصویر خوانا نیست». در زبانه‌ی مدارک دوباره بارگذاری کنید.</div>` : ""}
+        <div class="tabs">${tabs.map(([t, l]) => `<button class="tab ${S.cfTab === t ? "on" : ""}" data-tab="${t}">${l}</button>`).join("")}</div>${tabBody}`,
+        actions: S.cfTab === "submit" ? [[S.step === "fix" ? "ارسال دوباره (رمز یکبارمصرف)" : "ارسال پرونده با تعهدنامه (رمز یکبارمصرف)", () => { if (blockers.length) return toast("موارد مانع ارسال برطرف نشده است");
+          const again = S.step === "fix"; S.kase.state = again ? "resubmitted" : "submitted"; S.cfTab = "form"; log("company", again ? "پرونده دوباره ارسال شد" : "پرونده با تعهدنامه ارسال شد", "در صف کارشناسان اعتباری؛ مدیر اعتبارات می‌تواند واگذار کند"); go("review"); }]]
+          : [["زبانه‌ی بعد", () => { S.cfTab = tabs[tabs.findIndex((t) => t[0] === S.cfTab) + 1][0]; render(); }, "ghost"]] };
     }
     case "review": return { body: `<p>کارشناس هر مدرک را در نمایشگر کنار فهرست می‌بیند (هر بار نمایش در سابقه‌ی دسترسی ثبت می‌شود) و هر بخش فرم را می‌پذیرد یا برمی‌گرداند.</p>
       ${S.kase.analyst ? `<p class="sm">کارشناس مسئول: <b>${esc(S.kase.analyst)}</b> (واگذاری مدیر اعتبارات)</p>` : ""}
       ${!S.kase.returned ? `<p class="muted sm">برای دیدن مسیر بازگشت، یک مدرک را «نیاز به اصلاح» بزنید.</p>` : ""}`,
       actions: [["پذیرش همه و «مدارک کامل است»", () => { S.kase.state = "documents_complete"; log("analyst", "مدارک و فرم پذیرفته شد", "مرحله‌ی بازدید و ارقام"); go("figures"); }],
-        ...(!S.kase.returned ? [["یک مدرک «نیاز به اصلاح» و بازگرداندن", () => { S.kase.returned = true; S.kase.state = "returned"; log("analyst", "گواهی ثنا برای اصلاح برگشت", "پیامک و کار برای شرکت"); go("fix"); }, "ghost"]] : [])] };
+        ...(!S.kase.returned ? [["یک مدرک «نیاز به اصلاح» و بازگرداندن", () => { S.kase.returned = true; S.kase.state = "returned"; const key = Object.keys(S.docs).find((q) => q.startsWith("1-7|person:0712345671")) || "1-7|person:0712345671"; S.docs[key] = { needsFix: true }; S.cfTab = "docs"; log("analyst", "گواهی ثنا برای اصلاح برگشت", "پیامک و کار برای شرکت"); go("fix"); }, "ghost"]] : [])] };
     case "figures": return { body: `<p>کارشناس ارقام اظهارشده را با صورت‌های مالی بارگذاری‌شده تطبیق می‌دهد؛ هر تغییر با دلیل و نگه‌داشتن رقم اولیه ثبت می‌شود. پیش از محاسبه، ارقام قفل می‌شوند.</p>`,
       actions: [["تأیید و قفل ارقام", () => { S.kase.locked = true; log("analyst", "ارقام تأییدشده قفل شد"); go("visitPropose"); }]] };
     case "visitPropose": return { body: `<label class="lb">تاریخ پیشنهادی<input class="in ltr" value="${jd(new Date(Date.parse(S.date) + 86400000 * 3).toISOString().slice(0, 10))}"></label><label class="lb">بازدیدکننده<select class="in"><option>کارشناس فنی</option></select></label>
@@ -227,6 +233,54 @@ function screen() {
       <p class="muted sm">از «ابزارهای صندوق» در کنار صفحه می‌توانید تغییر حد، معافیت کارمزد، واگذاری پرونده و برداشت را هم امتحان کنید.</p>`, actions: [["شروع دوباره", () => { const d = S.date; S = fresh(); S.date = d; render(); }]] };
   }
 }
+
+function caseSlots() {
+  return T.expectedSlots({ people: [{ national_id: "0012345678", name: "سارا احمدی", roles: ["ceo", "board", "shareholder"] }, { national_id: "0712345671", name: "رضا کریمی", roles: ["board", "shareholder"] }],
+    latestFiscalYear: latest(), locations: [{ id: "L1", usage: "head_office", address: "تهران" }, { id: "L2", usage: "factory", address: "سیمین‌دشت" }], banks: [{ id: "B1", name: "ملت", account_no: "1234567890" }], trialBalanceDue: !!tbPeriod() });
+}
+const SECTIONS_FA = ["۱. اطلاعات عمومی", "۲. وضعیت دانش‌بنیانی", "۳. محل‌های فعالیت", "۴. هیئت‌مدیره و سهامداران", "۴ب. سوابق مدیران", "۵. نیروی انسانی", "۶. شرکت و محصولات", "۷. بانک‌ها، تسهیلات و ضمانت‌نامه‌ها", "۸. مجوزها، قراردادها و دارایی‌ها"];
+function formTab() {
+  return `<p class="muted sm">نه بخش؛ هر بخش هنگام نوشتن بررسی می‌شود و موارد ناقص را نشان می‌دهد. اطلاعات ثبتی از احراز هویت پیش‌پر است.</p>
+    <ul class="list">${SECTIONS_FA.map((t, i) => `<li><span>${t}</span>${i < S.kase.sections ? `<span class="chip ok">کامل</span>` : `<span class="chip">ناقص</span>`}</li>`).join("")}</ul>
+    <button class="btn sec" data-a="sections">تکمیل همه‌ی بخش‌ها با داده‌ی نمونه</button>`;
+}
+function figsTab() {
+  const ps = periods(), tb = tbPeriod();
+  const head = (y) => (isTb(y) ? `تراز آزمایشی ${fa(y)}<div class="muted sm" style="font-weight:400">${fa(tb.label)}</div>` : `صورت مالی ${fa(y)}`);
+  const val = (y, k) => Math.round(S.figs[y][k] || 0);
+  return `<p class="muted sm">ارقام به <b>میلیون ریال</b> و بدون اعشار، مطابق صورت مالی (و برای سال جاری، تراز آزمایشی بدون تبدیل به سالانه). زیان با علامت منفی. ${tb ? "" : "بهار: تراز آزمایشی پذیرفته نمی‌شود؛ فقط چهار سال."} مقادیر نمونه را می‌توانید تغییر دهید.</p>
+    <div class="scroll"><table class="t fin"><thead><tr><th>قلم</th>${ps.map((y) => `<th class="${isTb(y) ? "tbh" : ""}">${head(y)}</th>`).join("")}</tr></thead><tbody>
+    ${T.FIN_GROUPS.map(([g, rows]) => `<tr class="grp"><td colspan="${ps.length + 1}">${g}</td></tr>${rows.map(([k, l]) => `<tr><td>${l}</td>${ps.map((y) => `<td><input class="in fig" data-ff="${y}:${k}" value="${val(y, k)}"></td>`).join("")}</tr>`).join("")}`).join("")}
+    <tr class="grp"><td colspan="${ps.length + 1}">جمع‌ها (محاسبه‌ی خودکار)</td></tr>
+    ${T.FIN_TOTALS.map(([k, l]) => `<tr class="tot"><td>${l}</td>${ps.map((y) => { const v = Math.round(stmt(y)[k]); return `<td class="n ${k === "balanceDifference" && v !== 0 ? "badc" : ""}">${fa(v.toLocaleString("en").replace(/,/g, "٬"))}</td>`; }).join("")}</tr>`).join("")}
+    </tbody></table></div>
+    <button class="btn sec" data-a="figs">ذخیره‌ی ارقام</button>`;
+}
+function docsTab(slots) {
+  const groups = []; for (const x of slots) { const g = groups.find((q) => q.code === x.code); if (g) g.slots.push(x); else groups.push({ code: x.code, slots: [x] }); }
+  const item = (code) => T.CASE_CHECKLIST.find((c) => c.code === code);
+  const tb = tbPeriod();
+  return `<p class="muted sm">PDF، تصویر، Word یا Excel تا ۲۰ مگابایت؛ برای هر شخص، سال، محل و حساب یک جای جدا. هر فایل جداگانه بررسی می‌شود.</p>
+    <button class="btn sec" data-a="docs">بارگذاری همه با فایل نمونه</button>
+    ${groups.map((g) => { const it = item(g.code); return `<div class="doc"><div class="row-b"><b>${it.title} <span class="muted sm ltr">${g.code}</span></b><span>${it.required === "if_available" ? `<span class="chip">در صورت وجود</span>` : ""}${it.originalRequired ? ` <span class="chip">اصل در بازدید</span>` : ""}</span></div>
+      ${it.guidance ? `<div class="muted sm">${esc(it.guidance)}</div>` : ""}
+      ${g.code === "3-2" && tb ? `<div class="sm" style="color:var(--brand2)">دوره‌ی تراز: ${fa(tb.label)}</div>` : ""}
+      ${it.howTo ? `<details class="sm"><summary>راهنمای دریافت گزارش از اعتباریتو</summary><ol>${it.howTo.map((h) => `<li>${esc(h)}</li>`).join("")}</ol></details>` : ""}
+      ${g.slots.map((x) => { const key = x.code + "|" + x.slotKey, d = S.docs[key];
+        const st = !d ? `<span class="chip">بارگذاری نشده</span>` : d.needsFix ? `<span class="chip bad">نیاز به اصلاح</span>` : d.na ? `<span class="chip">ندارم</span>` : d.alt ? `<span class="chip warnc">نامه به جای مدرک: ${esc(T.NO_TAX_RETURN_REASON_FA[d.alt])}</span>` : `<span class="chip ok">${esc(d.file)}</span>`;
+        return `<div class="slot"><span>${esc(x.label)}</span><span class="row">${st}
+          <button class="btn sm2 ${d && !d.needsFix ? "ghost" : ""}" data-up="${key}">${d && !d.needsFix ? "تغییر فایل" : "بارگذاری"}</button>
+          ${x.required !== "yes" && !d ? `<button class="btn sm2 ghost" data-na="${key}">ندارم</button>` : ""}
+          ${it.altLetterReasons && !d ? `<select class="in sel" data-alt="${key}"><option value="">اظهارنامه ندارم؛ نامه با دلیل…</option>${it.altLetterReasons.map((r) => `<option value="${r}">${esc(T.NO_TAX_RETURN_REASON_FA[r])}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}
+    </div>`; }).join("")}`;
+}
+function submitTab(fee, blockers) {
+  const k = S.kase;
+  return `<div class="row">${k.letterSigned ? `<span class="chip ok">درخواست‌نامه امضا شد</span>` : `<button class="btn sec" data-a="letter">امضای درخواست‌نامه (رمز یکبارمصرف)</button>`}
+    ${fee === 0n ? `<span class="chip ok">${S.exempt.case_submission ? "معاف از کارمزد ارزیابی" : "بدون کارمزد"}</span>` : k.feePaid ? `<span class="chip ok">کارمزد پرداخت شد</span>` : `<button class="btn sec" data-a="fee">پرداخت کارمزد از موجودی (${toman(fee)})</button>`}</div>
+    ${blockers.length ? `<div class="warn"><b>پیش از ارسال:</b><ul>${blockers.map((b) => `<li>${b}</li>`).join("")}</ul></div>` : `<div class="okbox">پرونده آماده‌ی ارسال است.</div>`}`;
+}
+function readFigs() { document.querySelectorAll("[data-ff]").forEach((i) => { const [y, k] = i.dataset.ff.split(":"); const v = Number(String(i.value).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/[^\d-]/g, "")); S.figs[y][k] = isFinite(v) ? v : 0; }); }
 function decideFm(decision) {
   if (!document.getElementById("mt").checked) return toast("ابتدا برگزاری جلسه‌ی کمیته را تأیید کنید");
   const pick = S.score.result.pick; const computed = BigInt(R(pick.creditLimit));
@@ -246,8 +300,8 @@ function tools() {
   if (["submitted", "resubmitted", "document_review", "returned"].includes(S.kase.state)) t.push(["creditmgr", "واگذاری پرونده به کارشناس", "واگذاری", () => { S.kase.analyst = "کارشناس اعتباری ۲"; log("creditmgr", "پرونده به «کارشناس اعتباری ۲» واگذار شد"); render(); }]);
   if (S.limit) t.push(["fm", "تغییر حد: Ra=۰٫۶ و وثیقه‌ی ملکی درجه ۱", "اعمال", () => {
     const v2 = { ...T.DEFAULT_SCORING_METHOD, ...T.SCORING_METHOD_V2_CHANGES, version: 2 }; const c = S.score.result;
-    const years = c.chosen === "b" ? [S.figures.tb, ...S.figures.y.slice(0, 3)] : S.figures.y;
-    const r = T.scoreCase({ activityType: S.score.activity, years: years.map(year), guarantee: { rc: Number(S.score.rc), ra: 0.6, re: Number(S.score.re) } }, v2);
+    const L = latest(); const ys = c.chosen === "b" ? [L + 1, L, L - 1, L - 2] : [L, L - 1, L - 2, L - 3];
+    const r = T.scoreCase({ activityType: S.score.activity, years: ys.map(yearOf), guarantee: { rc: Number(S.score.rc), ra: 0.6, re: Number(S.score.re) } }, v2);
     const before = S.limit.limit; S.limit.limit = BigInt(R(r.guarantee.ceiling.mortgage_1)); S.limit.collateral = "mortgage_1"; S.limit.norm = (BigInt(R(r.normCeiling)) * BigInt(R(r.guarantee.ceiling.mortgage_1))) / BigInt(R(r.guarantee.ceiling.cheque));
     log("fm", `حد بازنگری شد: ${short(before)} ← ${short(S.limit.limit)}`, "حد قبلی در سابقه ماند؛ پیامک به شرکت"); render(); }]);
   if (S.org.bank && S.org.balance > 0n && !S.wd) t.push(["company", "درخواست برداشت ۱ میلیون تومان", "ثبت", () => { S.wd = "requested"; S.org.balance -= 10000000n; S.org.hold = 10000000n; log("company", "درخواست برداشت ثبت شد (تهیه‌کننده)", "مبلغ در «در حال برداشت» نگه داشته شد"); render(); }]);
@@ -299,11 +353,13 @@ document.addEventListener("click", (e) => {
   if (b.dataset.tool !== undefined) { const t = tools()[Number(b.dataset.tool)]; if (S.role !== t[0]) { S.role = t[0]; toast(`نقش به «${ROLES[t[0]].fa}» تغییر کرد`); } t[3](); return; }
   const a = b.dataset.a; const k = S.kase;
   if (a === "sections") { k.sections = 9; log("company", "۹ بخش فرم تکمیل شد", "بررسی لحظه‌ای کامل بودن هر بخش"); }
-  if (a === "docs") { k.docs = k.docsTotal; log("company", `${fa(k.docsTotal)} مدرک بارگذاری شد`, "هر فایل با بررسی SHA-256 ثبت شد"); }
-  if (a === "figs") { document.querySelectorAll("[data-fig]").forEach((i) => { const v = Number(i.value.replace(/\D/g, "")) || 0; if (i.dataset.fig === "tb") S.figures.tb = v; else S.figures.y[Number(i.dataset.fig.slice(1))] = v; }); S.figuresIn = true; log("company", "ارقام مالی ثبت شد", "جمع‌ها و تراز خودکار بررسی شد"); }
+  if (a === "docs") { let n = 0; for (const x of caseSlots()) { const key = x.code + "|" + x.slotKey; if (!S.docs[key] || S.docs[key].needsFix) { S.docs[key] = { file: `${x.code}-نمونه.pdf` }; n++; } } log("company", `${fa(n)} مدرک بارگذاری شد`, "هر فایل با بررسی SHA-256 ثبت شد"); }
+  if (a === "figs") { readFigs(); S.figuresIn = true; log("company", "ارقام مالی ثبت شد", "جمع‌ها و تراز هر دوره خودکار بررسی شد"); }
   if (a === "letter") { k.letterSigned = true; log("company", "درخواست‌نامه با رمز یکبارمصرف امضا شد"); }
   if (a === "fee") { const fee = S.tariff.feeTehran; if (S.org.balance < fee) { toast("موجودی کافی نیست؛ در مرحله‌ی قبل بیشتر واریز کنید یا مدیر صندوق معاف کند"); return; } S.org.balance -= fee; k.feePaid = true; log("company", `کارمزد ارزیابی ${toman(fee)} پرداخت شد`, "صورتحساب با نسخه‌ی تعرفه؛ سهم صندوق و پلتفرم"); }
-  if (a === "fixDoc") { k.fixed = true; log("company", "گواهی ثنا دوباره بارگذاری شد"); }
+  if (b.dataset.tab) { readFigs(); S.cfTab = b.dataset.tab; render(); return; }
+  if (b.dataset.up) { S.docs[b.dataset.up] = { file: `${b.dataset.up.split("|")[0]}-${fa(Object.keys(S.docs).length + 1)}.pdf` }; log("company", "مدرک بارگذاری شد", b.dataset.up.split("|")[1]); render(); return; }
+  if (b.dataset.na) { S.docs[b.dataset.na] = { na: true }; render(); return; }
   if (a === "tbcheck") { S.score.tbChecked = b.checked; }
   if (a) render();
 });
@@ -311,6 +367,8 @@ document.addEventListener("change", (e) => {
   const i = e.target;
   if (i.dataset.s) { S.score[i.dataset.s] = i.value; if (S.step === "scoring") render(); }
   if (i.dataset.p) { S["p" + i.dataset.p] = i.value; render(); }
+  if (i.dataset.alt && i.value) { S.docs[i.dataset.alt] = { alt: i.value }; log("company", "نامه‌ی توضیح به جای اظهارنامه بارگذاری شد", T.NO_TAX_RETURN_REASON_FA[i.value]); render(); }
+  if (i.dataset.ff) { readFigs(); render(); }
   if (i.id === "follow") { S.follow = i.checked; if (S.follow && step().who) S.role = step().who; render(); }
   if (i.id === "simdate") { try { S.date = T.jalaliToIso(i.value.replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))); log("fm", `تاریخ شبیه‌سازی: ${jd(S.date)}`, tbPeriod() ? "تراز آزمایشی تا پایان آخرین فصل کامل" : "بهار: تراز آزمایشی پذیرفته نمی‌شود"); render(); } catch { toast("تاریخ را به شکل ۱۴۰۵/۰۹/۰۷ وارد کنید"); } }
 });
