@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-11-28 (migration 016, D-C40): `applications.service_type` (guarantee|facility, default guarantee) and `applications.collateral` (cheque|mortgage_2|mortgage_1, default cheque), also recorded on `application_limit_checks`; `POST applications` takes both; `POST admin/applications/:id/limit-check` answers with `service_type` and `collateral`. The company's `GET case/limit` already returns `ceilings.guarantee` and `ceilings.facility` per collateral._
+
 _Updated 2026-11-27 (spring rule, D-C39): in spring the case lists no trial-balance period, `PUT case/financials/{latest+1}` answers 422 `TRIAL_BALANCE_NOT_ACCEPTED`, item 3-2 is not expected, and scoring has `alternatives.b = null` with `b_error: ["spring: no trial balance is accepted"]`. Errors: an illegal state change answers 409 `WRONG_STATE`. Development/test: `TP_TODAY=YYYY-MM-DD` overrides today's date for these rules (ignored in staging and production)._
 
 _Updated 2026-11-27 (migration 015): role `ceo` removed (its holders become `fund_manager`); round state `credit_approved` removed; `POST admin/cases/:id/decision` removed; `POST admin/cases/:id/to-ceo` and new `POST admin/cases/:id/send-back` (compliance officer, from `pending_approval`); `POST admin/cases/:id/ceo-decision` is the fund manager's._

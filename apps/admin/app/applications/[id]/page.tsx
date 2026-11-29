@@ -1,20 +1,21 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Check, KV, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 
 interface AppDetail {
-  id: string; application_no: string; status: string; requested_amount: string; investment_type: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number;
+  id: string; application_no: string; status: string; requested_amount: string; service_type?: string; collateral?: string; investment_type: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number;
   use_of_funds: string; repayment_source: string; proposed_guarantees: { type: string; description: string }[]; submitted_at: string | null;
   applicant: { id: string; legal_name: string; national_id: string }; initiative: { title: string; description: string; sector: string; location: string; started_on: string; progress_summary: string };
   events: { from_status: string | null; to_status: string; reason: string | null; at: string }[]; applicant_tasks: { id: string; title: string; status: string }[];
   screening?: { outcome: string; comment: string | null; at: string } | null;
 }
-interface StaffLimit { limit: string; available: string; used: string; remaining_norm: string; norm_ceiling: string; ra: number; re: number; valid_to: string }
+interface StaffLimit { limit: string; available: string; used: string; remaining_norm: string; norm_ceiling: string; ra: number; re: number; valid_to: string; ceilings?: { guarantee?: Record<string, string>; facility?: Record<string, string> } }
+const COLL: Record<string, string> = { cheque: "چک و سفته", mortgage_2: "وثیقه‌ی ملکی درجه ۲", mortgage_1: "وثیقه‌ی ملکی درجه ۱" };
 const CHECKLIST = ["طرح آغاز شده و شواهد پیشرفت دارد", "مبلغ در محدوده‌ی مجاز صندوق است", "متقاضی مسدود یا دارای منع نیست", "حوزه‌ی فعالیت مجاز است", "منبع بازپرداخت روشن است"];
 const three = (x: string) => /^(0\.\d{1,3}|1(\.0{1,3})?)$/.test(latin(x)) && Number(latin(x)) > 0;
 
@@ -30,6 +31,8 @@ export default function ApplicationReview() {
   const [comment, setComment] = useState("");
   const [returns, setReturns] = useState("");
   const [rr, setRr] = useState({ ra: "", re: "", reason: "" });
+  // pre-filled with the Ra and Re the company got in its credit case (the analyst may change them for this project)
+  useEffect(() => { if (lim.data && !rr.ra && !rr.re) setRr((x) => ({ ...x, ra: String(lim.data!.ra), re: String(lim.data!.re) })); }, [lim.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const [result, setResult] = useState<any>(null);
   const start = useAction(async () => { await api.post(`/admin/applications/${id}/start-screening`); q.reload(); });
   const screen = useAction(async (_k, outcome: "pass" | "return" | "reject") => {
@@ -44,7 +47,18 @@ export default function ApplicationReview() {
     setResult(r); q.reload(); lim.reload();
   });
   const analyst = has("analyst");
-  const preview = lim.data && three(rr.ra) && three(rr.re) ? BigInt(lim.data.remaining_norm) * BigInt(Math.round(Number(latin(rr.ra)) * 1000)) * BigInt(Math.round(Number(latin(rr.re)) * 1000)) / 1_000_000n : null;
+  // project ceiling for the request's service and collateral (as the server computes it, D-C40)
+  const preview = (() => {
+    if (!lim.data || !a || !three(rr.ra) || !three(rr.re)) return null;
+    const ra = BigInt(Math.round(Number(latin(rr.ra)) * 1000)), re = BigInt(Math.round(Number(latin(rr.re)) * 1000));
+    const coll = a.collateral ?? "cheque", g = lim.data.ceilings?.guarantee ?? {}, f = lim.data.ceilings?.facility ?? {};
+    if (a.service_type === "facility") {
+      const caseRaRe = BigInt(Math.round(lim.data.ra * 1000)) * BigInt(Math.round(lim.data.re * 1000));
+      return f[coll] && caseRaRe > 0n ? (BigInt(f[coll]) * ra * re) / caseRaRe : null;
+    }
+    const factorNum = g.cheque && g[coll] ? BigInt(g[coll]) : 1n, factorDen = g.cheque && g[coll] ? BigInt(g.cheque) : 1n;
+    return (BigInt(lim.data.remaining_norm) * factorNum * ra * re) / factorDen / 1_000_000n;
+  })();
 
   return (
     <Shell title={a ? <h1 className="t-h1">درخواست <span className="ltr">{a.application_no}</span></h1> : "درخواست"} action={a ? <Status kind="application" value={a.status} /> : null}>
@@ -56,6 +70,7 @@ export default function ApplicationReview() {
             <div className="stack">
               <Card title={`${a.applicant.legal_name} — ${a.initiative.title}`}>
                 <KV rows={[
+                  ["خدمت و وثیقه", `${a.service_type === "facility" ? "تسهیلات" : "ضمانت‌نامه"} — ${COLL[a.collateral ?? "cheque"]}`],
                   ["مبلغ", toman(a.requested_amount)], ["مدت", `${fa(Math.round(a.proposed_duration_days / 30.4))} ماه`],
                   ["نرخ پیشنهادی متقاضی", `${fa((Number(a.proposed_rate) * 100).toFixed(2).replace(/\.?0+$/, "").replace(".", "٫"))}٪ ${a.proposed_rate_basis === "monthly" ? "ماهانه" : "سالانه"}`],
                   ["طرح", a.initiative.description], ["آغاز طرح", jdate(a.initiative.started_on)], ["پیشرفت", a.initiative.progress_summary],
@@ -93,7 +108,9 @@ export default function ApplicationReview() {
               {analyst && a.status === "credit_assessment" && (
                 <Card highlight title="بررسی حد برای این طرح">
                   <div className="stack">
-                    <p className="t-small t-muted">سقف طرح = نُرم باقی‌مانده × Ra × Re طرح. چیزی رزرو نمی‌شود؛ کسر از حد هنگام تأیید نهایی تأمین مالی انجام می‌شود.</p>
+                    <p className="t-small t-muted">{a.service_type === "facility"
+                      ? `تسهیلات با ${COLL[a.collateral ?? "cheque"]}: سقف طرح = سقف تسهیلات این وثیقه با Ra × Re طرح به جای ضرایب پرونده.`
+                      : `ضمانت‌نامه با ${COLL[a.collateral ?? "cheque"]}: سقف طرح = نُرم باقی‌مانده (به نسبت این وثیقه) × Ra × Re طرح.`} Ra و Re از پرونده‌ی شرکت پیش‌پر شده است؛ در صورت نیاز برای این طرح تغییر دهید. چیزی رزرو نمی‌شود.</p>
                     <div className="fieldset-grid">
                       <TextInput label="Ra طرح" ltr value={rr.ra} onValue={(v) => setRr({ ...rr, ra: v })} error={rr.ra && !three(rr.ra) ? "بیشتر از ۰ تا ۱، حداکثر سه رقم اعشار" : undefined} />
                       <TextInput label="Re طرح" ltr value={rr.re} onValue={(v) => setRr({ ...rr, re: v })} error={rr.re && !three(rr.re) ? "بیشتر از ۰ تا ۱، حداکثر سه رقم اعشار" : undefined} />

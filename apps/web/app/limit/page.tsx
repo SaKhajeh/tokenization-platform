@@ -32,9 +32,16 @@ export default function LimitPage() {
               <Card title="اعتبار">
                 <KV rows={[["از", jdate(l.valid_from)], ["تا", jdate(l.valid_to)]]} />
               </Card>
-              <Card title="سقف با وثیقه‌های دیگر">
-                <KV rows={(["cheque", "mortgage_2", "mortgage_1"] as const).map((k) => [COLLATERAL_FA[k], <span key={k} title={toman(l.ceilings.guarantee[k])}>{tomanShort(l.ceilings.guarantee[k])}</span>])} />
-                <p className="t-small t-muted" style={{ marginTop: 8 }}>با ارائه‌ی وثیقه‌ی ملکی، سقف تأمین مالی بالاتر می‌رود.</p>
+              <Card title="سقف‌ها بر حسب نوع خدمت و وثیقه">
+                <div className="table-wrap"><table className="table">
+                  <thead><tr><th>وثیقه</th><th>ضمانت‌نامه</th><th>تسهیلات</th></tr></thead>
+                  <tbody>{(["cheque", "mortgage_2", "mortgage_1"] as const).map((k) => (
+                    <tr key={k}><td>{COLLATERAL_FA[k]}</td>
+                      <td className="num" title={toman(l.ceilings.guarantee?.[k])}>{l.ceilings.guarantee?.[k] ? tomanShort(l.ceilings.guarantee[k]) : "—"}</td>
+                      <td className="num" title={toman(l.ceilings.facility?.[k])}>{l.ceilings.facility?.[k] ? tomanShort(l.ceilings.facility[k]) : "—"}</td></tr>
+                  ))}</tbody>
+                </table></div>
+                <p className="t-small t-muted" style={{ marginTop: 8 }}>در درخواست تأمین مالی، نوع خدمت (ضمانت‌نامه یا تسهیلات) و وثیقه را انتخاب می‌کنید؛ درخواست با همان سقف سنجیده می‌شود.</p>
               </Card>
             </div>
             {q.data!.note && <Banner tone="info">یادداشت صندوق: {q.data!.note}</Banner>}

@@ -207,27 +207,37 @@ function screen() {
       ${S.round.decision === "accept" ? `<p class="sm">حد نهایی: <b>${toman(S.round.limit)}</b>${S.round.edited ? " (ویرایش‌شده توسط مدیر صندوق)" : ""}</p>` : ""}
       <label class="lb">توضیح برای شرکت<textarea class="in" id="rel">${S.round.decision === "accept" ? "حد اعتباری با چک و سفته تعیین شد؛ برای افزایش، وثیقه‌ی ملکی پیشنهاد دهید." : "در این مرحله حد اعتباری تعیین نشد."}</textarea></label>`,
       actions: [["اعلام به شرکت", () => { const note = document.getElementById("rel").value; if (S.round.decision === "accept") {
-        S.limit = { limit: S.round.limit, used: 0n, norm: S.round.norm, ra: Number(S.score.ra), re: Number(S.score.re), validTo: T.isoToJalali(new Date(Date.parse(S.date) + 365 * 86400000).toISOString().slice(0, 10)), note, collateral: "cheque" };
+        S.limit = { limit: S.round.limit, ceil: S.round.ceil, used: 0n, norm: S.round.norm, ra: Number(S.score.ra), re: Number(S.score.re), validTo: T.isoToJalali(new Date(Date.parse(S.date) + 365 * 86400000).toISOString().slice(0, 10)), note, collateral: "cheque" };
         S.kase.state = "limit_issued"; S.round.state = "approved"; log("compliance", "نتیجه به شرکت اعلام شد", `حد اعتباری ${toman(S.limit.limit)} صادر شد، ۱۲ ماه اعتبار؛ پیامک به شرکت`); go("limitSeen"); }
         else { S.kase.state = "declined"; S.round.state = "declined"; log("compliance", "رد به شرکت اعلام شد", "پیامک با توضیح"); go("next"); } }]] };
-    case "limitSeen": { const L2 = S.limit; return { body: `<div class="hero"><div class="muted sm">حد اعتباری با ${COLL[L2.collateral]}</div><div class="big">${short(L2.limit)}</div><div class="muted sm">قابل استفاده: ${toman(L2.limit - L2.used)} — تا ${fa(L2.validTo)}</div></div>
-      <p class="sm">یادداشت صندوق: ${esc(L2.note)}</p><p class="note">${esc(T.ASSESSMENT_DISCLAIMER_FA)}</p>
-      <div class="box"><b>درخواست تأمین مالی (۵ مرحله)</b><p class="muted sm">طرح و شاهد آغاز آن، مبلغ تعهدآور در سقف حد، منبع بازپرداخت، تضامین، مدارک؛ تهیه‌کننده ← تأییدکننده با رمز یکبارمصرف.</p>
+    case "limitSeen": { const L2 = S.limit; const svc = S.svc || "guarantee", col = S.col || "cheque";
+      const cap = svc === "facility" ? L2.ceil.facility[col] : ((L2.limit - L2.used) * L2.ceil.guarantee[col]) / L2.ceil.guarantee.cheque;
+      return { body: `<div class="hero"><div class="muted sm">حد اعتباری با ${COLL[L2.collateral]}</div><div class="big">${short(L2.limit)}</div><div class="muted sm">قابل استفاده: ${toman(L2.limit - L2.used)} — تا ${fa(L2.validTo)}</div></div>
+      <table class="t"><thead><tr><th>وثیقه</th><th>سقف ضمانت‌نامه</th><th>سقف تسهیلات</th></tr></thead><tbody>${Object.keys(COLL).map((k) => `<tr><td>${COLL[k]}</td><td>${short(L2.ceil.guarantee[k])}</td><td>${short(L2.ceil.facility[k])}</td></tr>`).join("")}</tbody></table>
+      <p class="sm">توضیح صندوق: ${esc(L2.note)}</p><p class="note">${esc(T.ASSESSMENT_DISCLAIMER_FA)}</p>
+      <div class="box"><b>درخواست تأمین مالی</b><p class="muted sm">طرح و شاهد آغاز آن، نوع خدمت و وثیقه، مبلغ تعهدآور در همان سقف، منبع بازپرداخت، تضامین، مدارک؛ تهیه‌کننده ← تأییدکننده با رمز یکبارمصرف.</p>
+      <div class="grid3"><label class="lb">نوع خدمت<select class="in" data-svc="1"><option value="guarantee" ${svc === "guarantee" ? "selected" : ""}>ضمانت‌نامه</option><option value="facility" ${svc === "facility" ? "selected" : ""}>تسهیلات</option></select></label>
+      <label class="lb">وثیقه<select class="in" data-col="1">${Object.entries(COLL).map(([k, l]) => `<option value="${k}" ${col === k ? "selected" : ""}>${l}</option>`).join("")}</select></label></div>
+      <p class="sm">سقف شما برای این نوع خدمت و وثیقه: <b>${toman(cap)}</b></p>
       <label class="lb">مبلغ (تومان)<input class="in ltr" id="amt" value="2000000000"></label></div>`,
-      actions: [["ارسال درخواست", () => { const a = BigInt(document.getElementById("amt").value.replace(/\D/g, "") || "0") * 10n; if (a > L2.limit - L2.used) return toast("مبلغ از حد قابل استفاده بیشتر است");
-        S.app = { amount: a, state: "submitted" }; log("company", `درخواست تأمین مالی ${toman(a)} ارسال شد`, "کار غربالگری برای کارشناس"); go("screening"); }]] }; }
+      actions: [["ارسال درخواست", () => { const a = BigInt(document.getElementById("amt").value.replace(/\D/g, "") || "0") * 10n; if (a > cap) return toast("مبلغ از سقف این نوع خدمت و وثیقه بیشتر است");
+        S.app = { amount: a, state: "submitted", svc, col }; log("company", `درخواست ${svc === "facility" ? "تسهیلات" : "ضمانت‌نامه"} با ${COLL[col]} به مبلغ ${toman(a)} ارسال شد`, "کار غربالگری برای کارشناس"); go("screening"); }]] }; }
     case "screening": return { body: `<p>چک‌لیست غربالگری: طرح آغاز شده و شاهد دارد، مبلغ مجاز، متقاضی مسدود نیست، حوزه مجاز، منبع بازپرداخت روشن.</p>`,
       actions: [["قبول", () => { const fee = S.exempt.after_screening ? 0n : S.tariff.appFee; if (fee > 0n) { S.app.state = "awaiting_payment"; log("analyst", "غربالگری قبول شد", `صورتحساب کارمزد درخواست ${toman(fee)} صادر شد`); go("appFee"); }
         else { S.app.state = "credit_assessment"; log("analyst", "غربالگری قبول شد", S.exempt.after_screening ? "شرکت از کارمزد درخواست معاف است" : "بدون کارمزد"); go("limitCheck"); } }],
         ["بازگشت با کار برای شرکت", () => { log("analyst", "درخواست برای تکمیل برگشت", "کار برای شرکت؛ پس از انجام، ارسال دوباره"); toast("در سامانه‌ی واقعی شرکت کار را انجام می‌دهد و دوباره می‌فرستد"); }, "ghost"]] };
     case "appFee": { const fee = S.tariff.appFee; return { body: `<p>کارمزد درخواست: <b>${toman(fee)}</b> — موجودی: ${toman(S.org.balance)}</p>`,
       actions: [["پرداخت از موجودی (رمز یکبارمصرف)", () => { if (S.org.balance < fee) return toast("موجودی کافی نیست؛ واریز کنید یا مدیر صندوق معاف کند"); S.org.balance -= fee; S.app.state = "credit_assessment"; log("company", "کارمزد درخواست پرداخت شد", "سهم صندوق و پلتفرم در دفتر کل"); go("limitCheck"); }]] }; }
-    case "limitCheck": { const L2 = S.limit; const ra = S.pra ?? "0.9", re = S.pre ?? "0.8";
-      const ceiling = (L2.norm * BigInt(Math.round(Number(ra) * 1000)) * BigInt(Math.round(Number(re) * 1000))) / 1000000n;
-      return { body: `<p>سقف طرح = نُرم باقی‌مانده × Ra × Re طرح. چیزی رزرو نمی‌شود؛ کسر از حد هنگام تأیید نهایی تأمین مالی است.</p>
+    case "limitCheck": { const L2 = S.limit, A = S.app; const ra = S.pra ?? String(S.score.ra), re = S.pre ?? String(S.score.re);
+      const pr = BigInt(Math.round(Number(ra) * 1000)), pe = BigInt(Math.round(Number(re) * 1000));
+      const ceiling = A.svc === "facility"
+        ? (L2.ceil.facility[A.col] * pr * pe) / (BigInt(Math.round(L2.ra * 1000)) * BigInt(Math.round(L2.re * 1000)))
+        : (L2.norm * L2.ceil.guarantee[A.col] * pr * pe) / L2.ceil.guarantee.cheque / 1000000n;
+      return { body: `<p>درخواست: <b>${A.svc === "facility" ? "تسهیلات" : "ضمانت‌نامه"} با ${COLL[A.col]}</b> — ${toman(A.amount)}</p>
+      <p class="muted sm">${A.svc === "facility" ? "سقف طرح = سقف تسهیلات این وثیقه، با Ra × Re طرح به جای ضرایب پرونده." : "سقف طرح = نُرم باقی‌مانده (به نسبت این وثیقه) × Ra × Re طرح."} Ra و Re از پرونده‌ی شرکت پیش‌پر شده‌اند؛ کارشناس برای این طرح می‌تواند تغییر دهد. چیزی رزرو نمی‌شود.</p>
       <div class="grid3"><label class="lb">Ra طرح<input class="in ltr" data-p="ra" value="${ra}"></label><label class="lb">Re طرح<input class="in ltr" data-p="re" value="${re}"></label></div>
-      <p>نُرم باقی‌مانده: ${short(L2.norm)} — سقف طرح: <b>${toman(ceiling)}</b> — درخواست ${toman(S.app.amount)}: ${S.app.amount <= ceiling ? `<span class="chip ok">در سقف است</span>` : `<span class="chip bad">بیش از سقف</span>`}</p>`,
-      actions: [["ثبت بررسی حد", () => { if (S.app.amount > ceiling) { log("analyst", "بیش از سقف طرح", "درخواست در همین مرحله می‌ماند"); return render(); } S.app.state = "due_diligence"; log("analyst", "بررسی حد: در سقف است", "درخواست به «بررسی دقیق» رفت — مراحل بعد هنوز ساخته نشده"); go("next"); }]] }; }
+      <p>سقف طرح: <b>${toman(ceiling)}</b> — ${A.amount <= ceiling ? `<span class="chip ok">در سقف است</span>` : `<span class="chip bad">بیش از سقف</span>`}</p>`,
+      actions: [["ثبت بررسی حد", () => { if (A.amount > ceiling) { log("analyst", "بیش از سقف طرح", "درخواست در همین مرحله می‌ماند"); return render(); } A.state = "due_diligence"; log("analyst", "بررسی حد: در سقف است", "درخواست به «بررسی دقیق» رفت — مراحل بعد هنوز ساخته نشده"); go("next"); }]] }; }
     case "next": return { body: `<div class="okbox"><b>تا اینجا همه‌ی آنچه ساخته شده شبیه‌سازی شد.</b></div>
       <p>مراحل بعدی که هنوز ساخته نشده‌اند (D-C22 و خدماتی که صندوق تعریف می‌کند): بررسی دقیق، کمیته، قرارداد تأمین مالی و امضای دیجیتال، شرایط سری و دو نرخ، توکن‌سازی، پذیره‌نویسی سرمایه‌گذاران، پرداخت به شرکت، بازپرداخت و پرداخت سود.</p>
       <p class="muted sm">از «ابزارهای صندوق» در کنار صفحه می‌توانید تغییر حد، معافیت کارمزد، واگذاری پرونده و برداشت را هم امتحان کنید.</p>`, actions: [["شروع دوباره", () => { const d = S.date; S = fresh(); S.date = d; render(); }]] };
@@ -269,6 +279,7 @@ function docsTab(slots) {
       ${g.slots.map((x) => { const key = x.code + "|" + x.slotKey, d = S.docs[key];
         const st = !d ? `<span class="chip">بارگذاری نشده</span>` : d.needsFix ? `<span class="chip bad">نیاز به اصلاح</span>` : d.na ? `<span class="chip">ندارم</span>` : d.alt ? `<span class="chip warnc">نامه به جای مدرک: ${esc(T.NO_TAX_RETURN_REASON_FA[d.alt])}</span>` : `<span class="chip ok">${esc(d.file)}</span>`;
         return `<div class="slot"><span>${esc(x.label)}</span><span class="row">${st}
+          ${x.code === "1-2" ? `<a class="sm" download="${x.slotKey === "company" ? "اجازه‌نامه-اشخاص-حقوقی.pdf" : "اجازه‌نامه-اشخاص-حقیقی.pdf"}" href="${x.slotKey === "company" ? window.FORMS.company : window.FORMS.person}">دانلود فرم ${x.slotKey === "company" ? "اشخاص حقوقی" : "اشخاص حقیقی"}</a>` : ""}
           <button class="btn sm2 ${d && !d.needsFix ? "ghost" : ""}" data-up="${key}">${d && !d.needsFix ? "تغییر فایل" : "بارگذاری"}</button>
           ${x.required !== "yes" && !d ? `<button class="btn sm2 ghost" data-na="${key}">ندارم</button>` : ""}
           ${it.altLetterReasons && !d ? `<select class="in sel" data-alt="${key}"><option value="">اظهارنامه ندارم؛ نامه با دلیل…</option>${it.altLetterReasons.map((r) => `<option value="${r}">${esc(T.NO_TAX_RETURN_REASON_FA[r])}</option>`).join("")}</select>` : ""}</span></div>`; }).join("")}
@@ -284,11 +295,15 @@ function readFigs() { document.querySelectorAll("[data-ff]").forEach((i) => { co
 function decideFm(decision) {
   if (!document.getElementById("mt").checked) return toast("ابتدا برگزاری جلسه‌ی کمیته را تأیید کنید");
   const pick = S.score.result.pick; const computed = BigInt(R(pick.creditLimit));
-  const gv = document.querySelector('[data-edit="g:cheque"]').value.replace(/\D/g, ""); const edited = BigInt(gv || "0") * 10n;
-  const limit = edited > 0n ? edited : computed;
-  S.round = { ...S.round, state: decision === "accept" ? "ceo_accepted" : "ceo_declined", decision, fmComment: document.getElementById("fmc").value, limit, edited: limit !== computed,
+  const ceil = { guarantee: {}, facility: {} }; let edited = false;
+  for (const k of Object.keys(COLL)) for (const [part, tag] of [["guarantee", "g"], ["facility", "f"]]) {
+    const orig = BigInt(R(pick[part].ceiling[k])); const v = BigInt(document.querySelector(`[data-edit="${tag}:${k}"]`).value.replace(/\D/g, "") || "0") * 10n;
+    ceil[part][k] = v > 0n ? v : orig; if (v > 0n && v / 10n !== orig / 10n) edited = true;
+  }
+  const limit = ceil.guarantee.cheque;
+  S.round = { ...S.round, state: decision === "accept" ? "ceo_accepted" : "ceo_declined", decision, fmComment: document.getElementById("fmc").value, limit, ceil, edited,
     norm: (BigInt(R(pick.normCeiling)) * limit) / (computed || 1n) };
-  log("fm", decision === "accept" ? `پذیرش با رمز یکبارمصرف${S.round.edited ? " (سقف ویرایش شد)" : ""}` : "رد درخواست", "برگزاری جلسه‌ی کمیته ثبت شد؛ کار برای کارشناس انطباق");
+  log("fm", decision === "accept" ? `پذیرش با رمز یکبارمصرف${edited ? " (سقف‌ها ویرایش شد)" : ""}` : "رد درخواست", "برگزاری جلسه‌ی کمیته ثبت شد؛ کار برای کارشناس انطباق");
   go("release");
 }
 
@@ -302,7 +317,8 @@ function tools() {
     const v2 = { ...T.DEFAULT_SCORING_METHOD, ...T.SCORING_METHOD_V2_CHANGES, version: 2 }; const c = S.score.result;
     const L = latest(); const ys = c.chosen === "b" ? [L + 1, L, L - 1, L - 2] : [L, L - 1, L - 2, L - 3];
     const r = T.scoreCase({ activityType: S.score.activity, years: ys.map(yearOf), guarantee: { rc: Number(S.score.rc), ra: 0.6, re: Number(S.score.re) } }, v2);
-    const before = S.limit.limit; S.limit.limit = BigInt(R(r.guarantee.ceiling.mortgage_1)); S.limit.collateral = "mortgage_1"; S.limit.norm = (BigInt(R(r.normCeiling)) * BigInt(R(r.guarantee.ceiling.mortgage_1))) / BigInt(R(r.guarantee.ceiling.cheque));
+    const before = S.limit.limit; S.limit.limit = BigInt(R(r.guarantee.ceiling.mortgage_1)); S.limit.collateral = "mortgage_1";
+    S.limit.ceil = { guarantee: Object.fromEntries(Object.keys(COLL).map((k) => [k, BigInt(R(r.guarantee.ceiling[k]))])), facility: Object.fromEntries(Object.keys(COLL).map((k) => [k, BigInt(R(r.facility.ceiling[k]))])) }; S.limit.ra = 0.6; S.limit.norm = (BigInt(R(r.normCeiling)) * BigInt(R(r.guarantee.ceiling.mortgage_1))) / BigInt(R(r.guarantee.ceiling.cheque));
     log("fm", `حد بازنگری شد: ${short(before)} ← ${short(S.limit.limit)}`, "حد قبلی در سابقه ماند؛ پیامک به شرکت"); render(); }]);
   if (S.org.bank && S.org.balance > 0n && !S.wd) t.push(["company", "درخواست برداشت ۱ میلیون تومان", "ثبت", () => { S.wd = "requested"; S.org.balance -= 10000000n; S.org.hold = 10000000n; log("company", "درخواست برداشت ثبت شد (تهیه‌کننده)", "مبلغ در «در حال برداشت» نگه داشته شد"); render(); }]);
   if (S.wd === "requested") t.push(["company", "تأیید برداشت (تأییدکننده)", "تأیید", () => { S.wd = "org_approved"; log("company", "برداشت با رمز یکبارمصرف تأیید شد", "صف واحد مالی"); render(); }]);
@@ -367,6 +383,8 @@ document.addEventListener("change", (e) => {
   const i = e.target;
   if (i.dataset.s) { S.score[i.dataset.s] = i.value; if (S.step === "scoring") render(); }
   if (i.dataset.p) { S["p" + i.dataset.p] = i.value; render(); }
+  if (i.dataset.svc) { S.svc = i.value; render(); }
+  if (i.dataset.col) { S.col = i.value; render(); }
   if (i.dataset.alt && i.value) { S.docs[i.dataset.alt] = { alt: i.value }; log("company", "نامه‌ی توضیح به جای اظهارنامه بارگذاری شد", T.NO_TAX_RETURN_REASON_FA[i.value]); render(); }
   if (i.dataset.ff) { readFigs(); render(); }
   if (i.id === "follow") { S.follow = i.checked; if (S.follow && step().who) S.role = step().who; render(); }

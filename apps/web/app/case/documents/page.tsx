@@ -63,6 +63,12 @@ export default function DocumentsPage() {
                     <div key={i.id} className="slot">
                       <div className="row-between">
                         <strong>{i.label}</strong>
+                        {i.code === "1-2" && !templates.data?.some((x) => x.code === "1-2") && (
+                          // the fund's form: page 1 for the company, page 2 for each person (a template the fund uploads replaces these)
+                          <a className="t-small" href={i.slot_key === "company" ? "/templates/credit-inquiry-permission-company.pdf" : "/templates/credit-inquiry-permission-person.pdf"} target="_blank" rel="noreferrer">
+                            دانلود فرم {i.slot_key === "company" ? "اشخاص حقوقی" : "اشخاص حقیقی"}
+                          </a>
+                        )}
                         <div className="row">{i.from_kyb && <Chip>از احراز هویت</Chip>}<Status kind="item" value={i.state} /></div>
                       </div>
                       {i.review && i.review.decision !== "accept" && (

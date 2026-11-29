@@ -1,6 +1,6 @@
 # User stories — what the platform supports today
 
-_Version 3 · 2026-11-27 · Based on the code on `main` (master plan v0.27). Stories marked **(API only)** work in the
+_Version 4 · 2026-11-28 · Based on the code on `main` (master plan v0.29). Stories marked **(API only)** work in the
 backend but have no screen yet. Update this document together with the code (01 §7)._
 
 Three groups use the platform: **companies that invest**, **companies that want financing (applicants)**, and **fund
@@ -91,12 +91,13 @@ flowchart TD
   - **first pages of important contracts or sales invoices**, as many files as needed;
   - **product catalogue** (required);
   - the **Etebarito credit report** for the company and each director, with a step-by-step guide on getting it;
-  - the **lease** or title deed of each location (no template; it shows the company has a real location), and the **credit-inquiry permission form** (a template may be offered later);
+  - the **lease** or title deed of each location (no template; it shows the company has a real location), and the **credit-inquiry permission form** — the fund's form to download: the legal-entity page for the company, the natural-person page for each board member;
   - There is no signature-certificate document: the digital signature is taken in the system.
 - I write the request letter and sign it with OTP, pay the assessment fee from the balance (unless the fund waives it or exempts the company), accept the commitment and submit with OTP. Until then the case page lists exactly what blocks submission.
 - If the fund sends items back, I see its note on each, fix only those and resubmit; extra documents the fund asks for appear in my checklist.
 - I reply to the fund's comments on any item. **(API only)**
 - I confirm the proposed visit date or ask for another (a ticket). The proposal tells me that two assessors and one specialist from the fund will come and that the CEO, with one technical or financial staff member, must be present.
+- After the release I see my **guarantee and facility ceilings for each collateral** (cheque and promissory note, second- or first-degree mortgage).
 - Until the fund decides, my case shows "awaiting the fund's decision". Then I see my credit limit (and the collateral it is based on), validity, usage, ceilings with other collateral and the compliance officer's explanation of the numbers — never the scoring coefficients — or a decline with the explanation. If the fund adjusts the limit later, I am notified. With the limit, I can go on to request the fund's services (to be defined).
 
 **Financing applications**
@@ -111,7 +112,7 @@ flowchart TD
   P5 -.-> P6[Due diligence onwards — not built]
 ```
 
-- As a preparer, I describe the project, upload evidence that it has started, set a binding amount within my remaining limit and save a draft (the form still asks for a proposed rate; the fund sets the final rates later).
+- As a preparer, I describe the project, upload evidence that it has started, choose the **service** (guarantee or facility) and the **collateral** I offer, set a binding amount within the ceiling shown for that choice and save a draft (the form still asks for a proposed rate; the fund sets the final rates later).
 - As a preparer I send it for approval; as an approver I submit it with OTP.
 - If it is returned, I complete the fund's tasks and resubmit; if there is an application fee, I pay it (or the fund waives or exempts it).
 - I follow its stage; I can withdraw it with a reason; an inactive application expires after 60 days.
@@ -120,7 +121,7 @@ flowchart TD
 
 **Compliance officer** — KYB queue (registry next to the declaration, risk warnings, the introduction letter; approve, reject, ask for information); bank accounts that did not match; held deposits: credit to the right company or refund **(API only)**.
 
-**Analyst** — takes a case; reviews each document in a viewer (every open is logged) and each form section; asks for extra documents; returns the case or declares documents complete; corrects figures with a reason and locks them; records credit-bureau and Sana inquiries **(API only)**; proposes the visit and the visitor; scores with Rc, Ra, Re and reasons while watching both calculations live (A: four years of statements; B: trial balance + three years); if B is higher, checks the trial balance against the tax returns and other documents before B can be used; sends the round with a summary; records guarantees the company already holds **(API only)**; screens applications and runs the limit check; leaves internal notes **(API only)**.
+**Analyst** — takes a case; reviews each document in a viewer (every open is logged) and each form section; asks for extra documents; returns the case or declares documents complete; corrects figures with a reason and locks them; records credit-bureau and Sana inquiries **(API only)**; proposes the visit and the visitor; scores with Rc, Ra, Re and reasons while watching both calculations live (A: four years of statements; B: trial balance + three years); if B is higher, checks the trial balance against the tax returns and other documents before B can be used; sends the round with a summary; records guarantees the company already holds **(API only)**; screens applications and runs the limit check for the request's service and collateral, with Ra and Re pre-filled from the company's case (changeable for the project); leaves internal notes **(API only)**.
 
 **Credit manager (مدیر اعتبارات)** — everything an analyst does, plus dividing cases between analysts (the queue shows who owns each case, and each analyst has "my cases").
 

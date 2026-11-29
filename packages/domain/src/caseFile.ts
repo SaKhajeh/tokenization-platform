@@ -123,7 +123,7 @@ export const ETEBARITO_HOW_TO = [
 
 export const CASE_CHECKLIST: readonly ChecklistItem[] = [
   { code: "1-2", title: "اجازه‌نامه‌ی استعلام اعتباری", required: "yes", slots: "company_and_people", multi: false, originalRequired: true, template: true,
-    guidance: "قالب فرم را دانلود کنید؛ آن را تکمیل، چاپ، امضا و مهر کنید و تصویر آن را بارگذاری کنید. اصل فرم باید تحویل شود." },
+    guidance: "فرم صندوق را دانلود کنید: برای شرکت «اجازه‌نامه‌ی اشخاص حقوقی» (با مهر شرکت) و برای هر عضو هیئت‌مدیره «اجازه‌نامه‌ی اشخاص حقیقی» (با امضا و اثرانگشت). پس از تکمیل و امضا، تصویر را بارگذاری کنید؛ اصل فرم‌ها در بازدید تحویل می‌شود." },
   { code: "1-5", title: "گزارش اعتباری (اعتباریتو)", required: "yes", slots: "company_and_people", multi: false, withLink: true, howTo: ETEBARITO_HOW_TO,
     guidance: "برای شرکت، مدیرعامل و هر عضو هیئت‌مدیره گزارش بگیرید؛ فایل هر نفر را جدا بارگذاری کنید و پیوند پیامکی آن را وارد کنید." },
   // 1-6 «گواهی امضا» removed (fund feedback 2026-11-25): the digital signature is taken in the system instead.

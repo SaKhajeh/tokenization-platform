@@ -21,12 +21,16 @@ export default function NewApplication() {
   const [step, setStep] = useState(0);
   const [ini, setIni] = useState({ title: "", description: "", sector: "", location: "", started_on: "", progress_summary: "" });
   const [evidence, setEvidence] = useState<[string, string][]>([]);
-  const [a, setA] = useState({ investment_type: "", amount: "", months: "12", rate: "", rule: "keep_raised", use_of_funds: "", repayment_source: "" });
+  const [a, setA] = useState({ investment_type: "", service_type: "guarantee", collateral: "cheque", amount: "", months: "12", rate: "", rule: "keep_raised", use_of_funds: "", repayment_source: "" });
   const [guarantees, setGuarantees] = useState<{ type: string; description: string }[]>([{ type: "چک و سفته", description: "" }]);
   const [docs, setDocs] = useState<[string, string][]>([]);
 
   const rials = latin(a.amount).replace(/\D/g, "") ? (BigInt(latin(a.amount).replace(/\D/g, "")) * 10n).toString() : "";
-  const avail = limit.data?.limit ? BigInt(limit.data.limit.available) : null;
+  // the ceiling for the chosen service and collateral (D-C40); for guarantees, what is left of the limit scaled to the collateral
+  const lim = limit.data?.limit;
+  const ceil = (part: "guarantee" | "facility", k: string) => (lim?.ceilings?.[part]?.[k] ? BigInt(lim.ceilings[part][k]) : null);
+  const avail = !lim ? null : a.service_type === "facility" ? ceil("facility", a.collateral)
+    : (() => { const c = ceil("guarantee", "cheque"), x = ceil("guarantee", a.collateral); return c && x ? (BigInt(lim.available) * x) / c : BigInt(lim.available); })();
   const over = !!rials && avail !== null && BigInt(rials) > avail;
   const ratePct = Number(latin(a.rate));
   const ok = [
@@ -40,7 +44,7 @@ export default function NewApplication() {
   const create = useAction(async (idem) => {
     const i = await api.post<{ id: string }>("/initiatives", { ...ini, title: ini.title.trim(), evidence_doc_ids: evidence.map((e) => e[0]) }, { idem: `${idem}-i` });
     const app = await api.post<{ id: string }>("/applications", {
-      initiative_id: i.id, investment_type: a.investment_type, requested_amount: rials, proposed_rate: (ratePct / 100).toFixed(4).replace(/0+$/, "").replace(/\.$/, ".0"),
+      initiative_id: i.id, investment_type: a.investment_type, service_type: a.service_type, collateral: a.collateral, requested_amount: rials, proposed_rate: (ratePct / 100).toFixed(4).replace(/0+$/, "").replace(/\.$/, ".0"),
       proposed_rate_basis: "monthly", proposed_duration_days: Math.round(Number(a.months) * 30.4), proposed_rule: a.rule,
       use_of_funds: a.use_of_funds.trim(), repayment_source: a.repayment_source.trim(), proposed_guarantees: guarantees, document_ids: docs.map((d) => d[0]),
     }, { idem: `${idem}-a` });
@@ -52,7 +56,7 @@ export default function NewApplication() {
       <div className="stack">
         <Link href="/financing">← بازگشت</Link>
         {limit.data && !limit.data.limit && <Banner tone="warning">درخواست تأمین مالی پس از صدور حد اعتباری ممکن است.</Banner>}
-        {avail !== null && <Banner tone="info">حد اعتباری قابل استفاده: {toman(avail)}</Banner>}
+
         <div className="wizard">
           <Card className="wizard-steps"><Tracker steps={STEPS} current={step} /></Card>
           <p className="wizard-step-line t-small t-muted">مرحله‌ی {fa(step + 1)} از {fa(STEPS.length)}: <strong>{STEPS[step]}</strong></p>
@@ -72,9 +76,14 @@ export default function NewApplication() {
                 {!evidence.length && <span className="field-hint">دست‌کم یک مدرک لازم است: قرارداد، فاکتور خرید یا گزارش پیشرفت که نشان دهد طرح آغاز شده است.</span>}
               </>)}
               {step === 1 && (<>
+                <div className="fieldset-grid">
+                  <Select label="نوع خدمت" value={a.service_type} onValue={(v) => setA({ ...a, service_type: v })} options={[["guarantee", "ضمانت‌نامه"], ["facility", "تسهیلات"]]} />
+                  <Select label="وثیقه‌ی پیشنهادی" value={a.collateral} onValue={(v) => setA({ ...a, collateral: v })} options={[["cheque", "چک و سفته"], ["mortgage_2", "وثیقه‌ی ملکی درجه ۲"], ["mortgage_1", "وثیقه‌ی ملکی درجه ۱"]]} />
+                </div>
+                {avail !== null && <Banner tone="info">سقف شما برای این نوع خدمت و وثیقه: {toman(avail)}</Banner>}
                 <Select label="نوع تأمین مالی" value={a.investment_type} onValue={(v) => setA({ ...a, investment_type: v })} options={TYPES} />
                 <div className="fieldset-grid">
-                  <TextInput label="مبلغ درخواستی (تومان)" digits ltr value={a.amount} onValue={(v) => setA({ ...a, amount: v })} error={over ? "مبلغ از حد اعتباری قابل استفاده بیشتر است." : undefined} hint={rials ? toman(rials) : "این مبلغ تعهدآور است."} />
+                  <TextInput label="مبلغ درخواستی (تومان)" digits ltr value={a.amount} onValue={(v) => setA({ ...a, amount: v })} error={over ? "مبلغ از سقف این نوع خدمت و وثیقه بیشتر است." : undefined} hint={rials ? toman(rials) : "این مبلغ تعهدآور است."} />
                   <TextInput label="مدت (ماه)" digits ltr value={a.months} onValue={(v) => setA({ ...a, months: v })} />
                   <TextInput label="نرخ پیشنهادی ماهانه (٪)" ltr value={a.rate} onValue={(v) => setA({ ...a, rate: v })} hint="نرخ نهایی را صندوق در مرحله‌ی تعیین شرایط اعلام می‌کند." />
                 </div>

@@ -5,7 +5,7 @@ const b = await browser();
 const ap = await page(b, { width: 1280, height: 900 });
 await login(ap, WEB, M);
 await ap.goto(`${WEB}/applications/new`);
-await ap.getByText("حد اعتباری قابل استفاده").waitFor();
+await ap.getByLabel("عنوان طرح").waitFor();
 await ap.getByLabel("عنوان طرح").fill("توسعه‌ی خط تولید حسگر");
 await ap.getByLabel("شرح طرح").fill("افزودن خط دوم مونتاژ و کالیبراسیون حسگر دما برای صنایع فولاد");
 await ap.getByLabel("حوزه").fill("الکترونیک صنعتی");
@@ -15,6 +15,9 @@ await ap.getByLabel("پیشرفت تاکنون").fill("۴۰٪ نصب تجهیز�
 await ap.locator("input[type=file]").first().setInputFiles({ name: "contract.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 contract") });
 await ap.locator(".chip", { hasText: "contract.pdf" }).waitFor();
 await ap.getByRole("button", { name: "بعدی" }).click();
+await ap.getByLabel("نوع خدمت").selectOption("guarantee");
+await ap.getByLabel("وثیقه‌ی پیشنهادی").selectOption("cheque");
+await ap.getByText("سقف شما برای این نوع خدمت و وثیقه").waitFor();
 await ap.getByLabel("نوع تأمین مالی").selectOption("equipment");
 await ap.getByLabel("مبلغ درخواستی (تومان)").fill("2000000000");
 await ap.getByLabel("نرخ پیشنهادی ماهانه (٪)").fill("5.6");
@@ -39,6 +42,9 @@ await an.locator("tbody tr a").first().click();
 await an.getByRole("button", { name: "شروع غربالگری" }).click();
 await an.getByRole("button", { name: "قبول" }).click();
 await an.locator(".chip", { hasText: "بررسی حد اعتباری" }).first().waitFor();
+// Ra and Re arrive pre-filled with the company's own from the case
+await an.getByLabel("Ra طرح").waitFor();
+await an.waitForFunction(() => document.querySelectorAll("input").length > 0);
 await an.getByLabel("Ra طرح").fill("0.9");
 await an.getByLabel("Re طرح").fill("0.8");
 await an.getByLabel("دلیل").fill("طرح ادامه‌ی خط فعال است و بازار تثبیت‌شده دارد");

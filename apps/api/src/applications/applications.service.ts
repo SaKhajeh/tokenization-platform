@@ -53,6 +53,9 @@ export interface ApplicationInput {
   proposed_rate_basis?: "annual" | "monthly";
   proposed_duration_days: number;
   proposed_rule: "all_or_nothing" | "keep_raised";
+  /** D-C40: the service asked for and the collateral offered; the limit check uses that ceiling. */
+  service_type?: "guarantee" | "facility";
+  collateral?: "cheque" | "mortgage_2" | "mortgage_1";
   use_of_funds: string;
   repayment_source: string;
   proposed_guarantees: { type: string; description: string; amount?: string }[];
@@ -80,7 +83,7 @@ const view = (a: any) => ({
   id: a.id, application_no: a.application_no, initiative_id: a.initiative_id, applicant_org_id: a.applicant_org_id, status: a.status,
   investment_type: a.investment_type, requested_amount: String(a.requested_amount), min_amount: a.min_amount === null ? null : String(a.min_amount),
   proposed_rate: String(a.proposed_rate), proposed_rate_basis: a.proposed_rate_basis, assessment_invoice_id: a.assessment_invoice_id ?? null,
-  proposed_duration_days: a.proposed_duration_days, proposed_rule: a.proposed_rule,
+  proposed_duration_days: a.proposed_duration_days, proposed_rule: a.proposed_rule, service_type: a.service_type ?? "guarantee", collateral: a.collateral ?? "cheque",
   use_of_funds: a.use_of_funds, repayment_source: a.repayment_source, proposed_guarantees: a.proposed_guarantees, document_ids: a.document_ids,
   prepared_by: a.prepared_by, prepared_at: a.prepared_at, submitted_by: a.submitted_by, submitted_at: a.submitted_at, single_user: a.single_user,
   last_activity_at: a.last_activity_at, created_at: a.created_at,
@@ -190,11 +193,11 @@ export class ApplicationsService {
       const row = (
         await q.query(
           `insert into applications (id, application_no, initiative_id, applicant_org_id, investment_type, requested_amount, min_amount, proposed_rate,
-             proposed_duration_days, proposed_rule, use_of_funds, repayment_source, proposed_guarantees, document_ids, created_by, proposed_rate_basis)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning *`,
+             proposed_duration_days, proposed_rule, use_of_funds, repayment_source, proposed_guarantees, document_ids, created_by, proposed_rate_basis, service_type, collateral)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning *`,
           [id, no, input.initiative_id, orgId, input.investment_type, input.requested_amount, input.min_amount ?? null, input.proposed_rate,
             input.proposed_duration_days, input.proposed_rule, input.use_of_funds, input.repayment_source, JSON.stringify(input.proposed_guarantees),
-            input.document_ids, req.user!.id, input.proposed_rate_basis ?? "annual"],
+            input.document_ids, req.user!.id, input.proposed_rate_basis ?? "annual", input.service_type ?? "guarantee", input.collateral ?? "cheque"],
         )
       ).rows[0];
       await q.query(`insert into application_events (application_id, from_status, to_status, actor_id) values ($1, null, 'draft', $2)`, [id, req.user!.id]);
@@ -216,11 +219,11 @@ export class ApplicationsService {
       const row = (
         await q.query(
           `update applications set investment_type=$2, requested_amount=$3, min_amount=$4, proposed_rate=$5, proposed_duration_days=$6, proposed_rule=$7,
-             use_of_funds=$8, repayment_source=$9, proposed_guarantees=$10, document_ids=$11, proposed_rate_basis=$12, prepared_by=null, prepared_at=null,
+             use_of_funds=$8, repayment_source=$9, proposed_guarantees=$10, document_ids=$11, proposed_rate_basis=$12, service_type=$13, collateral=$14, prepared_by=null, prepared_at=null,
              last_activity_at=now(), updated_at=now() where id=$1 returning *`,
           [id, m.investment_type, String(m.requested_amount), m.min_amount === null || m.min_amount === undefined ? null : String(m.min_amount), String(m.proposed_rate),
             m.proposed_duration_days, m.proposed_rule, m.use_of_funds, m.repayment_source, JSON.stringify(m.proposed_guarantees), m.document_ids,
-            m.proposed_rate_basis ?? "annual"],
+            m.proposed_rate_basis ?? "annual", m.service_type ?? "guarantee", m.collateral ?? "cheque"],
         )
       ).rows[0];
       await this.audit.append(q, { ...actor(req), orgId, action: "application.updated", entityType: "application", entityId: id });

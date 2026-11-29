@@ -8,7 +8,7 @@ node -e '
 const fs = require("fs");
 const page = fs.readFileSync("shell.html", "utf8")
   .replace("/*ENGINE*/", () => fs.readFileSync("engine.js", "utf8") + ";window.TP=TP;")
-  .replace("/*APP*/", () => fs.readFileSync("app.js", "utf8"));
+  .replace("/*APP*/", () => "window.FORMS = { company: \"data:application/pdf;base64," + fs.readFileSync("credit-inquiry-permission-company.pdf").toString("base64") + "\", person: \"data:application/pdf;base64," + fs.readFileSync("credit-inquiry-permission-person.pdf").toString("base64") + "\" };\n" + fs.readFileSync("app.js", "utf8"));
 fs.writeFileSync("simulation.html", page);
 fs.unlinkSync("engine.js");
 console.log("docs/simulation/simulation.html", page.length, "bytes");'

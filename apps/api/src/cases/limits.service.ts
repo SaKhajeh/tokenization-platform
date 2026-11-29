@@ -547,19 +547,34 @@ export class LimitsService {
       const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [a.applicant_org_id])).rows;
       const m = (r: string | bigint) => Number(BigInt(r)) / 1e6;
       const amount = BigInt(a.requested_amount);
-      const chk = limitCheck(m(l.norm_ceiling_rials) * collateralFactor(l), usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active })),
-        { ra: input.ra, re: input.re, amount: m(amount) });
+      // The request states the service and the collateral (D-C40). Guarantee: the company's remaining guarantee norm,
+      // scaled to the collateral offered, × the project's Ra × Re (D-C5/D-C6). Facility: the facility ceiling for that
+      // collateral with the case's Ra × Re replaced by the project's (facility usage is tracked once financings are approved).
+      const service: "guarantee" | "facility" = a.service_type ?? "guarantee";
+      const coll: string = a.collateral ?? "cheque";
+      const g = l.ceilings?.guarantee ?? {}, f = l.ceilings?.facility ?? {};
+      const usageRows = usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active }));
+      const gFactor = Number(g.cheque) > 0 ? Number(g[coll] ?? g.cheque) / Number(g.cheque) : 1;
+      const chk = service === "guarantee"
+        ? limitCheck(m(l.norm_ceiling_rials) * gFactor, usageRows, { ra: input.ra, re: input.re, amount: m(amount) })
+        : (() => {
+            const caseRaRe = Number(l.ra) * Number(l.re);
+            const norm = caseRaRe > 0 ? m(String(f[coll] ?? 0)) / caseRaRe : 0;
+            const projectCeiling = norm * input.ra * input.re;
+            const amt = m(amount);
+            return { remainingNorm: norm, projectCeiling, fits: amt <= projectCeiling + 1e-9, shortfall: Math.max(amt - projectCeiling, 0) };
+          })();
       const usageId: string | null = null; // nothing is held until the financing is approved
       const id = uuidv7();
       await q.query(
-        `insert into application_limit_checks (id, application_id, credit_limit_id, ra, re, reason, amount_rials, remaining_norm_rials, project_ceiling_rials, fits, usage_id, checked_by)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-        [id, a.id, l.id, input.ra, input.re, input.reason, amount.toString(), toRials(Math.max(chk.remainingNorm, 0)).toString(), toRials(chk.projectCeiling).toString(), chk.fits, usageId, req.user!.id],
+        `insert into application_limit_checks (id, application_id, credit_limit_id, ra, re, reason, amount_rials, remaining_norm_rials, project_ceiling_rials, fits, usage_id, checked_by, service_type, collateral)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [id, a.id, l.id, input.ra, input.re, input.reason, amount.toString(), toRials(Math.max(chk.remainingNorm, 0)).toString(), toRials(chk.projectCeiling).toString(), chk.fits, usageId, req.user!.id, service, coll],
       );
       if (chk.fits) await this.apps.move(q, a, "due_diligence", req.user!.id, "limit check passed", { limit_check_id: id });
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: chk.fits ? "application.limit_check_passed" : "application.limit_check_failed", entityType: "application", entityId: a.id, after: { ...input, project_ceiling: toRials(chk.projectCeiling).toString() } });
       return {
-        id, fits: chk.fits, amount: amount.toString(), project_ceiling: toRials(chk.projectCeiling).toString(), remaining_norm: toRials(Math.max(chk.remainingNorm, 0)).toString(),
+        id, fits: chk.fits, service_type: service, collateral: coll, amount: amount.toString(), project_ceiling: toRials(chk.projectCeiling).toString(), remaining_norm: toRials(Math.max(chk.remainingNorm, 0)).toString(),
         shortfall: toRials(chk.shortfall).toString(), application_status: a.status,
       };
     });

@@ -14,7 +14,7 @@ afterAll(async () => t.close());
 const V = "/api/v1";
 
 /** An application from `a`, submitted and passed through screening (no price list → credit assessment). */
-async function screened(a: any, prep: Session, appr: Session, amount: string) {
+async function screened(a: any, prep: Session, appr: Session, amount: string, extra: Record<string, string> = {}) {
   const ini = await t.http.post(`${V}/initiatives`).set(prep.auth).set(a.org).set(idem()).send({
     title: "خط تولید حسگرهای صنعتی", description: "راه‌اندازی خط تولید حسگرهای صنعتی؛ فاز اول نصب تجهیزات انجام شده است.",
     sector: "فناوری صنعتی", location: "تهران", started_on: new Date(Date.now() - 90 * 86400_000).toISOString().slice(0, 10),
@@ -23,7 +23,7 @@ async function screened(a: any, prep: Session, appr: Session, amount: string) {
   const app = await t.http.post(`${V}/applications`).set(prep.auth).set(a.org).set(idem()).send({
     initiative_id: ini.body.id, investment_type: "project_finance", requested_amount: amount, min_amount: null,
     proposed_rate: "0.056", proposed_rate_basis: "monthly", proposed_duration_days: 365, proposed_rule: "keep_raised",
-    use_of_funds: "خرید تجهیزات باقی‌مانده و سرمایه در گردش.", repayment_source: "قرارداد فروش با مشتری صنعتی.", proposed_guarantees: [], document_ids: [],
+    use_of_funds: "خرید تجهیزات باقی‌مانده و سرمایه در گردش.", repayment_source: "قرارداد فروش با مشتری صنعتی.", proposed_guarantees: [], document_ids: [], ...extra,
   }).expect(201);
   const id = app.body.id as string;
   await t.http.post(`${V}/applications/${id}/request-approval`).set(prep.auth).set(a.org).expect(200);
@@ -95,5 +95,33 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
       proposed_duration_days: 365, proposed_rule: "keep_raised", use_of_funds: "خرید تجهیزات و سرمایه در گردش.", repayment_source: "فروش محصولات.", proposed_guarantees: [], document_ids: [],
     }).expect(201);
     expect((await t.http.post(`${V}/applications/${app.body.id}/request-approval`).set(a.admin.auth).set(a.org)).body.error.code).toBe("CREDIT_LIMIT_REQUIRED");
+  });
+
+  it("checks a request against the ceiling for its service and collateral (D-C40)", async () => {
+    const a = await approvedOrg(t, 187, { compliance: co });
+    const ceilings = {
+      guarantee: { cheque: "200000000000", mortgage_2: "300000000000", mortgage_1: "500000000000" },
+      facility: { cheque: "50000000000", mortgage_2: "75000000000", mortgage_1: "125000000000" },
+    };
+    await grantCreditLimit(t, a.orgId, a.admin.userId, 200_000_000_000n, 357_142_857_143n, 0.8, 0.7, ceilings);
+    const prep = await addMember(t, a.admin, a.orgId, "09124440119", "preparer");
+    const appr = await addMember(t, a.admin, a.orgId, "09125550119", "approver");
+    const reason = "همان ضرایب پرونده؛ طرح ادامه‌ی فعالیت جاری است";
+    // facility with a first-degree mortgage: ceiling 125 billion (the case's Ra × Re, the same for the project)
+    const f1 = await screened(a, prep, appr, "120000000000", { service_type: "facility", collateral: "mortgage_1" });
+    const r1 = (await t.http.post(`${V}/admin/applications/${f1}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body;
+    expect(r1).toMatchObject({ fits: true, service_type: "facility", collateral: "mortgage_1" });
+    expect(Number(r1.project_ceiling)).toBeCloseTo(125_000_000_000, -4);
+    const f2 = await screened(a, prep, appr, "130000000000", { service_type: "facility", collateral: "mortgage_1" });
+    expect((await t.http.post(`${V}/admin/applications/${f2}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body.fits).toBe(false);
+    // guarantee with a first-degree mortgage: the norm scaled by 500/200 → 500 billion at Ra 0.8 × Re 0.7
+    const g1 = await screened(a, prep, appr, "450000000000", { service_type: "guarantee", collateral: "mortgage_1" });
+    const r3 = (await t.http.post(`${V}/admin/applications/${g1}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body;
+    expect(r3.fits).toBe(true);
+    expect(Number(r3.project_ceiling)).toBeCloseTo(500_000_000_000, -4);
+    // the company sees both kinds of ceiling per collateral
+    const lr = await t.http.get(`${V}/case/limit`).set(a.admin.auth).set(a.org);
+    const mine = lr.body.limit;
+    expect(mine.ceilings).toEqual(ceilings);
   });
 });
