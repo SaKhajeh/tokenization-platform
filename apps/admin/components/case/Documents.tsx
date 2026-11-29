@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Chip, REVIEW_REASON_FA, Select, Status, TextArea, TextInput, fa, jdatetime } from "@tp/ui";
 import type { Item, StaffCase } from "@/lib/case";
+import { Comments } from "./Comments";
 import { trialBalancePeriod } from "@tp/domain/caseFile";
 
 /** S-17: checklist on one side, the file viewer on the other; accept / needs fix / reject per slot (doc 07 §3.3). Every open is logged. */
@@ -65,7 +66,7 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
             <div className="stack">
               {current.files.filter((f) => !f.removed_at).map((f) => (
                 <div key={f.id} className="row-between" style={{ background: "var(--neutral-100)", borderRadius: 8, padding: "6px 10px" }}>
-                  <span>{f.filename} <span className="t-small t-muted">نسخه‌ی {f.version} — {jdatetime(f.uploaded_at)}</span>{f.link_url && <a className="t-small" href={f.link_url} target="_blank" rel="noreferrer"> پیوند گزارش</a>}</span>
+                  <span>{f.filename} <span className="t-small t-muted">نسخه‌ی {fa(f.version)} — {jdatetime(f.uploaded_at)}</span>{f.link_url && <a className="t-small" href={f.link_url} target="_blank" rel="noreferrer"> پیوند گزارش</a>}</span>
                   <span className="row"><Button size="sm" variant="ghost" onClick={() => open.run(f.id, f.mime, f.filename, "view")}>نمایش</Button><Button size="sm" variant="ghost" onClick={() => open.run(f.id, f.mime, f.filename, "download")}>دریافت</Button></span>
                 </div>
               ))}
@@ -89,6 +90,9 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
                 <Button variant="secondary" busy={original.busy} onClick={() => original.run()}>اصل مدرک تحویل گرفته شد</Button>
               )}
               {current.original_received_at && <span className="chip chip-success">اصل تحویل شد {jdatetime(current.original_received_at)}</span>}
+              <hr className="divider" />
+              <span className="field-label">گفتگو درباره‌ی این مدرک</span>
+              <Comments caseId={c.id} comments={current.comments as any} targetType="item" targetId={current.id} canWrite={canReview || canOriginal} onDone={reload} />
             </div>
           </Card>
         )}

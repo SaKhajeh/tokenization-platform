@@ -1,6 +1,6 @@
 # User stories — what the platform supports today
 
-_Version 4 · 2026-11-28 · Based on the code on `main` (master plan v0.29). Stories marked **(API only)** work in the
+_Version 5 · 2026-11-29 · Based on the code on `main` (master plan v0.30). Stories marked **(API only)** work in the
 backend but have no screen yet. Update this document together with the code (01 §7)._
 
 Three groups use the platform: **companies that invest**, **companies that want financing (applicants)**, and **fund
@@ -44,7 +44,7 @@ flowchart TD
 - As a verified company, I get a digital ID wallet registered on Polygon automatically.
 - As an admin, I add the company's IBAN with OTP: verified at once if the bank's owner matches the company, otherwise checked by compliance. Withdrawals to a new account open after 24 hours.
 - As a member, I get in-app and SMS notifications, and see tasks the fund assigns to the company.
-- As a member, I open a support ticket with the fund. **(API only)**
+- As a member, I open a support ticket with the fund (credit case, financing, payments, technical, other), follow the conversation and close it; the fund answers within one business day.
 
 ## 2. Companies that invest
 
@@ -95,7 +95,7 @@ flowchart TD
   - There is no signature-certificate document: the digital signature is taken in the system.
 - I write the request letter and sign it with OTP, pay the assessment fee from the balance (unless the fund waives it or exempts the company), accept the commitment and submit with OTP. Until then the case page lists exactly what blocks submission.
 - If the fund sends items back, I see its note on each, fix only those and resubmit; extra documents the fund asks for appear in my checklist.
-- I reply to the fund's comments on any item. **(API only)**
+- I see the fund's messages next to each document and form section and reply there (the fund's internal notes are never shown to me).
 - I confirm the proposed visit date or ask for another (a ticket). The proposal tells me that two assessors and one specialist from the fund will come and that the CEO, with one technical or financial staff member, must be present.
 - After the release I see my **guarantee and facility ceilings for each collateral** (cheque and promissory note, second- or first-degree mortgage).
 - Until the fund decides, my case shows "awaiting the fund's decision". Then I see my credit limit (and the collateral it is based on), validity, usage, ceilings with other collateral and the compliance officer's explanation of the numbers — never the scoring coefficients — or a decline with the explanation. If the fund adjusts the limit later, I am notified. With the limit, I can go on to request the fund's services (to be defined).
@@ -119,9 +119,9 @@ flowchart TD
 
 ## 4. Fund staff
 
-**Compliance officer** — KYB queue (registry next to the declaration, risk warnings, the introduction letter; approve, reject, ask for information); bank accounts that did not match; held deposits: credit to the right company or refund **(API only)**.
+**Compliance officer** — KYB queue (registry next to the declaration, risk warnings, the introduction letter; approve, reject, ask for information); bank accounts that did not match; held deposits (why each was held): credit to the company or send back, with a reason.
 
-**Analyst** — takes a case; reviews each document in a viewer (every open is logged) and each form section; asks for extra documents; returns the case or declares documents complete; corrects figures with a reason and locks them; records credit-bureau and Sana inquiries **(API only)**; proposes the visit and the visitor; scores with Rc, Ra, Re and reasons while watching both calculations live (A: four years of statements; B: trial balance + three years); if B is higher, checks the trial balance against the tax returns and other documents before B can be used; sends the round with a summary; records guarantees the company already holds **(API only)**; screens applications and runs the limit check for the request's service and collateral, with Ra and Re pre-filled from the company's case (changeable for the project); leaves internal notes **(API only)**.
+**Analyst** — takes a case; reviews each document in a viewer (every open is logged) and each form section; asks for extra documents; returns the case or declares documents complete; corrects figures with a reason and locks them; records credit-bureau and Sana inquiries for the company and each director (the missing ones are flagged); proposes the visit and the visitor; scores with Rc, Ra, Re and reasons while watching both calculations live (A: four years of statements; B: trial balance + three years); if B is higher, checks the trial balance against the tax returns and other documents before B can be used; sends the round with a summary; records guarantees and facilities the company already holds with the fund (each uses its share of the norm; released with a reason); screens applications and runs the limit check for the request's service and collateral, with Ra and Re pre-filled from the company's case (changeable for the project); writes to the company or leaves internal notes (optionally addressed to roles) on any document or form section; answers support tickets.
 
 **Credit manager (مدیر اعتبارات)** — everything an analyst does, plus dividing cases between analysts (the queue shows who owns each case, and each analyst has "my cases").
 

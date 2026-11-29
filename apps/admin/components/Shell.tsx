@@ -13,6 +13,8 @@ const NAV: [string | null, Item[]][] = [
     ["/kyb", "احراز هویت سازمان‌ها", ["compliance_officer", "super_admin", "auditor"]],
     ["/bank", "حساب‌های بانکی", ["compliance_officer", "super_admin", "auditor"]],
     ["/withdrawals", "برداشت‌ها", ["finance_officer", "fund_manager", "compliance_officer", "super_admin", "auditor"]],
+    ["/deposits", "واریزهای در انتظار", ["compliance_officer", "finance_officer", "super_admin", "auditor"]],
+    ["/tickets", "تیکت‌ها", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "finance_officer", "tokenisation_officer", "super_admin", "auditor"]],
   ]],
   ["اعتبارسنجی", [
     ["/cases", "پرونده‌های اعتباری", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "auditor", "super_admin"]],

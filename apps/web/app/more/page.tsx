@@ -36,6 +36,7 @@ export default function MorePage() {
               <li><Link href="/bank">حساب‌های بانکی</Link></li>
               <li><Link href="/financing">پرونده و درخواست‌های تأمین مالی</Link></li>
               <li><Link href="/notifications">اعلان‌ها</Link></li>
+              <li><Link href="/tickets">پشتیبانی (تیکت‌ها)</Link></li>
               <li><Link href="/onboarding">ثبت یا افزودن سازمان دیگر</Link></li>
             </ul>
           </Card>

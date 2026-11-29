@@ -1,0 +1,59 @@
+"use client";
+import { useState } from "react";
+import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
+import { Button, Card, Empty, Status, Tabs, TextInput, jdatetime, toman } from "@tp/ui";
+import { Shell } from "@/components/Shell";
+import { useStaff } from "@/lib/me";
+
+interface Line { id: string; jibit_reference_number: string; amount: string; source_iban: string; source_name: string | null; pay_id: string | null; kyt_status: string | null; decision_reason: string | null; status: string; org_id: string | null; legal_name: string | null; bank_timestamp: string; resolved_at: string | null }
+const REASON_FA: Record<string, string> = {
+  source_account_not_verified: "از حسابی واریز شده که حساب تأییدشده‌ی این شرکت نیست",
+  kyb_not_valid_or_org_inactive: "احراز هویت شرکت معتبر نیست یا سازمان غیرفعال است",
+};
+
+/**
+ * Held deposits (FR-DEP-3): a known payment ID but something did not match. The compliance officer credits the
+ * money to the right company (with a reason) or sends it back; both go through Jibit and the ledger.
+ */
+export default function HeldDeposits() {
+  const api = useApi();
+  const { has } = useStaff();
+  const [f, setF] = useState("suspense");
+  const q = useQuery(`lines:${f}`, () => api.get<Line[]>(`/admin/deposits/lines?status=${f}`));
+  const [why, setWhy] = useState<Record<string, string>>({});
+  const resolve = useAction(async (_k, l: Line, action: "credit" | "refund") => {
+    await api.post(`/admin/deposits/lines/${l.id}/resolve`, { action, ...(action === "credit" && l.org_id ? { org_id: l.org_id } : {}), reason: (why[l.id] ?? "").trim() });
+    q.reload();
+  });
+  return (
+    <Shell title="واریزها">
+      <div className="stack">
+        <Tabs tabs={[["suspense", "در انتظار بررسی"], ["credited", "به موجودی اضافه شد"], ["refunded", "برگشت داده شد"]]} value={f} onChange={setF} />
+        <ErrorBanner error={q.error ?? resolve.error} />
+        <Card>
+          {q.data?.length ? (
+            <ul className="list">{q.data.map((l) => (
+              <li key={l.id} style={{ alignItems: "flex-start" }}>
+                <div className="stack-sm">
+                  <strong>{toman(l.amount)} — {l.legal_name ?? "شرکت نامشخص"}</strong>
+                  <span className="t-small">از <span className="ltr">{l.source_iban}</span>{l.source_name ? ` (${l.source_name})` : ""} — شناسه‌ی پرداخت <span className="ltr">{l.pay_id ?? "—"}</span></span>
+                  <span className="t-small t-muted">پیگیری جیبیت <span className="ltr">{l.jibit_reference_number}</span> — {jdatetime(l.bank_timestamp)}</span>
+                  {l.decision_reason && <span className="t-small" style={{ color: "var(--warning-700)" }}>{REASON_FA[l.decision_reason] ?? (l.decision_reason.startsWith("kyt_") ? `استعلام جیبیت هویت واریزکننده را تأیید نکرد (${l.kyt_status})` : l.decision_reason)}</span>}
+                </div>
+                {l.status === "suspense" && has("compliance_officer") ? (
+                  <div className="stack-sm" style={{ minWidth: 280 }}>
+                    <TextInput label="دلیل تصمیم" value={why[l.id] ?? ""} onValue={(v) => setWhy({ ...why, [l.id]: v })} />
+                    <div className="row">
+                      <Button size="sm" busy={resolve.busy} disabled={(why[l.id] ?? "").trim().length < 3 || !l.org_id} onClick={() => resolve.run(l, "credit")}>واریز به حساب {l.legal_name ?? "شرکت"}</Button>
+                      <Button size="sm" variant="danger" busy={resolve.busy} disabled={(why[l.id] ?? "").trim().length < 3} onClick={() => resolve.run(l, "refund")}>برگشت به واریزکننده</Button>
+                    </div>
+                  </div>
+                ) : <Status kind="deposit" value={l.status} />}
+              </li>
+            ))}</ul>
+          ) : q.data ? <Empty title="واریزی در این وضعیت نیست" /> : null}
+        </Card>
+      </div>
+    </Shell>
+  );
+}

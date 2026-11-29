@@ -14,7 +14,7 @@ await p.goto(`${WEB}/login`);
 await p.evaluate((items) => { for (const [k, v] of items) localStorage.setItem(k, v); }, st);
 const sections = ["general", "knowledge_based", "locations", "board", "cvs", "workforce", "company_products", "banks_facilities", "licences_contracts_assets"];
 const routes = ["/", "/kyb", "/bank", "/wallet", "/financing", "/case", ...sections.map((s) => `/case/form/${s}`), "/case/financials", "/case/documents",
-  "/limit", "/applications/new", "/more", "/notifications", "/onboarding"];
+  "/limit", "/applications/new", "/more", "/notifications", "/onboarding", "/tickets"];
 const bad = [];
 for (const r of routes) {
   await p.goto(`${WEB}${r}`);

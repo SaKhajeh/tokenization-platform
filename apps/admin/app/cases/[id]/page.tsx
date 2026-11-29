@@ -14,9 +14,11 @@ import { Financials } from "@/components/case/Financials";
 import { VisitPanel } from "@/components/case/Visit";
 import { Scoring } from "@/components/case/Scoring";
 import { Exemptions } from "@/components/case/Exemptions";
+import { Inquiries } from "@/components/case/Inquiries";
+import { Usages } from "@/components/case/Usages";
 import { Select } from "@tp/ui";
 
-type Tab = "summary" | "documents" | "form" | "financials" | "visit" | "scoring";
+type Tab = "summary" | "documents" | "form" | "financials" | "inquiries" | "visit" | "scoring";
 
 /** The credit-case workspace (S-16 … S-19). */
 export default function CaseWorkspace() {
@@ -58,11 +60,13 @@ export default function CaseWorkspace() {
               <ErrorBanner error={assign.error} />
             </div>
           )}
-          <Tabs<Tab> tabs={[["summary", "خلاصه"], ["documents", "مدارک"], ["form", "فرم اطلاعات"], ["financials", "ارقام مالی"], ["visit", "بازدید"], ["scoring", "محاسبه و تأیید حد"]]} value={tab} onChange={setTab} />
-          {tab === "summary" && <div className="stack"><Summary c={c} /><Exemptions orgId={c.org_id} canEdit={has("fund_manager")} /></div>}
+          <Tabs<Tab> tabs={[["summary", "خلاصه"], ["documents", "مدارک"], ["form", "فرم اطلاعات"], ["financials", "ارقام مالی"], ["inquiries", "استعلام‌ها"], ["visit", "بازدید"], ["scoring", "محاسبه و تأیید حد"]]} value={tab} onChange={setTab} />
+          {tab === "summary" && <div className="stack"><Summary c={c} /><Exemptions orgId={c.org_id} canEdit={has("fund_manager")} />
+            {c.state === "limit_issued" && <Usages orgId={c.org_id} canWrite={analyst} canRelease={has("analyst", "fund_manager")} />}</div>}
           {tab === "documents" && <Documents c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} canOriginal={has("technical_expert", "analyst")} />}
           {tab === "form" && <Sections c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} />}
           {tab === "financials" && <Financials c={c} reload={q.reload} canEdit={analyst} />}
+          {tab === "inquiries" && <Inquiries c={c} canWrite={analyst} />}
           {tab === "visit" && <VisitPanel c={c} reload={q.reload} canPropose={analyst && ["documents_complete", "document_review", "scoring"].includes(c.state)} canReport={has("technical_expert", "analyst")} />}
           {tab === "scoring" && me && <Scoring c={c} reload={q.reload} meId={me.id} isAnalyst={analyst} isFundManager={has("fund_manager", "credit_manager")} canAdjust={has("fund_manager")} isCompliance={has("compliance_officer")} isCeo={has("fund_manager")} />}
         </>)}

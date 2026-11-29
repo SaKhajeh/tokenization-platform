@@ -11,6 +11,7 @@ the whole credit path on a fresh database:
 | `t3.mjs` | Applicant: bank account (OTP), all 9 form sections, three years of figures, every document slot, letter signed with OTP, case submitted with OTP |
 | `t4.mjs` | Analyst: document and form review, a figure corrected and locked, visit proposed; applicant confirms; technical expert reports and records originals; analyst scores (live preview) and sends; fund manager approves with OTP; applicant sees the limit |
 | `t6.mjs` | Credit manager assigns the case; fund manager grants a fee exemption and adjusts the limit (live preview, OTP); applicant sees the revised limit |
+| `t7.mjs` | Support ticket both ways; analyst writes to the company and an internal note on a document (the company must not see the note); inquiry; existing guarantee added and released; held-deposits page |
 | `t5.mjs` | Applicant: financing application (5 steps, evidence of start) submitted with OTP; analyst screens it and runs the limit check |
 
 ## Run
@@ -32,5 +33,5 @@ npm test                       # screenshots in /tmp/tp-e2e/shots
 ```
 
 Each run uses a new company and new mobile numbers. Settings: `API_LOG` (default `/tmp/tp-api.log`), `E2E_DIR`
-(default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the six scripts in order: each continues from the previous one.
+(default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order (`npm test` runs all seven and the phone check): each continues from the previous one.
 The API throttles login codes, so the scripts log in once per user and reuse the saved session.

@@ -17,9 +17,10 @@ API (`API_URL`, default `http://localhost:3000`).
 | `/case` | Credit case home: progress, blockers in plain Farsi, letter, fee, submit, site visit (A-70) |
 | `/case/form/[section]` | The 9 sections of the information form, live completeness check (A-71) |
 | `/case/financials` | Three years of figures in million rials, automatic totals and balance check (A-72) |
-| `/case/documents` | The checklist: one slot per person / year / location / bank account; review notes (A-73) |
+| `/case/documents` | The checklist: one slot per person / year / location / bank account; the fund's form for 1-2; review notes and the conversation with the fund per document (A-73) |
 | `/limit` | Credit limit, validity, usage, ceilings with other collateral, the fund's note (A-74) |
 | `/applications/new`, `/applications/[id]` | Financing application wizard (5 steps) and tracker (A-42 … A-44) |
+| `/tickets`, `/tickets/[id]` | Support tickets: new, conversation, close |
 | `/more`, `/notifications` | Organisation, members and invitations, account, sign out; notifications |
 
 Not built yet (no backend): offerings, subscriptions, portfolio, the public fund site (W-*).

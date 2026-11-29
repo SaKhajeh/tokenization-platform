@@ -63,6 +63,7 @@ export default function CasePage() {
       {!c ? <ErrorBanner error={cs.error} /> : (
         <div className="stack">
           <Banner tone="info"><strong>توجه:</strong> {ASSESSMENT_DISCLAIMER_FA}</Banner>
+          <p className="t-small">پرسشی درباره‌ی پرونده دارید؟ <Link href="/tickets">تیکت پشتیبانی ثبت کنید</Link>.</p>
           <div className="grid-2" style={{ alignItems: "start" }}>
             <Card>
               <KV rows={[["شماره‌ی پرونده", <span key="n" className="ltr">{c.case_no}</span>], ["آخرین سال مالی", fa(c.latest_fiscal_year)], ["تاریخ ارسال", jdate(c.submitted_at)]]} />

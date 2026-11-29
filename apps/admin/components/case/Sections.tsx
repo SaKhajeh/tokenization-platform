@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Chip, Status, TextInput } from "@tp/ui";
 import type { StaffCase } from "@/lib/case";
+import { Comments } from "./Comments";
 
 const LABEL: Record<string, string> = {
   legal_name: "نام", legal_form: "نوع", national_id: "شناسه/کد ملی", registration_no: "شماره‌ی ثبت", registration_place: "محل ثبت", establishment_date: "تاریخ تأسیس",
@@ -35,6 +36,9 @@ export function Sections({ c, reload, canReview }: { c: StaffCase; reload: () =>
           <dl className="kv">{Object.entries(s.data ?? {}).map(([k, v]) => (
             <div key={k} style={{ display: "contents" }}><dt>{LABEL[k] ?? k}</dt><dd>{show(v)}</dd></div>
           ))}</dl>
+          <details style={{ marginTop: 10 }}><summary className="t-small" style={{ cursor: "pointer", color: "var(--primary-700)" }}>گفتگو درباره‌ی این بخش ({s.comments.length.toLocaleString("fa-IR")})</summary>
+            <div style={{ marginTop: 8 }}><Comments caseId={c.id} comments={s.comments as any} targetType="section" targetId={s.section} canWrite onDone={reload} /></div>
+          </details>
           {canReview && s.state === "in_review" && (
             <div className="row" style={{ marginTop: 12, alignItems: "flex-end" }}>
               <Button size="sm" busy={review.busy} onClick={() => review.run(s.section, "accept")}>پذیرفتن</Button>

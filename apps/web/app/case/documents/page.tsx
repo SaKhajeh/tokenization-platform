@@ -6,6 +6,7 @@ import { Banner, Button, Card, Chip, REVIEW_REASON_FA, Select, Status, TextInput
 import { checklistItem, NO_TAX_RETURN_REASON_FA, trialBalancePeriod } from "@tp/domain/caseFile";
 import { Shell } from "@/components/Shell";
 import { FilePick } from "@/components/FilePick";
+import { Comments } from "@/components/Comments";
 import { useMe } from "@/lib/me";
 import { EDITABLE, RETURNED_ITEM, type Case, type CaseItem } from "@/lib/case";
 
@@ -76,6 +77,7 @@ export default function DocumentsPage() {
                           {i.review.reason_code ? `${REVIEW_REASON_FA[i.review.reason_code] ?? i.review.reason_code}. ` : ""}{i.review.message ?? ""}
                         </div>
                       )}
+                      <Comments comments={i.comments as any} targetType="item" targetId={i.id} canReply={canEdit} onDone={cs.reload} />
                       {i.files.map((f) => (
                         <div key={f.id} className="file-row">
                           <span>{f.filename} <span className="t-muted t-small">— نسخه‌ی {fa(f.version)}، {jdatetime(f.uploaded_at)}</span>{(f as any).alt_reason && <span className="chip chip-warning" style={{ marginInlineStart: 6 }}>نامه به جای مدرک: {NO_TAX_RETURN_REASON_FA[(f as any).alt_reason as keyof typeof NO_TAX_RETURN_REASON_FA]}</span>}{f.link_url && <span className="t-small ltr"> {f.link_url}</span>}</span>

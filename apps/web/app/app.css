@@ -77,3 +77,9 @@ ol.fa-list { list-style-type: persian; }
 }
 /* never let a grid child force the page wider than the screen */
 .grid-2 > *, .fieldset-grid > * { min-width: 0; }
+
+/* conversations (tickets, comments on items and sections) */
+.thread { display: flex; flex-direction: column; gap: 8px; }
+.msg { padding: 8px 12px; border-radius: 10px; max-width: 92%; font-size: 13px; }
+.msg.fund { background: var(--primary-100); align-self: flex-start; }
+.msg.mine { background: var(--neutral-100); border: 1px solid var(--neutral-300); align-self: flex-end; }

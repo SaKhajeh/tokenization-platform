@@ -10,6 +10,7 @@ import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { EDITABLE, RETURNED_ITEM, type Case } from "@/lib/case";
 import { SECTIONS, SECTION_ORDER, problemText, type FieldDef } from "@/lib/sections";
+import { Comments } from "@/components/Comments";
 
 const get = (o: any, path: string) => path.split(".").reduce((x, k) => (x == null ? undefined : x[k]), o);
 function set(o: any, path: string, v: unknown) {
@@ -100,6 +101,7 @@ export default function SectionPage() {
         {sec?.review && sec.review.decision !== "accept" && (
           <div className="review-note">پیام کارشناس صندوق: {sec.review.message ?? "این بخش نیاز به اصلاح دارد."}</div>
         )}
+        {sec && <Comments comments={sec.comments as any} targetType="section" targetId={sec.section} canReply={!!c && EDITABLE.includes(c.state)} onDone={cs.reload} />}
         {!!sec?.changed_from_registration?.length && <Banner tone="info">برخی موارد با اطلاعات ثبت‌نام فرق دارد؛ پس از تأیید پرونده، به‌روزرسانی احراز هویت سازمان خواسته می‌شود.</Banner>}
         {c && !editable && <Banner tone="info">این بخش اکنون قابل ویرایش نیست.</Banner>}
 
