@@ -245,6 +245,8 @@ EGRESS: static Iranian IP, registered with Jibit (staging and production separat
 
 ## 7. Remaining questions for Jibit
 
+_Status 2026-11-29: all questions below, plus (a)–(e) from master plan §5 item 1 (13 in total), were sent to Jibit through a support ticket; awaiting answers. Question 5 now covers payments to project companies (D14), not issuer disbursements._
+
 1. Is a Cobank paymentId permanent and reusable for one payer? Is there a limit on how many per IBAN? Can we set our own payment IDs (not random)?
 2. Is there a verify deadline for waitingForVerify records, and what happens on timeout (auto-refund?)?
 3. Are webhooks available for Cobank deposits and settlements?
