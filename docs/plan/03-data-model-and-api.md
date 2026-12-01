@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-11-30: `GET admin/cases/:id/files/:fileId/view` returns an `inline` signed link with the file's type (`mime`, `filename` in the response); `.../download` an `attachment` link. Hosting: object storage over HTTPS, without headers that forbid framing by the staff app origin._
+
 _Updated 2026-11-29: development only — `POST dev/cobank/deposit {pay_id, amount, source_iban, source_name?, kyt?}` simulates an incoming transfer with the mock bank (registered only when APP_ENV=development and the bank is the mock)._
 
 _Updated 2026-11-28 (migration 016, D-C40): `applications.service_type` (guarantee|facility, default guarantee) and `applications.collateral` (cheque|mortgage_2|mortgage_1, default cheque), also recorded on `application_limit_checks`; `POST applications` takes both; `POST admin/applications/:id/limit-check` answers with `service_type` and `collateral`. The company's `GET case/limit` already returns `ceilings.guarantee` and `ceilings.facility` per collateral._

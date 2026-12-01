@@ -85,7 +85,8 @@ export class MockIdentity implements IdentityProvider {
 // ------------------------------------------------------------------ object storage
 export interface ObjectStorage {
   presignPut(key: string, mime: string, size: number, ttlSec: number): Promise<string>;
-  presignGet(key: string, filename: string, ttlSec: number): Promise<string>;
+  /** A short-lived link; `inline` (view in the browser, with the file's type) or `attachment` (save). */
+  presignGet(key: string, filename: string, ttlSec: number, opts?: { disposition?: "inline" | "attachment"; mime?: string }): Promise<string>;
   head(key: string): Promise<{ size: number } | null>;
 }
 export const STORAGE = Symbol("STORAGE");
@@ -105,13 +106,15 @@ export class S3Storage implements ObjectStorage {
       expiresIn: ttlSec,
     });
   }
-  presignGet(key: string, filename: string, ttlSec: number) {
+  presignGet(key: string, filename: string, ttlSec: number, opts: { disposition?: "inline" | "attachment"; mime?: string } = {}) {
     return getSignedUrl(
       this.s3,
       new GetObjectCommand({
         Bucket: this.cfg.bucket,
         Key: key,
-        ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        // "view" must be inline, or browsers download the PDF instead of showing it in the reviewer's panel
+        ResponseContentDisposition: `${opts.disposition ?? "attachment"}; filename*=UTF-8''${encodeURIComponent(filename)}`,
+        ...(opts.mime ? { ResponseContentType: opts.mime } : {}),
       }),
       { expiresIn: ttlSec },
     );
@@ -146,8 +149,9 @@ export class MemoryStorage implements ObjectStorage {
   async presignPut(key: string) {
     return this.devBaseUrl ? `${this.devBaseUrl}/dev/storage/${Buffer.from(key).toString("base64url")}` : `memory://upload/${key}`;
   }
-  async presignGet(key: string) {
-    return this.devBaseUrl ? `${this.devBaseUrl}/dev/storage/${Buffer.from(key).toString("base64url")}` : `memory://download/${key}`;
+  async presignGet(key: string, filename = "file", _ttl = 0, opts: { disposition?: "inline" | "attachment" } = {}) {
+    const q = `?d=${opts.disposition ?? "attachment"}&f=${encodeURIComponent(filename)}`;
+    return this.devBaseUrl ? `${this.devBaseUrl}/dev/storage/${Buffer.from(key).toString("base64url")}${q}` : `memory://download/${key}`;
   }
   async head(key: string) {
     const size = this.objects.get(key);

@@ -23,10 +23,13 @@ export class DevStorageController {
 
   @Public()
   @Get(":key")
-  download(@Param("key") key: string, @Res() res: Response) {
+  download(@Param("key") key: string, @Req() req: Request, @Res() res: Response) {
     const o = this.storage.bytes.get(Buffer.from(key, "base64url").toString());
     if (!o) return res.status(404).end();
     res.setHeader("content-type", o.mime);
+    // behaves like the signed S3 link: inline for "view", attachment for "download"
+    const d = req.query.d === "inline" ? "inline" : "attachment";
+    res.setHeader("content-disposition", `${d}; filename*=UTF-8''${encodeURIComponent(String(req.query.f ?? "file"))}`);
     res.send(o.data);
   }
 }

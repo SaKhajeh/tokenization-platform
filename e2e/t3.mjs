@@ -1,5 +1,7 @@
 import { WEB, browser, page, login, shot, stepUp, nationalCode, iban, DIR } from "./lib.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
+// a real one-page PDF (the fund's credit-inquiry form), so the reviewer's viewer shows a real document
+const SAMPLE_PDF = readFileSync(new URL("../apps/web/public/templates/credit-inquiry-permission-company.pdf", import.meta.url));
 const run = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const { M, R } = run;
 const CEO = nationalCode(`00${R}456`.slice(0, 9)), BOARD = nationalCode("071234567");
@@ -149,7 +151,7 @@ for (let guard = 0; guard < 60; guard++) {
   if (await linkInput.count()) await linkInput.first().fill("https://ics24.ir/r/abc");
   const slot = up.first().locator("xpath=ancestor::div[contains(@class,'slot')]");
   const before = await p.locator(".slot").count();
-  await slot.locator("input[type=file]").setInputFiles({ name: "doc.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 sample") });
+  await slot.locator("input[type=file]").setInputFiles({ name: "doc.pdf", mimeType: "application/pdf", buffer: SAMPLE_PDF });
   await p.waitForFunction((n) => document.querySelectorAll(".slot").length < n, before, { timeout: 15000 });
 }
 await shot(p, "24-documents");

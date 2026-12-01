@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Chip, REVIEW_REASON_FA, Select, Status, TextArea, TextInput, fa, jdatetime } from "@tp/ui";
 import type { Item, StaffCase } from "@/lib/case";
@@ -12,6 +12,7 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
   const items = c.items.filter((i) => i.state !== "not_required");
   const [sel, setSel] = useState<Item | null>(items.find((i) => i.state === "in_review") ?? items[0] ?? null);
   const [view, setView] = useState<{ url: string; mime: string; name: string } | null>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const [reason, setReason] = useState("");
   const [msg, setMsg] = useState("");
   const [req, setReq] = useState({ title: "", message: "" });
@@ -21,7 +22,7 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
   const open = useAction(async (_k, fileId: string, mime: string, name: string, action: "view" | "download") => {
     const r = await api.get<{ url: string }>(`/admin/cases/${c.id}/files/${fileId}/${action}`);
     if (action === "download") window.open(r.url, "_blank", "noopener");
-    else setView({ url: r.url, mime, name });
+    else { setView({ url: r.url, mime, name }); viewerRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }
   });
   const review = useAction(async (_k, decision: "accept" | "needs_fix" | "reject") => {
     await api.post(`/admin/cases/${c.id}/items/${current!.id}/review`, { decision, ...(decision !== "accept" ? { reason_code: reason || "other", message: msg.trim() || undefined } : {}) });
@@ -58,6 +59,14 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
             </div>
           </Card>
         )}
+      </div>
+      <div className="viewer" ref={viewerRef}>
+          {view ? (
+            // PDFs and common images open in the panel; HEIC (iPhone photos), Word and Excel cannot be shown by browsers
+            /^image\/(jpeg|png|gif|webp)$/.test(view.mime) ? <img src={view.url} alt={view.name} /> : view.mime === "application/pdf" ? <iframe src={view.url} title={view.name} /> :
+              <div className="empty"><span>{view.mime.includes("heic") || view.mime.includes("heif") ? "مرورگر نمی‌تواند تصویر HEIC (عکس آیفون) را نمایش دهد." : "پیش‌نمایش این نوع فایل (مثلاً Word یا Excel) در مرورگر ممکن نیست."}</span>
+                <Button size="sm" variant="secondary" onClick={() => open.run(current!.files.find((f) => f.filename === view.name)?.id ?? "", view.mime, view.name, "download")}>دریافت فایل</Button></div>
+          ) : <div className="empty"><span>برای نمایش، روی «نمایش» یک فایل بزنید.</span><span className="t-small">هر نمایش و دریافت در سابقه‌ی دسترسی پرونده ثبت می‌شود.</span></div>}
       </div>
       <div className="stack">
         {current && (
@@ -96,12 +105,6 @@ export function Documents({ c, reload, canReview, canOriginal }: { c: StaffCase;
             </div>
           </Card>
         )}
-        <div className="viewer">
-          {view ? (
-            view.mime.startsWith("image/") ? <img src={view.url} alt={view.name} /> : view.mime === "application/pdf" ? <iframe src={view.url} title={view.name} /> :
-              <div className="empty"><span>پیش‌نمایش این نوع فایل ممکن نیست.</span><a href={view.url} target="_blank" rel="noreferrer">دریافت فایل</a></div>
-          ) : <div className="empty"><span>برای نمایش، روی «نمایش» یک فایل بزنید.</span><span className="t-small">هر نمایش و دریافت در سابقه‌ی دسترسی پرونده ثبت می‌شود.</span></div>}
-        </div>
       </div>
     </div>
   );

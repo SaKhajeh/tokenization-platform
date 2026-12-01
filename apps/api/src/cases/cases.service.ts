@@ -615,7 +615,7 @@ export class CasesService {
   /** §6a: staff open a case file in the viewer or download it; both are logged and listed in the case's access history. */
   async openFile(req: AppRequest, caseId: string, fileId: string, action: "view" | "download") {
     const f = (await this.db.query(
-      `select f.*, d.storage_key, d.filename, d.status from case_item_files f join case_items i on i.id = f.item_id join documents d on d.id = f.document_id
+      `select f.*, d.storage_key, d.filename, d.status, d.mime from case_item_files f join case_items i on i.id = f.item_id join documents d on d.id = f.document_id
        where f.id = $1 and i.case_id = $2`,
       [fileId, caseId],
     )).rows[0];
@@ -624,7 +624,8 @@ export class CasesService {
       uuidv7(), f.document_id, req.user!.id, action, req.ip ?? null,
     ]);
     const ttl = this.cfg.documentUrlTtlSec;
-    return { url: await this.storage.presignGet(f.storage_key, f.filename, ttl), expires_in: ttl, action, version: f.version };
+    const url = await this.storage.presignGet(f.storage_key, f.filename, ttl, { disposition: action === "view" ? "inline" : "attachment", mime: f.mime });
+    return { url, expires_in: ttl, action, version: f.version, mime: f.mime, filename: f.filename };
   }
 
   async startReview(req: AppRequest, id: string) {
