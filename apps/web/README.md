@@ -8,18 +8,24 @@ API (`API_URL`, default `http://localhost:3000`).
 | Route | Screen |
 |---|---|
 | `/login` | OTP login / sign-up (A-02, A-03) |
-| `/onboarding` | National code (Shahkar), create the company, purpose: invest / financing (A-04, A-05, A-05b) |
+| `/onboarding` | National code (Shahkar), create the company, purpose, company facts (A-04, A-05, A-05b; doc 09) |
 | `/kyb` | Company verification: registry record, contact details, documents, submit with OTP (A-07 … A-08) |
-| `/` | Home: one next action, balance, credit limit, the 6-step financing path (A-0H) |
+| `/` | Home v2 (doc 09 S10): one next step, four tiles (facilities, guarantee, investment, consultation), requests in progress, help |
+| `/services`, `/services/[service]` | Facilities hub with the journey; one page per service (seven routes and the guarantee) |
+| `/services/inquiry` | The Ghazal inquiry and its result; reassessment |
+| `/services/requests/[id]` | Request letter (amount, offered collateral, preview, OTP signature), state, short-limit options, history |
+| `/services/invest`, `/services/consult`, `/services/vp`, `/services/faq` | Investment requests; consultation; VP letter route; frequent questions |
+| `/requests` | All service requests |
+| `/account` | Company facts (sales, knowledge-based status, province, field, email, how they heard) |
 | `/bank` | Bank accounts: add with OTP, default, remove (A-09) |
-| `/wallet` | Balances, deposit by payment ID, withdrawals (prepare → approve with OTP), statement (A-20 … A-26) |
-| `/financing` | Credit case and applications hub (A-40) |
-| `/case` | Credit case home: progress, blockers in plain Farsi, letter, fee, submit, site visit (A-70) |
+| `/wallet` | «دارایی»: balances, deposit by payment ID, withdrawals (prepare → approve with OTP), statement, investments (A-20 … A-26) |
+| `/financing` | Credit case and crowdfunding applications (A-40) |
+| `/case` | Credit case home: progress, blockers in plain Farsi, fee, submit, site visit (A-70) |
 | `/case/form/[section]` | The 9 sections of the information form, live completeness check (A-71) |
 | `/case/financials` | Three years of figures in million rials, automatic totals and balance check (A-72) |
 | `/case/documents` | The checklist: one slot per person / year / location / bank account; the fund's form for 1-2; review notes and the conversation with the fund per document (A-73) |
 | `/limit` | Credit limit, validity, usage, ceilings with other collateral, the fund's note (A-74) |
-| `/applications/new`, `/applications/[id]` | Financing application wizard (5 steps) and tracker (A-42 … A-44) |
+| `/applications/new`, `/applications/[id]` | Crowdfunding application wizard (5 steps; only after the fund opens crowdfunding) and tracker (A-42 … A-44) |
 | `/tickets`, `/tickets/[id]` | Support tickets: new, conversation, close |
 | `/more`, `/notifications` | Organisation, members and invitations, account, sign out; notifications |
 

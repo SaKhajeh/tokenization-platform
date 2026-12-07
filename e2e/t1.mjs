@@ -15,7 +15,14 @@ await p.getByLabel("شناسه‌ی ملی (۱۱ رقم)").fill(legalId(`103${R}
 await p.getByRole("button", { name: "ثبت سازمان" }).click();
 await p.getByText("این سازمان در سامانه چه می‌کند؟").waitFor();
 await shot(p, "02-purpose");
-await p.getByRole("button", { name: "ادامه: احراز هویت سازمان" }).click();
+await p.getByRole("button", { name: "ادامه: اطلاعات شرکت" }).click();
+// doc 09: the facts the service rules use (sales in toman, knowledge-based status, province)
+await p.getByLabel("فروش سال مالی گذشته (تومان)").fill("5000000000");
+await p.getByLabel("وضعیت دانش‌بنیان").selectOption("yes");
+await p.getByLabel("استان محل فعالیت").selectOption("تهران");
+await p.getByLabel("حوزه‌ی فعالیت").fill("الکترونیک صنعتی");
+await shot(p, "02b-company-facts");
+await p.getByRole("button", { name: "ذخیره و ادامه: احراز هویت سازمان" }).click();
 await p.waitForURL("**/kyb");
 await p.getByRole("button", { name: "دریافت اطلاعات ثبتی" }).click();
 await p.getByText("سوابق ثبتی (از سامانه‌ی ثبت)").waitFor();

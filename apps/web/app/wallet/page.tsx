@@ -19,7 +19,7 @@ export default function WalletPage() {
   const stepUp = useStepUp();
   const { org } = useMe();
   const k = org?.id ?? null;
-  const [tab, setTab] = useState<"deposit" | "withdraw" | "history">("deposit");
+  const [tab, setTab] = useState<"deposit" | "withdraw" | "history" | "investments">("deposit");
   const bal = useQuery(k && `bal:${k}`, () => api.get<Balances>("/balances"));
   const ins = useQuery(k && org?.kyb_status === "approved" ? `ins:${k}` : null, () => api.get<Instructions>("/deposit-instructions"));
   const deps = useQuery(k && `deps:${k}`, () => api.get<Deposit[]>("/deposits"));
@@ -44,7 +44,7 @@ export default function WalletPage() {
   const canApprove = org && ["org_admin", "approver"].includes(org.my_role);
 
   return (
-    <Shell title="کیف پول">
+    <Shell title="دارایی">
       <div className="stack">
         <Card dark>
           <div className="row-between">
@@ -55,8 +55,14 @@ export default function WalletPage() {
             <KV rows={[["رزرو شده", bal.data ? toman(bal.data.reserved_total) : "—"], ["در حال برداشت", bal.data ? toman(bal.data.withdrawal_hold) : "—"]]} />
           </div>
         </Card>
-        <Tabs tabs={[["deposit", "واریز"], ["withdraw", "برداشت"], ["history", "گردش حساب"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["deposit", "واریز"], ["withdraw", "برداشت"], ["history", "گردش حساب"], ["investments", "سرمایه‌گذاری‌ها"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={bal.error} />
+        {tab === "investments" && (
+          // doc 09: a company can both receive services and invest; its holdings show here next to the wallet
+          <Card title="سرمایه‌گذاری‌های شما">
+            <Empty title="هنوز در طرحی سرمایه‌گذاری نکرده‌اید">طرح‌های تأمین مالی جمعی که صندوق منتشر می‌کند این‌جا فهرست می‌شوند؛ سهم شما از هر طرح و بازده آن هم همین‌جا دیده می‌شود.</Empty>
+          </Card>
+        )}
 
         {tab === "deposit" && (
           org?.kyb_status !== "approved" ? <Banner tone="warning">واریز پس از تأیید احراز هویت سازمان ممکن است.</Banner> :

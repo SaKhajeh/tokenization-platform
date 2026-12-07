@@ -16,13 +16,15 @@ export default function FinancingPage() {
   const k = org?.id ?? null;
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   const apps = useQuery(k && `apps:${k}`, () => api.get<App[]>("/applications"));
+  const prof = useQuery(k && `org-profile:${k}`, () => api.get<{ crowdfunding_enabled: boolean }>("/org/profile"));
+  const cf = !!prof.data?.crowdfunding_enabled;
   return (
-    <Shell title="تأمین مالی">
+    <Shell title="پرونده و تأمین مالی جمعی">
       <div className="stack">
         <ErrorBanner error={cs.error ?? apps.error} />
         <Card title="پرونده‌ی اعتباری" action={cs.data ? <Status kind="case" value={cs.data.state} /> : null}>
           {cs.data === null ? (
-            <Empty title="پرونده‌ای ندارید" action={<Link href="/onboarding"><Button>شروع درخواست تأمین مالی</Button></Link>}>برای دریافت تأمین مالی ابتدا صندوق برای شرکت شما حد اعتباری تعیین می‌کند.</Empty>
+            <Empty title="پرونده‌ای ندارید" action={<Link href="/services"><Button>مشاهده‌ی خدمات</Button></Link>}>پرونده‌ی اعتباری با امضای نخستین نامه‌ی درخواست خدمت، یا با انتخاب طرح شما برای اعتبارسنجی، باز می‌شود.</Empty>
           ) : cs.data ? (
             <div className="row">
               <Link href="/case"><Button variant="secondary">مشاهده‌ی پرونده</Button></Link>
@@ -30,7 +32,7 @@ export default function FinancingPage() {
             </div>
           ) : null}
         </Card>
-        <Card title="درخواست‌های تأمین مالی" action={cs.data?.state === "limit_issued" ? <Link href="/applications/new"><Button size="sm">درخواست جدید</Button></Link> : null}>
+        <Card title="تأمین مالی جمعی (انتشار توکن)" action={cf && cs.data?.state === "limit_issued" ? <Link href="/applications/new"><Button size="sm">درخواست جدید</Button></Link> : null}>
           {apps.data?.length ? (
             <ul className="list">{apps.data.map((a) => (
               <li key={a.id}>
@@ -38,7 +40,7 @@ export default function FinancingPage() {
                 <Status kind="application" value={a.status} />
               </li>
             ))}</ul>
-          ) : <Empty title="درخواستی ثبت نشده است">{cs.data?.state === "limit_issued" ? "در محدوده‌ی حد اعتباری خود درخواست ثبت کنید." : "درخواست تأمین مالی پس از صدور حد اعتباری ممکن است."}</Empty>}
+          ) : <Empty title="درخواستی ثبت نشده است">{!cf ? <>تأمین مالی جمعی پس از انتخاب طرح شما توسط صندوق باز می‌شود. <Link href="/services/invest">معرفی طرح</Link></> : cs.data?.state === "limit_issued" ? "در محدوده‌ی حد اعتباری خود درخواست ثبت کنید." : "درخواست پس از صدور حد اعتباری ممکن است."}</Empty>}
         </Card>
       </div>
     </Shell>

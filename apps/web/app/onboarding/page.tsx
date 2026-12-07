@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Check, TextInput, Tracker, latin } from "@tp/ui";
 import { Shell } from "@/components/Shell";
+import { ProfileForm } from "@/components/ProfileForm";
 import { ASSESSMENT_DISCLAIMER_FA } from "@tp/domain/caseFile";
 import { useMe } from "@/lib/me";
 
@@ -17,6 +18,7 @@ export default function Onboarding() {
   const [nid, setNid] = useState("");
   const [invest, setInvest] = useState(true);
   const [financing, setFinancing] = useState(true);
+  const [purposeDone, setPurposeDone] = useState(false);
 
   const verifyNc = useAction(async (_k, code: string) => { await api.post("/me/national-code", { national_code: code }); await reload(); });
   const createOrg = useAction(async (k) => {
@@ -26,15 +28,15 @@ export default function Onboarding() {
   });
   const setPurpose = useAction(async () => {
     await api.put("/org/purposes", { invest, financing });
-    router.push("/kyb");
+    setPurposeDone(true);
   });
 
-  const step = !me ? 0 : me.shahkar_status !== "verified" ? 0 : !org ? 1 : 2;
+  const step = !me ? 0 : me.shahkar_status !== "verified" ? 0 : !org ? 1 : purposeDone ? 3 : 2;
   return (
     <Shell title="شروع کار" allowNoOrg>
       <div className="grid-2" style={{ alignItems: "start" }}>
         <Card>
-          <Tracker steps={["هویت شما (شاهکار)", "ثبت سازمان", "هدف سازمان", "احراز هویت سازمان"]} current={step} />
+          <Tracker steps={["هویت شما (شاهکار)", "ثبت سازمان", "هدف سازمان", "اطلاعات شرکت", "احراز هویت سازمان"]} current={step} />
         </Card>
         {step === 0 && (
           <Card title="کد ملی شما">
@@ -66,12 +68,18 @@ export default function Onboarding() {
               </Check>
               <Check checked={financing} onValue={setFinancing}>
                 <strong>دریافت تأمین مالی</strong>
-                <div className="t-small t-muted">با ارسال احراز هویت، پرونده‌ی اعتباری شما خودکار باز می‌شود. صندوق پس از بررسی، حد اعتباری تعیین می‌کند.</div>
+                <div className="t-small t-muted">تسهیلات، ضمانت‌نامه یا معرفی طرح برای سرمایه‌گذاری. پرونده‌ی اعتباری پس از امضای نخستین نامه‌ی درخواست باز می‌شود.</div>
                 {financing && <div className="t-small" style={{ color: "var(--info-700)", marginTop: 4 }}>{ASSESSMENT_DISCLAIMER_FA}</div>}
               </Check>
               <ErrorBanner error={setPurpose.error} />
-              <Button busy={setPurpose.busy} disabled={!invest && !financing} onClick={() => setPurpose.run()}>ادامه: احراز هویت سازمان</Button>
+              <Button busy={setPurpose.busy} disabled={!invest && !financing} onClick={() => setPurpose.run()}>ادامه: اطلاعات شرکت</Button>
             </div>
+          </Card>
+        )}
+        {step === 3 && (
+          <Card title="اطلاعات شرکت">
+            <p className="t-small t-muted">شرایط هر خدمت به فروش سال گذشته و وضعیت دانش‌بنیان شرکت بستگی دارد. بعداً هم از «حساب» قابل ویرایش است.</p>
+            <ProfileForm submitLabel="ذخیره و ادامه: احراز هویت سازمان" onSaved={() => router.push("/kyb")} />
           </Card>
         )}
       </div>

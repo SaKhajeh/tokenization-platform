@@ -9,9 +9,9 @@ import { IconCase, IconHome, IconMore, IconWallet } from "./Icons";
 
 const NAV: [string, string, () => ReactNode][] = [
   ["/", "خانه", IconHome],
-  ["/financing", "تأمین مالی", IconCase],
-  ["/wallet", "کیف پول", IconWallet],
-  ["/more", "بیشتر", IconMore],
+  ["/requests", "درخواست‌ها", IconCase],
+  ["/wallet", "دارایی", IconWallet],
+  ["/more", "حساب", IconMore],
 ];
 
 /**
@@ -38,7 +38,9 @@ export function Shell({ title, action, children, allowNoOrg }: { title?: ReactNo
   );
   if (!api.signedIn || loading || !me) return <div className="auth"><span style={{ color: "#fff" }}>در حال بارگذاری…</span></div>;
 
-  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
+  // doc 09 S10: «درخواست‌ها» also covers the service pages, the credit case and the crowdfunding applications
+  const SECTION: Record<string, string[]> = { "/requests": ["/requests", "/services", "/case", "/limit", "/financing", "/applications"], "/more": ["/more", "/account", "/kyb", "/bank", "/tickets"] };
+  const active = (href: string) => (href === "/" ? path === "/" : (SECTION[href] ?? [href]).some((p) => path.startsWith(p)));
   return (
     <div className="shell">
       <nav className="nav" aria-label="منوی اصلی">

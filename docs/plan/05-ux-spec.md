@@ -45,6 +45,11 @@ Bottom navigation (the first item sits on the right, RTL):
 
 بیشتر (More): کارها (tasks) · سازمان و اعضا · حساب‌های بانکی · شناسه دیجیتال · احراز هویت سازمان (KYB) · اسناد و قراردادها · اعلان‌ها · تنظیمات و امنیت (devices) · پشتیبانی · خروج.
 
+**Since 2026-12-07 (doc 09 S10, design v2):** خانه · درخواست‌ها (services, requests, credit case, crowdfunding) · دارایی
+(balance, deposit, withdraw, statement, investments) · حساب (company facts, organisation and members, KYB, bank accounts,
+notifications, support, devices). Home: one next step, four tiles (تسهیلات · ضمانت‌نامه · سرمایه‌گذاری · مشاوره), up to
+three requests in progress, help. Routes and screens: doc 09 §4.
+
 Desktop (≥ 1024 px): the bottom nav becomes a right-side rail; content sits in 2 columns (main + context panel).
 
 ### 2.3 Service app (staff), desktop
@@ -121,6 +126,11 @@ A-10 Offerings → A-11 Offering detail → A-12 Choose units → A-13 Review & 
 A-22 Withdraw amount → A-23 Choose verified account → A-24 Review → OTP → A-25 Status tracker The tracker steps are ثبت شد → تأیید سازمان → بررسی مالی → ارسال به بانک (پایا/ساتنا/داخلی, estimated time) → واریز شد, plus a receipt link.
 
 ### F6 — Applicant: credit case, then financing
+
+> **Superseded in part by doc 09 (2026-12-07):** the path now starts from a service — registration facts → the Ghazal
+> inquiry (facilities) or straight to the letter (guarantee) → the signed request letter opens the case → limit → worksheet.
+> The case's own request letter is gone (S12). The 5-step wizard below (A-42) is the crowdfunding application, open only
+> after the fund selects the company's investment request (S8, S13).
 
 Registration with the financing purpose (A-05b) → KYB → A-0H (applicant variant: next action and the 6-step path) → A-69 Case intro → A-70 Case home → A-71a / A-71 form sections, A-72 financials, A-73 documents, request letter, assessment fee → submit → fixes for returned items → A-74 Credit limit result (doc 07 §2a, §11) → "درخواست تأمین مالی" → A-40 Funding home → A-42 New application wizard (5 steps: طرح · مبلغ و مدت · منبع بازپرداخت · تضامین پیشنهادی · مدارک) → A-43 Review & submit → A-44 Application tracker
 

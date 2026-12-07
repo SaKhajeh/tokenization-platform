@@ -1,88 +1,109 @@
 "use client";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { useApi, useQuery } from "@tp/client/react";
 import { ApiError } from "@tp/client";
-import { Banner, Button, Card, Status, fa, jdate, toman, tomanShort } from "@tp/ui";
+import { Chip, Status, fa, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
+import { IconChevron, IconConsult, IconFacility, IconGuarantee, IconInvest } from "@/components/Icons";
 import { useMe } from "@/lib/me";
-import type { Case, Limit } from "@/lib/case";
+import type { Case } from "@/lib/case";
+import { REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
 
-const PATH = ["حساب کاربری", "سازمان", "پرونده‌ی اعتباری", "بررسی صندوق و حد", "درخواست تأمین مالی", "انتشار اوراق"];
+type Tone = "danger" | "warning" | "success" | "info" | "calm";
+interface Next { tone: Tone; kicker: string; title: string; sub?: string; label: string; href: string }
 
-/** A-0H: one next action, the balance, and for applicants the 6-step financing path (doc 07 §2a). */
+/**
+ * Home, design v2 (doc 09 S10, approved 2026-12-07): one next step, four choices, what is in progress, help.
+ * Everything else is one level down; the balance lives in the assets tab.
+ */
 export default function Home() {
   const api = useApi();
-  const { org } = useMe();
+  const { me, org } = useMe();
   const k = org?.id ?? null;
-  const bal = useQuery(k && `bal:${k}`, () => api.get<{ available: string; reserved_total: string; withdrawal_hold: string; total: string }>("/balances"));
+  const cat = useQuery(k && `services:${k}`, () => api.get<Catalog>("/services"));
+  const reqs = useQuery(k && `sreqs:${k}`, () => api.get<ServiceRequest[]>("/service-requests"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
-  const banks = useQuery(k && `banks:${k}`, () => api.get<{ status: string }[]>("/bank-accounts"));
-  const limit = useQuery(k && cs.data?.state === "limit_issued" ? `limit:${k}` : null, () => api.get<Limit>("/case/limit"));
-
   if (!org) return <Shell><span /></Shell>;
-  const kybOk = org.kyb_status === "approved";
-  const c = cs.data;
-  const hasBank = (banks.data ?? []).some((b) => b.status === "verified");
 
-  // the single next action
-  let next: { text: string; href: string; cta: string } | null = null;
-  if (!kybOk && org.kyb_status !== "in_review") next = { text: "برای شروع، احراز هویت سازمان را تکمیل کنید.", href: "/kyb", cta: "احراز هویت سازمان" };
-  else if (c && ["opened", "in_preparation", "under_review"].includes(c.state)) next = { text: "پرونده‌ی اعتباری خود را تکمیل و ارسال کنید.", href: "/case", cta: "تکمیل پرونده" };
-  else if (c?.state === "returned") next = { text: "صندوق مواردی از پرونده را برای اصلاح برگردانده است.", href: "/case", cta: "اصلاح موارد" };
-  else if (kybOk && !hasBank && banks.data) next = { text: "برای واریز و برداشت، حساب بانکی سازمان را ثبت کنید.", href: "/bank", cta: "افزودن حساب بانکی" };
-  else if (c?.state === "limit_issued") next = { text: "حد اعتباری شما صادر شده است؛ می‌توانید درخواست تأمین مالی ثبت کنید.", href: "/applications/new", cta: "درخواست تأمین مالی" };
+  const c = cs.data, rs = reqs.data ?? [], catalog = cat.data;
+  const nexts: Next[] = [];
+  const add = (n: Next) => nexts.push(n);
+  if (org.kyb_status !== "approved" && org.kyb_status !== "in_review" && org.kyb_status !== "submitted") add({ tone: "warning", kicker: "قدم بعدی", title: "احراز هویت سازمان را تکمیل کنید", label: "احراز هویت", href: "/kyb" });
+  if (c?.state === "returned") add({ tone: "danger", kicker: "قدم بعدی", title: "پرونده‌ی اعتباری برای رفع نقص برگشته است", label: "اصلاح موارد", href: "/case" });
+  for (const r of rs.filter((x) => x.status === "limit_short")) add({ tone: "danger", kicker: "قدم بعدی", title: "حد اعتباری کمتر از درخواست است", sub: SERVICE_FA[r.service], label: "انتخاب راه ادامه", href: `/services/requests/${r.id}` });
+  if (rs.some((x) => x.status === "limit") && c && ["opened", "in_preparation", "under_review"].includes(c.state)) add({ tone: "warning", kicker: "قدم بعدی", title: "پرونده‌ی اعتباری را تکمیل و ارسال کنید", sub: "نامه‌ی درخواست شما منتظر تعیین حد است", label: "تکمیل پرونده", href: "/case" });
+  for (const r of rs.filter((x) => x.status === "worksheet")) add({ tone: "success", kicker: "حد اعتباری با درخواست شما می‌خواند", title: "کاربرگ را کامل کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
+  for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
+  const fresh = !catalog?.inquiry && rs.length === 0;
+  const first = nexts[0] ?? (fresh
+    ? { tone: "info" as Tone, kicker: "شروع", title: "کدام خدمت مناسب شماست؟", sub: "خدمات صندوق، شرایط و سقف هر یک را ببینید.", label: "مشاهده‌ی خدمات", href: "/services" }
+    : { tone: "calm" as Tone, kicker: "", title: "کار فوری‌ای ندارید", sub: "وضعیت درخواست‌ها را پایین همین صفحه ببینید.", label: "", href: "" });
 
-  const pathStep = !c ? 2 : ["opened", "in_preparation", "returned", "under_review"].includes(c.state) ? 2 : c.state === "limit_issued" ? 4 : 3;
+  const facOpen = catalog?.services.filter((s) => s.service !== "guarantee" && s.status === "open").length ?? 0;
+  const facState: [string, string] = catalog?.sales_band === 3 ? ["در دسترس نیست", "neutral"] : !catalog?.inquiry ? ["اول بررسی غزال", "neutral"]
+    : catalog.inquiry.status === "submitted" && !facOpen ? ["در انتظار بررسی", "warning"] : [facOpen ? `${fa(facOpen)} خدمت باز` : "خدمتی باز نیست", facOpen ? "success" : "neutral"];
+  const g = rs.find((r) => r.service === "guarantee" && r.status !== "cancelled");
+  const live = rs.filter((r) => r.status !== "cancelled" && r.status !== "letter").slice(0, 3);
+  const firstName = (me?.full_name ?? "").split(" ")[0];
 
   return (
     <Shell>
-      <div className="stack">
-        <Card dark>
-          <div className="row-between" style={{ alignItems: "flex-start" }}>
-            <div className="hero-figure">
-              <span className="t-small t-muted">موجودی قابل استفاده</span>
-              <span className="t-display" title={bal.data ? toman(bal.data.available) : undefined}>{bal.data ? toman(bal.data.available) : "—"}</span>
-              {bal.data && BigInt(bal.data.withdrawal_hold) > 0n && <span className="t-small t-muted">در حال برداشت: {toman(bal.data.withdrawal_hold)}</span>}
-            </div>
-            {limit.data?.limit && (
-              <div className="hero-figure" style={{ textAlign: "left" }}>
-                <span className="t-small t-muted">حد اعتباری قابل استفاده</span>
-                <span className="t-h1" title={toman(limit.data.limit.available)}>{tomanShort(limit.data.limit.available)}</span>
-                <span className="t-small t-muted">تا {jdate(limit.data.limit.valid_to)}</span>
-              </div>
-            )}
+      <header className="v2-head">
+        <div><div className="v2-hello">سلام{firstName ? `، ${firstName}` : ""}</div><div className="v2-co">{org.legal_name}</div></div>
+        <Link className="v2-limit" href={c ? "/case" : "/services"}><span>پرونده‌ی اعتباری</span>{c ? <Status kind="case" value={c.state} /> : <Chip>بدون پرونده</Chip>}</Link>
+      </header>
+
+      <section className={`v2-hero tone-${first.tone}`}>
+        {first.kicker && <div className="v2-hero-k">{first.kicker}</div>}
+        <div className="v2-hero-t">{first.title}</div>
+        {first.sub && <div className="v2-hero-s">{first.sub}</div>}
+        {(first.label || nexts.length > 1) && (
+          <div className="v2-hero-a">
+            {first.label && <Link className="btn btn-primary" href={first.href}>{first.label}</Link>}
+            {nexts.length > 1 && <Link className="v2-link" href="/requests">{fa(nexts.length - 1)} کار دیگر</Link>}
           </div>
-          {c && (
-            <div className="stack-sm" style={{ marginTop: 16 }}>
-              <div className="path" aria-hidden="true">{PATH.map((p, i) => <span key={p} className={i < pathStep ? "done" : i === pathStep ? "current" : ""} />)}</div>
-              <span className="t-small t-muted">مسیر تأمین مالی — گام {fa(pathStep + 1)} از {fa(PATH.length)}: {PATH[pathStep]}</span>
-            </div>
-          )}
-        </Card>
-
-        {next && (
-          <Card highlight>
-            <div className="next-action">
-              <span>{next.text}</span>
-              <Link href={next.href}><Button>{next.cta}</Button></Link>
-            </div>
-          </Card>
         )}
-        {org.kyb_status === "in_review" && <Banner tone="info">احراز هویت سازمان در حال بررسی است.</Banner>}
+      </section>
 
-        <div className="grid-2">
-          <Card title="سازمان" action={<Status kind="kyb" value={org.kyb_status} />}>
-            <p>{org.legal_name}</p>
-            <p className="t-small t-muted">شناسه‌ی ملی <span className="ltr">{org.national_id}</span></p>
-          </Card>
-          {c && (
-            <Card title="پرونده‌ی اعتباری" action={<Status kind="case" value={c.state} />}>
-              <p className="t-small t-muted">شماره‌ی پرونده <span className="ltr">{c.case_no}</span></p>
-              <Link href="/case">مشاهده‌ی پرونده</Link>
-            </Card>
-          )}
-        </div>
+      <h2 className="v2-h">چه نیازی دارید؟</h2>
+      <div className="v2-tiles">
+        <Tile href="/services" icon={<IconFacility />} k="facility" t="تسهیلات" d="منابع مالی برای ساخت، تولید یا قرارداد" s={facState} />
+        <Tile href="/services/guarantee" icon={<IconGuarantee />} k="guarantee" t="ضمانت‌نامه" d="برای کارفرما یا مناقصه" s={g ? REQUEST_FA[g.status] as [string, string] : ["بدون استعلام", "neutral"]} />
+        <Tile href="/services/invest" icon={<IconInvest />} k="invest" t="سرمایه‌گذاری" d="شریک یا سرمایه‌گذار برای طرح" s={["برای همه باز", "neutral"]} />
+        <Tile href="/services/consult" icon={<IconConsult />} k="enable" t="مشاوره" d="راهنمایی تخصصی، با رزرو وقت" s={["رزرو وقت", "neutral"]} />
+      </div>
+
+      {live.length > 0 && (
+        <>
+          <div className="v2-row-head"><h2 className="v2-h">در جریان</h2><Link className="v2-link" href="/requests">همه</Link></div>
+          <div className="v2-list">
+            {live.map((r) => (
+              <Link key={r.id} className="v2-item" href={`/services/requests/${r.id}`}>
+                <span className="grow"><span className="v2-item-t">{SERVICE_FA[r.service]}</span><span className="v2-item-s">{r.amount_rials ? tomanShort(r.amount_rials) : ""}</span></span>
+                <Chip tone={REQUEST_FA[r.status]?.[1] as any}>{REQUEST_FA[r.status]?.[0] ?? r.status}</Chip><IconChevron />
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+
+      <div className="v2-list v2-help">
+        <Link className="v2-item" href="/services"><span className="grow"><span className="v2-item-t">خدمات صندوق و شرایط هر یک</span></span><IconChevron /></Link>
+        <Link className="v2-item" href="/services/faq"><span className="grow"><span className="v2-item-t">پرسش‌های پرتکرار</span></span><IconChevron /></Link>
+        <Link className="v2-item" href="/services/vp"><span className="grow"><span className="v2-item-t">معرفی‌نامه‌ی معاونت علمی</span></span><IconChevron /></Link>
       </div>
     </Shell>
+  );
+}
+
+function Tile({ href, icon, k, t, d, s }: { href: string; icon: ReactNode; k: string; t: string; d: string; s: [string, string] }) {
+  return (
+    <Link className="v2-tile" href={href}>
+      <span className={`v2-tile-ic v2-ic-${k}`}>{icon}</span>
+      <span className="v2-tile-t">{t}</span>
+      <span className="v2-tile-d">{d}</span>
+      <span className={`v2-tile-s tone-${s[1]}`}>{s[0]}</span>
+    </Link>
   );
 }

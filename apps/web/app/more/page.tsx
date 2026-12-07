@@ -35,14 +35,16 @@ export default function MorePage() {
   });
   const isAdmin = org?.my_role === "org_admin";
   return (
-    <Shell title="بیشتر">
+    <Shell title="حساب">
       <div className="stack">
         <div className="grid-2">
           <Card title="سازمان">
             <ul className="list">
+              <li><Link href="/account">اطلاعات شرکت (فروش، استان، حوزه‌ی فعالیت)</Link></li>
               <li><Link href="/kyb">احراز هویت سازمان</Link>{org && <Status kind="kyb" value={org.kyb_status} />}</li>
               <li><Link href="/bank">حساب‌های بانکی</Link></li>
-              <li><Link href="/financing">پرونده و درخواست‌های تأمین مالی</Link></li>
+              <li><Link href="/financing">پرونده‌ی اعتباری و تأمین مالی جمعی</Link></li>
+              <li><Link href="/services/faq">پرسش‌های پرتکرار</Link></li>
               <li><Link href="/notifications">اعلان‌ها</Link></li>
               <li><Link href="/tickets">پشتیبانی (تیکت‌ها)</Link></li>
               <li><Link href="/onboarding">ثبت یا افزودن سازمان دیگر</Link></li>

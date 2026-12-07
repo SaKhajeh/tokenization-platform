@@ -18,6 +18,8 @@ export default function NewApplication() {
   const router = useRouter();
   const { org } = useMe();
   const limit = useQuery(org ? `limit:${org.id}` : null, () => api.get<Limit>("/case/limit"));
+  // doc 09: the tokenised application is crowdfunding, opened per company by the fund after an investment review
+  const prof = useQuery(org ? `org-profile:${org.id}` : null, () => api.get<{ crowdfunding_enabled: boolean }>("/org/profile"));
   const [step, setStep] = useState(0);
   const [ini, setIni] = useState({ title: "", description: "", sector: "", location: "", started_on: "", progress_summary: "" });
   const [evidence, setEvidence] = useState<[string, string][]>([]);
@@ -51,8 +53,14 @@ export default function NewApplication() {
     router.replace(`/applications/${app.id}`);
   });
 
+  if (prof.data && !prof.data.crowdfunding_enabled) return (
+    <Shell title="تأمین مالی جمعی">
+      <Banner tone="info">درخواست تأمین مالی جمعی (انتشار توکن) پس از انتخاب طرح شما توسط صندوق باز می‌شود. ابتدا <Link href="/services/invest">طرح را برای سرمایه‌گذاری معرفی کنید</Link>.</Banner>
+    </Shell>
+  );
+
   return (
-    <Shell title="درخواست تأمین مالی">
+    <Shell title="درخواست تأمین مالی جمعی">
       <div className="stack">
         <Link href="/financing">← بازگشت</Link>
         {limit.data && !limit.data.limit && <Banner tone="warning">درخواست تأمین مالی پس از صدور حد اعتباری ممکن است.</Banner>}

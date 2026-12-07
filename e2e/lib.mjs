@@ -17,7 +17,8 @@ export async function otp(mobile, after = 0) {
   throw new Error("no OTP for " + mobile);
 }
 export const otpCount = (mobile) => readFileSync(API_LOG, "utf8").split("\n").filter((l) => l.includes(`OTP for ${mobile}:`)).length;
-export async function browser() { const b = await chromium.launch(); return b; }
+/** CHROME_PATH: use an installed Chromium when the bundled one is missing. */
+export async function browser() { const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}); return b; }
 export async function page(b, viewport = { width: 1280, height: 900 }) {
   const ctx = await b.newContext({ viewport, locale: "fa-IR" });
   const p = await ctx.newPage();
