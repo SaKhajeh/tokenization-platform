@@ -1,0 +1,38 @@
+/**
+ * A signed request letter against the credit limit (doc 09 §4). Kept free of Nest services so that the limit release
+ * (LimitsService) can call it without a dependency cycle.
+ */
+import { SERVICE_REQUEST, letterCapacity, transition, type OfferedCollateral, type ServiceKind, type ServiceRequestStatus } from "@tp/domain";
+import type { Queryable } from "../db/db.js";
+import { uuidv7 } from "../common/ids.js";
+import type { NotificationsService } from "../notifications/notifications.service.js";
+
+export interface LimitReader { limitStatus(q: Queryable, orgId: string, staff: boolean): Promise<{ available: string; ceilings: any } | null> }
+
+export async function moveRequest(q: Queryable, r: any, to: ServiceRequestStatus, actorId: string | null, note?: string) {
+  transition("service_request", SERVICE_REQUEST, r.status as ServiceRequestStatus, to);
+  await q.query(`update service_requests set status = $2, updated_at = now() where id = $1`, [r.id, to]);
+  await q.query(`insert into service_request_events (id, request_id, from_status, to_status, actor_id, note) values ($1,$2,$3,$4,$5,$6)`, [uuidv7(), r.id, r.status, to, actorId, note ?? null]);
+  r.status = to;
+}
+
+/** With a valid limit: worksheet if it fits, limit_short otherwise. Without one: stays (or goes) to `limit`. */
+export async function checkLetter(q: Queryable, r: any, limits: LimitReader, notifications: NotificationsService | null, actorId: string | null) {
+  const l = await limits.limitStatus(q, r.org_id, false);
+  if (!l) { if (r.status === "letter") await moveRequest(q, r, "limit", actorId); return r.status; }
+  const cap = letterCapacity(r.service as ServiceKind, r.collateral_offered as OfferedCollateral[], l);
+  await q.query(`update service_requests set limit_capacity = $2 where id = $1`, [r.id, cap.toString()]);
+  r.limit_capacity = cap.toString();
+  const fits = BigInt(r.amount_rials) <= cap;
+  const to: ServiceRequestStatus = fits ? "worksheet" : "limit_short";
+  if (r.status !== to) await moveRequest(q, r, to, actorId, fits ? "the limit covers the letter" : `limit capacity ${cap}`);
+  if (notifications) await notifications.notify(q, { to: { orgId: r.org_id }, event: fits ? "service.worksheet_open" : "service.limit_short", params: { no: r.request_no, id: r.id } });
+  return to;
+}
+
+/** After a limit is issued or revised: every letter waiting on it is checked. */
+export async function checkWaitingLetters(q: Queryable, orgId: string, limits: LimitReader, notifications: NotificationsService | null, actorId: string | null) {
+  const rs = (await q.query(`select * from service_requests where org_id = $1 and status in ('limit','limit_short') for update`, [orgId])).rows;
+  for (const r of rs) await checkLetter(q, r, limits, notifications, actorId);
+  return rs.length;
+}

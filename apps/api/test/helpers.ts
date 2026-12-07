@@ -150,7 +150,7 @@ export async function staff(t: TestApp, mobile: string, ...roles: string[]): Pro
  */
 export async function approvedOrg(
   t: TestApp, n: number,
-  opts: { compliance?: Session; name?: string; financing?: boolean; kybDocs?: boolean; extraPeople?: { nationalCode: string; name: string; roles: string[] }[]; approve?: boolean } = {},
+  opts: { compliance?: Session; name?: string; financing?: boolean; crowdfunding?: boolean; kybDocs?: boolean; extraPeople?: { nationalCode: string; name: string; roles: string[] }[]; approve?: boolean } = {},
 ) {
   const pad = String(n).padStart(4, "0");
   const ncPrefix = `07${pad}111`;
@@ -170,6 +170,10 @@ export async function approvedOrg(
   }
   const su = await stepUp(t, admin, "POST", "/api/v1/kyb/submit", body);
   const sub = await t.http.post("/api/v1/kyb/submit").set(admin.auth).set({ ...org, "x-step-up-token": su }).set(idem()).send(body).expect(201);
+  // doc 09: the tokenised financing application is opened per company by the fund (crowdfunding)
+  if (opts.crowdfunding) await t.db.query(`update orgs set crowdfunding_enabled = true where id = $1`, [orgId]);
+  // doc 09: a case opens only for a reason; a company that wants financing signs a request letter (the guarantee needs no inquiry)
+  if (opts.financing) await signedLetter(t, admin, org);
   const reviewer = opts.compliance ?? (await staff(t, `0935${pad}000`.slice(0, 11), "compliance_officer"));
   if (opts.approve !== false) await t.http.post(`/api/v1/admin/kyb/${sub.body.id}/decision`).set(reviewer.auth).send({ decision: "approve" }).expect(200);
   return { admin, orgId, org, reviewer, caseId: sub.body.id as string, nationalId: legalId(legalPrefix), ceoNationalCode: nationalCode(ncPrefix) };
@@ -223,4 +227,12 @@ export async function grantCreditLimit(t: TestApp, orgId: string, byUserId: stri
   );
   await t.db.query(`update orgs set is_applicant = true where id = $1`, [orgId]);
   return { caseId, limitId };
+}
+
+/** A signed request letter (doc 09): creates, fills and signs it with step-up. Returns the signed request. */
+export async function signedLetter(t: TestApp, admin: Session, org: Record<string, string>, service = "guarantee", amount = "10000000000", collateral = ["cheque", "promissory"]) {
+  const r = (await t.http.post("/api/v1/service-requests").set(admin.auth).set(org).send({ service }).expect(201)).body;
+  await t.http.patch(`/api/v1/service-requests/${r.id}`).set(admin.auth).set(org).send({ subject: "ضمانت حسن انجام تعهدات قرارداد", amount_rials: amount, collateral_offered: collateral }).expect(200);
+  const su = await stepUp(t, admin, "POST", `/api/v1/service-requests/${r.id}/sign`, {});
+  return (await t.http.post(`/api/v1/service-requests/${r.id}/sign`).set(admin.auth).set({ ...org, "x-step-up-token": su }).set(idem()).send({}).expect(200)).body;
 }

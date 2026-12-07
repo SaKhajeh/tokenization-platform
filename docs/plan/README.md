@@ -27,3 +27,4 @@ changed document gets a dated `_Updated …_` line under its title.
 
 The documents 02–07 were imported on 2026-11-24 from a text export of the claude.ai project "Tokenization Platform";
 tables, code blocks and headings were rebuilt as Markdown.
+- `09-service-flow.md` — choosing a service and asking for it: Ghazal inquiry, service rules, request letters, the letter against the limit (approved 2026-12-07).

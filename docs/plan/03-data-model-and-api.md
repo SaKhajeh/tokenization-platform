@@ -655,3 +655,11 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 1. UX flows & Farsi screen inventory (investor/issuer PWA, service app)
 2. Smart contract implementation + tests (Amoy)
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
+
+
+## Service flow (doc 09, migration 017)
+
+Tables: `service_rules`, `service_inquiries`, `service_requests`, `service_request_events`; new `orgs` columns `kb_status`,
+`activity_field`, `province`, `sales_last_year`, `contact_email`, `heard_from`, `crowdfunding_enabled(_by)`.
+Endpoints: see doc 09 §3. `POST applications` now needs `orgs.crowdfunding_enabled` (403 `CROWDFUNDING_NOT_OPEN`);
+`cases` open only after a signed service letter or crowdfunding (doc 09 S6).

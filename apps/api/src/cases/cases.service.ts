@@ -129,7 +129,7 @@ export class CasesService {
     return changed;
   }
 
-  /** Opens the org's case if it wants financing and has submitted KYB. Idempotent. Runs inside the caller's transaction. */
+  /** Opens the org's case if it wants financing, has submitted KYB and has a reason (doc 09). Idempotent. Runs inside the caller's transaction. */
   async openIfEligible(q: Queryable, orgId: string, actorId: string | null) {
     const org = (await q.query(`select * from orgs where id = $1`, [orgId])).rows[0];
     if (!org?.wants_financing || org.kyb_status === "not_started") return null;
@@ -138,6 +138,9 @@ export class CasesService {
       await this.refreshPrefill(q, orgId, actorId);
       return existing.id as string;
     }
+    // doc 09: a case opens only for a reason — a signed request letter, or the fund opening crowdfunding for the company
+    const reason = (await q.query(`select exists (select 1 from service_requests where org_id = $1 and signed_at is not null) as letter`, [orgId])).rows[0].letter || org.crowdfunding_enabled;
+    if (!reason) return null;
 
     const kyb = (await q.query(`select * from kyb_cases where org_id = $1 order by version desc limit 1`, [orgId])).rows[0];
     const prefill = await this.buildPrefill(q, org, actorId);

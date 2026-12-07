@@ -11,6 +11,7 @@
  *   Credit limit  on approval: the guarantee ceiling with cheque and promissory note, valid 12 months, plus the other
  *                 ceilings for the report. The norm usage ledger draws it down (amount ÷ (Ra × Re)).
  */
+import { checkWaitingLetters } from "../services/letters.js";
 import { Inject, Injectable } from "@nestjs/common";
 import { ActivityType, addJalaliMonths, DEFAULT_SCORING_METHOD, invoiceTotals, jalaliYearOf, LIMIT_VALIDITY_MONTHS, ROUND, RoundState, scoreCase, ScoringMethod, ScoringInputError, toFinancialYear, toRials, transition, usageLedger, validateScoringMethod, VISIT, VisitState, checklistItem, COLLATERAL_CLASSES, isoFromUtcDate, scoringYears, SCORING_METHOD_V2_CHANGES, calculationPeriods, trialBalancePeriod } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -426,6 +427,7 @@ export class LimitsService {
         await this.cases.move(q, c, "limit_issued", req.user!.id);
         await q.query(`update orgs set is_applicant = true, updated_at = now() where id = $1`, [c.org_id]);
         await this.notifications.notify(q, { to: { orgId: c.org_id }, event: "case.limit_issued", params: { no: c.case_no } });
+        await checkWaitingLetters(q, c.org_id, this, this.notifications, req.user!.id); // doc 09 §4
       } else {
         await this.cases.move(q, c, "declined", req.user!.id, round.ceo_comment);
         await this.notifications.notify(q, { to: { orgId: c.org_id }, event: "case.declined", params: { no: c.case_no, note } });

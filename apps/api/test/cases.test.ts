@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { FINANCIAL_FIELDS } from "@tp/domain";
-import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, nationalCode } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, nationalCode, signedLetter } from "./helpers.js";
 
 let t: TestApp;
 let co: Session; // compliance
@@ -53,13 +53,16 @@ function sectionData(ceo: string) {
 
 describe("credit case (plan/07)", () => {
   it("opens only for organisations that want financing, pre-filled from registration (§2a, D-C9)", async () => {
-    // investor-only org: no case; choosing financing later opens it at once
+    // investor-only org: no case; choosing financing alone no longer opens it (doc 09) — a signed request letter does
     const inv = await approvedOrg(t, 81, { compliance: co });
     expect((await t.http.get(`${V}/case`).set(inv.admin.auth).set(inv.org)).body.error.code).toBe("NO_CASE");
     const p = await t.http.put(`${V}/org/purposes`).set(inv.admin.auth).set(inv.org).send({ invest: true, financing: true }).expect(200);
-    expect(p.body.case_id).toBeTruthy();
+    expect(p.body.case_id).toBeNull();
+    const signed = await signedLetter(t, inv.admin, inv.org);
+    expect(signed).toMatchObject({ status: "limit" });
+    expect(signed.case_id).toBeTruthy();
 
-    // applicant: case opened when KYB is submitted; articles and gazette carried from KYB, accepted on KYB approval
+    // applicant: case opened by the letter signed right after KYB submission; articles and gazette carried from KYB, accepted on KYB approval
     const a = await approvedOrg(t, 82, { compliance: co, financing: true, kybDocs: true, approve: false, extraPeople: [{ nationalCode: BOARD_NC, name: "رضا کریمی", roles: ["board"] }] });
     let c = (await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org).expect(200)).body;
     expect(c.state).toBe("opened");

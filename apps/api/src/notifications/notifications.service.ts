@@ -87,6 +87,10 @@ export const TEMPLATES = {
   "case.limit_expired": { title: "اعتبار حد اعتباری به پایان رسید", sms: true, link: () => "/case/limit", body: (p) => `اعتبار حد اعتباری پرونده‌ی ${p.no} به پایان رسید؛ برای تمدید، پرونده را به‌روز کنید.` },
   "case.closed_inactive": { title: "پرونده بسته شد", sms: true, link: () => "/case", body: (p) => `پرونده‌ی ${p.no} به دلیل ${p.days} روز بدون فعالیت بسته شد.` },
   "invoice.paid": { title: "صورت‌حساب پرداخت شد", body: (p) => `صورت‌حساب ${p.no} به مبلغ ${p.amount} پرداخت شد.`, link: (p) => `/invoices/${p.id}` },
+  "service.inquiry_done": { title: "خدمات قابل دریافت شما مشخص شد", sms: true, link: () => "/services/inquiry", body: (p) => `صندوق اطلاعات شرکت را بررسی کرد؛ ${p.n} خدمت برای شما باز شد.` },
+  "service.inquiry_declined": { title: "نتیجه‌ی بررسی غزال", sms: true, link: () => "/services/inquiry", body: (p) => `در حال حاضر خدمتی برای شرکت باز نشد. ${p.message}` },
+  "service.worksheet_open": { title: "حد اعتباری با درخواست شما می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای درخواست ${p.no}، کاربرگ را کامل کنید.` },
+  "service.limit_short": { title: "حد اعتباری کمتر از درخواست است", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `حد اعتباری برای درخواست ${p.no} کافی نیست؛ یکی از راه‌های ادامه را انتخاب کنید.` },
   "application.expired": { title: "درخواست منقضی شد", body: (p) => `درخواست ${p.no} به دلیل عدم فعالیت منقضی شد.`, link: (p) => `/applications/${p.id}` },
 } satisfies Record<string, Tpl>;
 export type EventKey = keyof typeof TEMPLATES;

@@ -8,3 +8,4 @@ export * from "./pricing.js";
 export * from "./creditScoring.js";
 export * from "./caseFile.js";
 export * from "./support.js";
+export * from "./services.js";

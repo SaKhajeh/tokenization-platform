@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import { ServicesController } from "./services.controllers.js";
+import { ServicesService } from "./services/services.service.js";
 import { DynamicModule, INestApplication, Module } from "@nestjs/common";
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, NestFactory } from "@nestjs/core";
 import { randomUUID } from "node:crypto";
@@ -71,7 +73,7 @@ export class AppModule {
         HealthController, AuthController, OrgsController, TasksController, DocumentsController, AuditController,
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
-        PricingController, InvoicesController, CasesController, TicketsController,
+        PricingController, InvoicesController, CasesController, TicketsController, ServicesController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -94,6 +96,7 @@ export class AppModule {
         { provide: APP_INTERCEPTOR, useClass: IdempotencyInterceptor },
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         AuditService,
+        ServicesService,
         AuthService,
         OrgsService,
         TasksService,

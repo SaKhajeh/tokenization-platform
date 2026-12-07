@@ -32,7 +32,7 @@ async function doc(s: Session, orgId: string, category = "financial_statement") 
 
 /** KYB-approved company with a credit limit (plan/07: the credit case replaces applicant onboarding), digital ID registered. */
 async function approvedApplicant(n: number) {
-  const a = await approvedOrg(t, n, { compliance: co });
+  const a = await approvedOrg(t, n, { compliance: co, crowdfunding: true });
   await processChain();
   await grantCreditLimit(t, a.orgId, a.admin.userId);
   return a;
@@ -152,7 +152,7 @@ describe("applications", () => {
 
   it("needs a valid credit limit, a started initiative and maker–checker", async () => {
     // KYB approved but no credit limit
-    const plain = await approvedOrg(t, 53, { compliance: co });
+    const plain = await approvedOrg(t, 53, { compliance: co, crowdfunding: true });
     const ini0 = await initiative(plain.admin, plain.orgId);
     const app0 = await t.http.post(`${V}/applications`).set(plain.admin.auth).set(plain.org).set(idem()).send(APP(ini0)).expect(201);
     expect((await t.http.post(`${V}/applications/${app0.body.id}/request-approval`).set(plain.admin.auth).set(plain.org)).body.error.code).toBe("CREDIT_LIMIT_REQUIRED");
@@ -206,7 +206,7 @@ describe("the fund as the single issuer (D14)", () => {
     const { ChainService } = await import("../src/chain/chain.service.js");
     const { AuditService } = await import("../src/audit/audit.service.js");
     const deps = { audit: t.app.get(AuditService), chain: t.app.get(ChainService), validateChecksum: true };
-    const a = await approvedOrg(t, 59, { compliance: co }); // the fund registers and passes KYB like anyone
+    const a = await approvedOrg(t, 59, { compliance: co, crowdfunding: true }); // the fund registers and passes KYB like anyone
     await processChain();
     const r = await seedFund(t.db, deps, { nationalId: a.nationalId, legalName: "صندوق پژوهش و فناوری", adminMobile: a.admin.mobile });
     expect(r.created).toBe(false);
@@ -217,7 +217,7 @@ describe("the fund as the single issuer (D14)", () => {
     expect(o.body).toMatchObject({ org_kind: "fund", is_issuer: true });
 
     // there is only one fund, and no other org can be marked as issuer
-    const b = await approvedOrg(t, 60, { compliance: co });
+    const b = await approvedOrg(t, 60, { compliance: co, crowdfunding: true });
     await expect(seedFund(t.db, deps, { nationalId: b.nationalId, legalName: "صندوق دوم", adminMobile: b.admin.mobile })).rejects.toThrow(/already the fund/);
     await expect(t.db.query(`update orgs set is_issuer = true where id = $1`, [b.orgId])).rejects.toThrow(/orgs_issuer_is_fund/);
   });
@@ -225,7 +225,7 @@ describe("the fund as the single issuer (D14)", () => {
 
 describe("notifications", () => {
   it("lists, counts and marks as read; never shows other users' notifications", async () => {
-    const a = await approvedOrg(t, 57, { compliance: co });
+    const a = await approvedOrg(t, 57, { compliance: co, crowdfunding: true });
     const n = await t.http.get(`${V}/notifications`).set(a.admin.auth).expect(200);
     expect(n.body.unread).toBeGreaterThan(0);
     await t.http.post(`${V}/notifications/${n.body.items[0].id}/read`).set(a.admin.auth).expect(200);
@@ -237,7 +237,7 @@ describe("notifications", () => {
 
 describe("KYB expiry", () => {
   it("reminds, expires, revokes the digital ID, and re-KYB reinstates and updates it", async () => {
-    const a = await approvedOrg(t, 58, { compliance: co });
+    const a = await approvedOrg(t, 58, { compliance: co, crowdfunding: true });
     await processChain();
     const w = (await t.http.get(`${V}/wallet`).set(a.admin.auth).set(a.org).expect(200)).body;
 
@@ -295,7 +295,7 @@ describe("chain outbox", () => {
   it("re-queues a sent transaction that never gets a receipt, and does not apply it twice", async () => {
     t.chain.autoConfirm = false;
     try {
-      const a = await approvedOrg(t, 61, { compliance: co });
+      const a = await approvedOrg(t, 61, { compliance: co, crowdfunding: true });
       await t.http.post(`${V}/admin/chain/process`).set(ops.auth).expect(200);
       const tx = (await t.db.query(`select c.* from chain_txs c join wallets w on w.id::text = c.ref_id where w.org_id = $1`, [a.orgId])).rows[0];
       expect(tx.status).toBe("submitted");

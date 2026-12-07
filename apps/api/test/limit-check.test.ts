@@ -38,7 +38,7 @@ async function screened(a: any, prep: Session, appr: Session, amount: string, ex
 
 describe("limit check for applications (plan/07 §9, S-11)", () => {
   it("checks the amount against the remaining limit without holding anything until approval", async () => {
-    const a = await approvedOrg(t, 111, { compliance: co });
+    const a = await approvedOrg(t, 111, { compliance: co, crowdfunding: true });
     await grantCreditLimit(t, a.orgId, a.admin.userId); // limit 200 billion rials at Ra 0.8 × Re 0.7
     const prep = await addMember(t, a.admin, a.orgId, "09124440111", "preparer");
     const appr = await addMember(t, a.admin, a.orgId, "09125550111", "approver");
@@ -72,9 +72,9 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
   });
 
   it("expires limits and closes idle cases every day; an expired limit blocks new applications", async () => {
-    const a = await approvedOrg(t, 112, { compliance: co });
+    const a = await approvedOrg(t, 112, { compliance: co, crowdfunding: true });
     const { caseId, limitId } = await grantCreditLimit(t, a.orgId, a.admin.userId);
-    const b = await approvedOrg(t, 113, { compliance: co, financing: true });
+    const b = await approvedOrg(t, 113, { compliance: co, financing: true, crowdfunding: true });
     const idle = (await t.http.get(`${V}/case`).set(b.admin.auth).set(b.org).expect(200)).body;
     await t.db.query(`update credit_limits set valid_to = current_date - 1 where id = $1`, [limitId]);
     await t.db.query(`update cases set last_activity_at = now() - interval '91 days' where id = $1`, [idle.id]);
@@ -98,7 +98,7 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
   });
 
   it("checks a request against the ceiling for its service and collateral (D-C40)", async () => {
-    const a = await approvedOrg(t, 187, { compliance: co });
+    const a = await approvedOrg(t, 187, { compliance: co, crowdfunding: true });
     const ceilings = {
       guarantee: { cheque: "200000000000", mortgage_2: "300000000000", mortgage_1: "500000000000" },
       facility: { cheque: "50000000000", mortgage_2: "75000000000", mortgage_1: "125000000000" },

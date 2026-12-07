@@ -36,7 +36,7 @@ async function doc(s: Session, orgId: string, category = "financial_statement") 
 
 /** Company with a credit limit and a submitted, screening-passed application. Returns ids and the members. */
 async function screenedApplication(n: number) {
-  const a = await approvedOrg(t, n, { compliance: co });
+  const a = await approvedOrg(t, n, { compliance: co, crowdfunding: true });
   await t.http.post(`${V}/admin/chain/process`).set(ops.auth).expect(200);
   await grantCreditLimit(t, a.orgId, a.admin.userId);
 
@@ -100,7 +100,7 @@ describe("fund pricing settings (D26, D-C13)", () => {
   });
 
   it("applicants see the fees before applying, without the internal split", async () => {
-    const a = await approvedOrg(t, 72, { compliance: co });
+    const a = await approvedOrg(t, 72, { compliance: co, crowdfunding: true });
     const r = await t.http.get(`${V}/pricing/fees`).set(a.admin.auth).set(a.org).expect(200);
     expect(r.body).toMatchObject({ application_fee: "200000000", tariff_version: 1, vat_bps: 0 });
     expect(r.body.platform_share_bps).toBeUndefined();

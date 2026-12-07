@@ -66,6 +66,7 @@ const err = {
   transition: (from: string, to: string) =>
     new ApiError(409, "ILLEGAL_TRANSITION", `Cannot go from ${from} to ${to}`, "این تغییر وضعیت برای درخواست مجاز نیست.", { from, to }),
   notEditable: () => new ApiError(409, "NOT_EDITABLE", "Only drafts and returned applications can be edited", "فقط پیش‌نویس یا درخواست برگشتی قابل ویرایش است."),
+  crowdfunding: () => new ApiError(403, "CROWDFUNDING_NOT_OPEN", "The fund has not opened crowdfunding for this organisation", "انتشار اوراق (تأمین مالی جمعی) را صندوق پس از بررسی درخواست سرمایه‌گذاری برای شرکت باز می‌کند."),
   noLimit: () => new ApiError(403, "CREDIT_LIMIT_REQUIRED", "The organisation needs a valid credit limit from the fund", "برای درخواست تأمین مالی، شرکت باید حد اعتباری معتبر از صندوق داشته باشد."),
   notStarted: () => new ApiError(422, "INITIATIVE_NOT_STARTED", "Only initiatives that have already started can be funded", "فقط طرح‌هایی که آغاز شده‌اند قابل تأمین مالی هستند."),
   noEvidence: () => new ApiError(422, "EVIDENCE_REQUIRED", "Attach evidence that the initiative has started", "مدرکی از آغاز طرح پیوست کنید."),
@@ -183,6 +184,8 @@ export class ApplicationsService {
   async create(req: AppRequest, input: ApplicationInput) {
     const orgId = req.org!.id;
     if (!(await this.kybValid(this.db, orgId))) throw kybRequired();
+    // doc 09: the tokenised financing application is opened per company by the fund after an investment review
+    if (!(await this.db.query(`select crowdfunding_enabled from orgs where id = $1`, [orgId])).rows[0]?.crowdfunding_enabled) throw err.crowdfunding();
     const ini = (await this.db.query(`select * from initiatives where id = $1 and applicant_org_id = $2`, [input.initiative_id, orgId])).rows[0];
     if (!ini) throw Errors.notFound("Initiative");
     if (!(await this.docsOk(this.db, orgId, input.document_ids))) throw err.docs();

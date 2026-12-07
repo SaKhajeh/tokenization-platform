@@ -5,6 +5,7 @@
  *   - case assignment: the credit manager divides cases between analysts;
  *   - limit adjustment: the fund manager raises or lowers an issued limit through Rc/Ra/Re and the collateral class.
  */
+import { checkWaitingLetters } from "../services/letters.js";
 import { Inject, Injectable } from "@nestjs/common";
 import { COLLATERAL_CLASSES, checklistItem, toRials, type CollateralClass } from "@tp/domain";
 import { DB, type Db } from "../db/db.js";
@@ -173,6 +174,7 @@ export class FundToolsService {
       await this.audit.append(q, { ...actor(req), orgId, action: "credit_limit.adjusted", entityType: "credit_limit", entityId: id,
         before: { limit: String(cur.limit_rials), collateral: cur.collateral, judgement: base }, after: { limit: limitRials.toString(), collateral, judgement, reason: input.reason } });
       await this.notifications.notify(q, { to: { orgId }, event: "case.limit_adjusted", params: {} });
+      await checkWaitingLetters(q, orgId, this.limits, this.notifications, req.user!.id); // doc 09 §4
       return { id, limit: limitRials.toString(), previous_limit: String(cur.limit_rials), collateral, judgement, valid_to: cur.valid_to };
     });
   }
