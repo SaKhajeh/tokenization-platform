@@ -81,7 +81,7 @@ describe("credit case (plan/07)", () => {
     expect(slots("1-6")).toEqual([]);
     expect(slots("3-1")).toHaveLength(4);
     expect(slots("3-5")).toHaveLength(4); // tax returns, four years
-    expect(c.blockers.map((b: any) => b.code)).toContain("letter_missing");
+    expect(c.blockers.map((b: any) => b.code)).not.toContain("letter_missing"); // doc 09: the signed service letter replaces it
   });
 
   it("runs the whole procedure: prepare → submit → review → return → fix → resubmit → complete → verify figures", async () => {

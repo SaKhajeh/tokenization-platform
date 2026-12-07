@@ -290,7 +290,7 @@ export class CasesService {
       for (const i of items) if (ITEM_RETURNED.includes(i.state) || i.state === "empty") out.push({ code: "item_not_fixed", item_id: i.id, item: i.code, slot: i.label });
       return out;
     }
-    if (!c.letter_signed_at) out.push({ code: c.request_letter ? "letter_not_signed" : "letter_missing" });
+    // doc 09 S6 (2026-12-07): the signed service letter opens the case and replaces the case's own request letter
     // D-C13: the assessment fee is paid at submission
     const fee = await assessmentFee(q, c.id);
     if (fee.amount > 0n && !(fee.invoice && ["paid", "waived"].includes(fee.invoice.status))) {

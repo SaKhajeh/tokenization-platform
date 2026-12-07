@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ApiError } from "@tp/client";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Check, Empty, KV, Progress, Status, TextArea, Tracker, fa, jdate, jdatetime, toman } from "@tp/ui";
@@ -22,13 +22,9 @@ export default function CasePage() {
   const k = org?.id ?? null;
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case"));
   const visit = useQuery(k && cs.data && stageOf(cs.data.state) >= 1 ? `visit:${k}` : null, () => api.get<Visit>("/case/visit").catch((e: ApiError) => (e.code === "NO_VISIT" ? null : Promise.reject(e))));
-  const [letter, setLetter] = useState("");
   const [commit, setCommit] = useState(false);
   const [changeMsg, setChangeMsg] = useState("");
-  useEffect(() => { if (cs.data?.letter?.text) setLetter(cs.data.letter.text); }, [cs.data?.letter?.text]);
 
-  const saveLetter = useAction(async () => { await api.put("/case/letter", { text: letter.trim() }); cs.reload(); });
-  const signLetter = useAction(async () => { await stepUp("POST", "/case/letter/sign", {}, { title: "امضای درخواست‌نامه" }); cs.reload(); });
   const fee = useAction(async (idem) => {
     const inv = await api.post<{ invoice_id: string; total: string; status: string }>("/case/fee");
     if (inv.status === "issued") await stepUp("POST", `/invoices/${inv.invoice_id}/pay`, {}, { idem, title: "پرداخت کارمزد ارزیابی", summary: <span>{toman(inv.total)} از موجودی سازمان پرداخت می‌شود.</span> });
@@ -119,17 +115,6 @@ export default function CasePage() {
               </Card>
             </div>
           </div>
-
-          <Card title="درخواست‌نامه" action={c.letter.signed_at ? <span className="chip chip-success">امضا شد {jdatetime(c.letter.signed_at)}</span> : null}>
-            <div className="stack">
-              <TextArea label="متن درخواست (خطاب به صندوق)" value={letter} onValue={setLetter} disabled={!canEdit} hint="مبلغ تقریبی، کاربرد منابع و نوع خدمت مورد نیاز را بنویسید. دست‌کم ۲۰ نویسه." />
-              <ErrorBanner error={saveLetter.error ?? signLetter.error} />
-              <div className="row">
-                {canEdit && <Button variant="outline" busy={saveLetter.busy} disabled={letter.trim().length < 20 || letter.trim() === (c.letter.text ?? "")} onClick={() => saveLetter.run()}>ذخیره‌ی متن</Button>}
-                {canEdit && canSign && c.letter.text && !c.letter.signed_at && <Button busy={signLetter.busy} onClick={() => signLetter.run()}>امضا با رمز یکبارمصرف</Button>}
-              </div>
-            </div>
-          </Card>
 
           {EDITABLE.includes(c.state) && (
             <Card title={c.state === "returned" ? "ارسال دوباره" : "ارسال پرونده"}>
