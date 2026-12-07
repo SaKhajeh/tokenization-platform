@@ -662,4 +662,10 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 Tables: `service_rules`, `service_inquiries`, `service_requests`, `service_request_events`; new `orgs` columns `kb_status`,
 `activity_field`, `province`, `sales_last_year`, `contact_email`, `heard_from`, `crowdfunding_enabled(_by)`.
 Endpoints: see doc 09 §3. `POST applications` now needs `orgs.crowdfunding_enabled` (403 `CROWDFUNDING_NOT_OPEN`);
-`cases` open only after a signed service letter or crowdfunding (doc 09 S6).
+`cases` open only after a signed service letter, an investment request sent to credit scoring, or crowdfunding (doc 09 S6).
+
+Investment requests (doc 09 S13, migration 018): `investment_requests` (request number `IN-<Jalali year>-nnnnn`, title,
+summary, stage, `amount_rials`, status `submitted|more_docs|scoring|crowdfunding|rejected|withdrawn`, company note, decision
+note and decider) with a partial unique index (one open request per company) and `investment_request_events`. Endpoints:
+`GET|POST investment-requests`, `POST investment-requests/:id/resubmit|withdraw`, `GET admin/investment-requests(/:id)`,
+`POST admin/investment-requests/:id/decision` — all POSTs idempotent. Service request numbers use the Jalali year.

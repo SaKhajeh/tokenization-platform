@@ -231,7 +231,7 @@ export async function grantCreditLimit(t: TestApp, orgId: string, byUserId: stri
 
 /** A signed request letter (doc 09): creates, fills and signs it with step-up. Returns the signed request. */
 export async function signedLetter(t: TestApp, admin: Session, org: Record<string, string>, service = "guarantee", amount = "10000000000", collateral = ["cheque", "promissory"]) {
-  const r = (await t.http.post("/api/v1/service-requests").set(admin.auth).set(org).send({ service }).expect(201)).body;
+  const r = (await t.http.post("/api/v1/service-requests").set(admin.auth).set(org).set(idem()).send({ service }).expect(201)).body;
   await t.http.patch(`/api/v1/service-requests/${r.id}`).set(admin.auth).set(org).send({ subject: "ضمانت حسن انجام تعهدات قرارداد", amount_rials: amount, collateral_offered: collateral }).expect(200);
   const su = await stepUp(t, admin, "POST", `/api/v1/service-requests/${r.id}/sign`, {});
   return (await t.http.post(`/api/v1/service-requests/${r.id}/sign`).set(admin.auth).set({ ...org, "x-step-up-token": su }).set(idem()).send({}).expect(200)).body;

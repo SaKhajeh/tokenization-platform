@@ -1,13 +1,14 @@
 /** HTTP endpoints for the service flow (doc 09): catalogue, Ghazal inquiry, request letters, service rules, crowdfunding switch. */
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { FACILITY_ROUTES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
+import { FACILITY_ROUTES, INVESTMENT_DECISIONS, INVESTMENT_STAGES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
 import type { AppRequest } from "./common/context.js";
 import { parse, zUuid } from "./common/zod.js";
 import { ServicesService } from "./services/services.service.js";
+import { InvestmentsService } from "./services/investments.service.js";
 
 const zId = z.object({ id: zUuid });
 const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
@@ -49,6 +50,7 @@ export class ServicesController {
 
   @Post("service-inquiry")
   @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
   submitInquiry(@Req() req: AppRequest, @Body() body: unknown) {
     const b = parse(zInquiry, body);
     return this.svc.submitInquiry(req, { request_text: b.request_text, interests: b.interests, change_note: b.change_note ?? null });
@@ -64,6 +66,7 @@ export class ServicesController {
 
   @Post("service-requests")
   @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
   createLetter(@Req() req: AppRequest, @Body() body: unknown) { return this.svc.createLetter(req, parse(z.object({ service: zService }), body).service); }
 
   @Patch("service-requests/:id")
@@ -81,6 +84,7 @@ export class ServicesController {
   @Post("service-requests/:id/resolve")
   @HttpCode(200)
   @OrgRoute("org_admin", "approver")
+  @Idempotent()
   resolve(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
     return this.svc.resolveShort(req, parse(zId, p).id, parse(z.object({ action: z.enum(["reduce", "add_property", "cancel"]) }), body).action);
   }
@@ -105,11 +109,13 @@ export class ServicesController {
   @Post("admin/service-inquiries/:id/ghazal")
   @HttpCode(200)
   @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
   ghazal(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.recordGhazal(req, parse(zId, p).id, parse(zGhazal, body)); }
 
   @Post("admin/service-inquiries/:id/decision")
   @HttpCode(200)
   @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
   decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decideInquiry(req, parse(zId, p).id, parse(zDecide, body)); }
 
   @Get("admin/service-requests")
@@ -119,8 +125,56 @@ export class ServicesController {
   @Post("admin/orgs/:id/crowdfunding")
   @HttpCode(200)
   @StaffOnly("fund_manager")
+  @Idempotent()
   crowdfunding(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
     const b = parse(z.object({ enabled: z.boolean(), note: zText(3, 1000) }), body);
     return this.svc.setCrowdfunding(req, parse(zId, p).id, b.enabled, b.note);
+  }
+}
+
+const zInvestment = z.object({ title: zText(3, 200), summary: zText(30, 4000), stage: z.enum(INVESTMENT_STAGES), amount_rials: zRial });
+
+/** Investment requests (doc 09 D7): the company introduces a project; the fund decides one of four outcomes. */
+@Controller()
+export class InvestmentsController {
+  constructor(private readonly svc: InvestmentsService) {}
+
+  @Get("investment-requests")
+  @OrgRoute()
+  mine(@Req() req: AppRequest) { return this.svc.mine(req); }
+
+  @Post("investment-requests")
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  create(@Req() req: AppRequest, @Body() body: unknown) { return this.svc.create(req, parse(zInvestment, body)); }
+
+  @Post("investment-requests/:id/resubmit")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  resubmit(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.resubmit(req, parse(zId, p).id, parse(z.object({ note: zText(5, 2000) }), body).note); }
+
+  @Post("investment-requests/:id/withdraw")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @Idempotent()
+  withdraw(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.withdraw(req, parse(zId, p).id); }
+
+  @Get("admin/investment-requests")
+  @StaffOnly("tokenisation_officer", "fund_manager", "credit_manager", "auditor")
+  list(@Query() qs: unknown) { return this.svc.staffList(parse(z.object({ status: z.string().max(20).optional() }), qs).status); }
+
+  @Get("admin/investment-requests/:id")
+  @StaffOnly("tokenisation_officer", "fund_manager", "credit_manager", "auditor")
+  one(@Param() p: unknown) { return this.svc.staffOne(parse(zId, p).id); }
+
+  /** more_docs / scoring / rejected: the tokenisation officer or the fund manager; crowdfunding: the fund manager only. */
+  @Post("admin/investment-requests/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("tokenisation_officer", "fund_manager")
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ decision: z.enum(INVESTMENT_DECISIONS), note: zText(5, 2000) }), body);
+    return this.svc.decide(req, parse(zId, p).id, b.decision, b.note);
   }
 }

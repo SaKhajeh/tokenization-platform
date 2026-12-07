@@ -91,6 +91,10 @@ export const TEMPLATES = {
   "service.inquiry_declined": { title: "نتیجه‌ی بررسی غزال", sms: true, link: () => "/services/inquiry", body: (p) => `در حال حاضر خدمتی برای شرکت باز نشد. ${p.message}` },
   "service.worksheet_open": { title: "حد اعتباری با درخواست شما می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای درخواست ${p.no}، کاربرگ را کامل کنید.` },
   "service.limit_short": { title: "حد اعتباری کمتر از درخواست است", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `حد اعتباری برای درخواست ${p.no} کافی نیست؛ یکی از راه‌های ادامه را انتخاب کنید.` },
+  "investment.more_docs": { title: "درخواست سرمایه‌گذاری: مدارک بیشتر", sms: true, link: () => "/services/invest", body: (p) => `برای درخواست ${p.no} صندوق اطلاعات بیشتری خواسته است: ${p.note}` },
+  "investment.scoring": { title: "درخواست سرمایه‌گذاری: اعتبارسنجی", sms: true, link: () => "/case", body: (p) => `برای ادامه‌ی درخواست ${p.no}، پرونده‌ی اعتباری را تکمیل کنید.` },
+  "investment.crowdfunding": { title: "تأمین مالی جمعی برای شما باز شد", sms: true, link: () => "/financing", body: (p) => `صندوق درخواست ${p.no} را برای تأمین مالی جمعی انتخاب کرد؛ درخواست تأمین مالی را ثبت کنید.` },
+  "investment.rejected": { title: "نتیجه‌ی درخواست سرمایه‌گذاری", sms: true, link: () => "/services/invest", body: (p) => `درخواست ${p.no} در این مرحله پذیرفته نشد. ${p.note}` },
   "application.expired": { title: "درخواست منقضی شد", body: (p) => `درخواست ${p.no} به دلیل عدم فعالیت منقضی شد.`, link: (p) => `/applications/${p.id}` },
 } satisfies Record<string, Tpl>;
 export type EventKey = keyof typeof TEMPLATES;

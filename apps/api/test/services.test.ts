@@ -37,20 +37,20 @@ describe("the service flow (doc 09)", () => {
     expect(svc(cat, "contract").status).toBe("inquiry_needed");
     expect(svc(cat, "guarantee").status).toBe("open");
     expect(cat.sales_band).toBe(1);
-    expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).send({ service: "contract" })).body.error.code).toBe("SERVICE_NOT_OPEN");
+    expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "contract" })).body.error.code).toBe("SERVICE_NOT_OPEN");
 
-    const i = (await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).send(inquiryBody).expect(201)).body;
-    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).send(inquiryBody)).body.error.code).toBe("INQUIRY_OPEN");
+    const i = (await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send(inquiryBody).expect(201)).body;
+    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send(inquiryBody)).body.error.code).toBe("INQUIRY_OPEN");
     cat = (await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body;
     expect(svc(cat, "contract").status).toBe("waiting");
     // the company cannot see staff endpoints; the expert decides only after recording Ghazal
     expect((await t.http.get(`${V}/admin/service-inquiries`).set(a.admin.auth)).status).toBe(403);
     const open = { contract: { on: true, max_rials: B(5) }, growth: { on: true, max_rials: B(3) }, prototype: { on: false, note: "محصول به تولید رسیده است" } };
-    expect((await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).send({ decision: "open", opened: open, message: "خدمات باز شد." })).body.error.code).toBe("GHAZAL_REQUIRED");
-    await t.http.post(`${V}/admin/service-inquiries/${i.id}/ghazal`).set(an.auth).send(ghazal).expect(200);
+    expect((await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).set(idem()).send({ decision: "open", opened: open, message: "خدمات باز شد." })).body.error.code).toBe("GHAZAL_REQUIRED");
+    await t.http.post(`${V}/admin/service-inquiries/${i.id}/ghazal`).set(an.auth).set(idem()).send(ghazal).expect(200);
     // above the guideline cap (contract: 8 bn toman with approval) is refused
-    expect((await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).send({ decision: "open", opened: { contract: { on: true, max_rials: B(9) } }, message: "خدمات باز شد." })).body.error.code).toBe("OPENED_INVALID");
-    await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).send({ decision: "open", opened: open, message: "اطلاعات شرکت بررسی شد؛ دو خدمت باز است." }).expect(200);
+    expect((await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).set(idem()).send({ decision: "open", opened: { contract: { on: true, max_rials: B(9) } }, message: "خدمات باز شد." })).body.error.code).toBe("OPENED_INVALID");
+    await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).set(idem()).send({ decision: "open", opened: open, message: "اطلاعات شرکت بررسی شد؛ دو خدمت باز است." }).expect(200);
     cat = (await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body;
     expect(svc(cat, "contract")).toMatchObject({ status: "open", max_rials: B(5) });
     expect(svc(cat, "prototype")).toMatchObject({ status: "closed", note: "محصول به تولید رسیده است" });
@@ -59,12 +59,12 @@ describe("the service flow (doc 09)", () => {
     expect(JSON.stringify(notes)).toContain("خدمات قابل دریافت شما مشخص شد");
 
     // a reassessment within 12 months needs a change in Ghazal; meanwhile the opened routes stay open
-    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).send(inquiryBody)).body.error.code).toBe("REASSESS_TOO_SOON");
-    const again = (await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).send({ ...inquiryBody, change_note: "محصول تازه‌ی حسگر رطوبت در غزال ثبت شد" }).expect(201)).body;
+    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send(inquiryBody)).body.error.code).toBe("REASSESS_TOO_SOON");
+    const again = (await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send({ ...inquiryBody, change_note: "محصول تازه‌ی حسگر رطوبت در غزال ثبت شد" }).expect(201)).body;
     expect(again.kind).toBe("again");
     expect(svc((await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body, "contract").status).toBe("open");
-    await t.http.post(`${V}/admin/service-inquiries/${again.id}/ghazal`).set(an.auth).send(ghazal).expect(200);
-    await t.http.post(`${V}/admin/service-inquiries/${again.id}/decision`).set(an.auth).send({ decision: "decline", message: "تغییری که خدمت تازه‌ای باز کند دیده نشد." }).expect(200);
+    await t.http.post(`${V}/admin/service-inquiries/${again.id}/ghazal`).set(an.auth).set(idem()).send(ghazal).expect(200);
+    await t.http.post(`${V}/admin/service-inquiries/${again.id}/decision`).set(an.auth).set(idem()).send({ decision: "decline", message: "تغییری که خدمت تازه‌ای باز کند دیده نشد." }).expect(200);
     expect(svc((await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body, "contract").status).toBe("open"); // a declined reassessment keeps the previous result
   });
 
@@ -77,7 +77,7 @@ describe("the service flow (doc 09)", () => {
     await t.http.put(`${V}/org/profile`).set(a.admin.auth).set(a.org).send({ sales_last_year: B(90) }).expect(200);
     cat = (await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body;
     expect(svc(cat, "guarantee").status).toBe("not_eligible");
-    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).send(inquiryBody)).body.error.code).toBe("SALES_ABOVE_BAND");
+    expect((await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send(inquiryBody)).body.error.code).toBe("SALES_ABOVE_BAND");
 
     const rules = (await t.http.get(`${V}/admin/service-rules`).set(cm.auth).expect(200)).body;
     expect((await t.http.put(`${V}/admin/service-rules`).set(fm.auth).send({ ...rules, version: undefined })).status).toBe(403);
@@ -94,15 +94,15 @@ describe("the service flow (doc 09)", () => {
     const a = await approvedOrg(t, 403, { compliance: co });
     await t.http.put(`${V}/org/purposes`).set(a.admin.auth).set(a.org).send({ invest: false, financing: true }).expect(200);
     expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org)).body.error.code).toBe("NO_CASE");
-    const r = (await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).send({ service: "guarantee" }).expect(201)).body;
+    const r = (await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "guarantee" }).expect(201)).body;
     expect((await sign(a, r.id)).body.error.code).toBe("LETTER_INCOMPLETE");
     await t.http.patch(`${V}/service-requests/${r.id}`).set(a.admin.auth).set(a.org).send({ subject: "ضمانت پیش‌پرداخت", amount_rials: B(1), collateral_offered: ["cheque"] }).expect(200);
     const s = (await sign(a, r.id).then((x) => x.body));
     expect(s).toMatchObject({ status: "limit" });
-    expect(s.request_no).toMatch(/^SR-\d{4}-\d{5}$/);
+    expect(s.request_no).toMatch(/^SR-14\d{2}-\d{5}$/); // Jalali year, like CR- case numbers
     expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org).expect(200)).body.state).toBe("opened");
     expect((await t.http.patch(`${V}/service-requests/${r.id}`).set(a.admin.auth).set(a.org).send({ subject: "تغییر" })).body.error.code).toBe("WRONG_STATE");
-    expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).send({ service: "guarantee" })).body.error.code).toBe("REQUEST_ACTIVE");
+    expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "guarantee" })).body.error.code).toBe("REQUEST_ACTIVE");
 
     // a company with a valid limit: checked at once (guarantee capacity = what is left, scaled to the class)
     const b = await approvedOrg(t, 404, { compliance: co });
@@ -112,7 +112,7 @@ describe("the service flow (doc 09)", () => {
     expect(fits.status).toBe("worksheet");
     const short = await signedLetter(t, b.admin, b.org, "guarantee", B(60), ["cheque"]); // a second guarantee: the first is in its worksheet
     expect(short.status).toBe("limit_short");
-    const cut = (await t.http.post(`${V}/service-requests/${short.id}/resolve`).set(b.admin.auth).set(b.org).send({ action: "reduce" }).expect(200)).body;
+    const cut = (await t.http.post(`${V}/service-requests/${short.id}/resolve`).set(b.admin.auth).set(b.org).set(idem()).send({ action: "reduce" }).expect(200)).body;
     expect(cut).toMatchObject({ status: "worksheet", amount_rials: short.limit_capacity });
   });
 
@@ -125,7 +125,7 @@ describe("the service flow (doc 09)", () => {
     expect(s1.status).toBe("limit_short");
     expect(BigInt(s1.limit_capacity)).toBe(BigInt(lim.available));
     // property offered: capacity scales to the first-degree mortgage ceiling
-    const p = (await t.http.post(`${V}/service-requests/${s1.id}/resolve`).set(b.admin.auth).set(b.org).send({ action: "add_property" }).expect(200)).body;
+    const p = (await t.http.post(`${V}/service-requests/${s1.id}/resolve`).set(b.admin.auth).set(b.org).set(idem()).send({ action: "add_property" }).expect(200)).body;
     expect(p.status).toBe("worksheet");
     expect(p.collateral_offered).toContain("property");
 
@@ -153,13 +153,49 @@ describe("the service flow (doc 09)", () => {
   it("keeps each company's requests to itself; the tokenised application waits for the fund", async () => {
     const a = await approvedOrg(t, 407, { compliance: co });
     const b = await approvedOrg(t, 408, { compliance: co });
-    const r = (await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).send({ service: "guarantee" }).expect(201)).body;
+    const r = (await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "guarantee" }).expect(201)).body;
     expect((await t.http.get(`${V}/service-requests/${r.id}`).set(b.admin.auth).set(b.org)).status).toBe(404);
     expect((await t.http.patch(`${V}/service-requests/${r.id}`).set(b.admin.auth).set(b.org).send({ subject: "x".repeat(5) })).status).toBe(404);
     expect((await t.http.get(`${V}/service-requests`).set(b.admin.auth).set(b.org)).body).toEqual([]);
     // crowdfunding: only the fund manager opens it
-    expect((await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(an.auth).send({ enabled: true, note: "انتخاب" })).status).toBe(403);
-    await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(fm.auth).send({ enabled: true, note: "پس از بررسی سرمایه‌گذاری برای انتشار اوراق انتخاب شد" }).expect(200);
+    expect((await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(an.auth).set(idem()).send({ enabled: true, note: "انتخاب" })).status).toBe(403);
+    await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(fm.auth).set(idem()).send({ enabled: true, note: "پس از بررسی سرمایه‌گذاری برای انتشار اوراق انتخاب شد" }).expect(200);
     expect((await t.http.get(`${V}/org/profile`).set(a.admin.auth).set(a.org)).body.crowdfunding_enabled).toBe(true);
+  });
+
+  it("investment requests: more documents, then crowdfunding by the fund manager opens the application and the case (D7)", async () => {
+    const tok = await staff(t, "09357780007", "tokenisation_officer");
+    const a = await approvedOrg(t, 409, { compliance: co });
+    const b = await approvedOrg(t, 410, { compliance: co });
+    const body = { title: "حسگر رطوبت خاک", summary: "توسعه‌ی تولید حسگر رطوبت خاک برای کشاورزی دقیق؛ نمونه آماده و فروش آزمایشی انجام شده است.", stage: "pilot", amount_rials: B(30) };
+    const r = (await t.http.post(`${V}/investment-requests`).set(a.admin.auth).set(a.org).set(idem()).send(body).expect(201)).body;
+    expect(r.request_no).toMatch(/^IN-\d{4}-\d{5}$/);
+    expect(r.status).toBe("submitted");
+    expect((await t.http.post(`${V}/investment-requests`).set(a.admin.auth).set(a.org).set(idem()).send(body)).body.error.code).toBe("INVESTMENT_OPEN");
+    // isolation
+    expect((await t.http.get(`${V}/investment-requests`).set(b.admin.auth).set(b.org)).body).toEqual([]);
+    expect((await t.http.post(`${V}/investment-requests/${r.id}/withdraw`).set(b.admin.auth).set(b.org).set(idem()).send({})).status).toBe(404);
+    // the officer asks for more; the company answers
+    await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(tok.auth).set(idem()).send({ decision: "more_docs", note: "جدول بازار هدف را بفرستید." }).expect(200);
+    expect((await t.http.post(`${V}/investment-requests/${r.id}/resubmit`).set(a.admin.auth).set(a.org).set(idem()).send({ note: "جدول بازار هدف پیوست شد." }).expect(200)).body.status).toBe("submitted");
+    // crowdfunding is the fund manager's
+    expect((await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(tok.auth).set(idem()).send({ decision: "crowdfunding", note: "انتخاب برای تأمین مالی جمعی" })).body.error.code).toBe("FUND_MANAGER_ONLY");
+    expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org)).status).toBe(404);
+    const d = (await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(fm.auth).set(idem()).send({ decision: "crowdfunding", note: "انتخاب برای تأمین مالی جمعی" }).expect(200)).body;
+    expect(d.status).toBe("crowdfunding");
+    expect((await t.http.get(`${V}/org/profile`).set(a.admin.auth).set(a.org)).body.crowdfunding_enabled).toBe(true);
+    expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org).expect(200)).body.state).toBe("opened");
+    const one = (await t.http.get(`${V}/admin/investment-requests/${r.id}`).set(fm.auth).expect(200)).body;
+    expect(one.events.map((e: any) => e.to_status)).toEqual(["submitted", "more_docs", "submitted", "crowdfunding"]);
+    expect((await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(fm.auth).set(idem()).send({ decision: "rejected", note: "پس از انتخاب" })).status).toBe(409);
+  });
+
+  it("investment requests: credit scoring opens the credit case without a letter", async () => {
+    const tok = await staff(t, "09357780008", "tokenisation_officer");
+    const a = await approvedOrg(t, 411, { compliance: co });
+    const r = (await t.http.post(`${V}/investment-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ title: "سامانه‌ی پایش", summary: "سامانه‌ی پایش مصرف انرژی ساختمان‌های اداری با فروش به سه سازمان دولتی در سال گذشته.", stage: "sales", amount_rials: B(12) }).expect(201)).body;
+    await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(tok.auth).set(idem()).send({ decision: "scoring", note: "برای ادامه، اعتبارسنجی لازم است." }).expect(200);
+    expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org).expect(200)).body.state).toBe("opened");
+    expect((await t.http.get(`${V}/org/profile`).set(a.admin.auth).set(a.org)).body.crowdfunding_enabled).toBe(false);
   });
 });

@@ -6,7 +6,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  DEFAULT_SERVICE_RULES, FACILITY_ROUTES, INQUIRY, SERVICES, capCheck, eligibility, isFacility, salesBand, transition, validateRules,
+  DEFAULT_SERVICE_RULES, FACILITY_ROUTES, INQUIRY, SERVICES, jalaliYearOf, capCheck, eligibility, isFacility, salesBand, transition, validateRules,
   type InquiryStatus, type OfferedCollateral, type ServiceKind, type ServiceRules,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -309,7 +309,7 @@ export class ServicesService {
       if (missing.length) throw err.incomplete(missing);
       await this.checkAmount(q, orgId, r.service, BigInt(r.amount_rials));
       const n = Number((await q.query(`select nextval('service_request_no_seq') as n`)).rows[0].n);
-      r.request_no = `SR-${tehranToday().slice(0, 4)}-${String(n).padStart(5, "0")}`;
+      r.request_no = `SR-${jalaliYearOf(tehranToday())}-${String(n).padStart(5, "0")}`;
       await q.query(`update service_requests set request_no = $2, signed_by = $3, signed_at = now() where id = $1`, [id, r.request_no, req.user!.id]);
       await q.query(`update orgs set wants_financing = true, updated_at = now() where id = $1`, [orgId]);
       const status = await checkLetter(q, r, this.limits, this.notifications, req.user!.id);

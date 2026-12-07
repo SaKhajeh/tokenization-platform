@@ -114,3 +114,21 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   worksheet: ["cancelled"],
   cancelled: [],
 };
+
+/**
+ * An investment request (doc 09 D7): the company introduces a project; the fund rejects it, asks for more documents,
+ * sends the company to credit scoring, or opens crowdfunding (the tokenised application) for it. The rest of the
+ * investment assessment happens outside the system.
+ */
+export type InvestmentStatus = "submitted" | "more_docs" | "scoring" | "crowdfunding" | "rejected" | "withdrawn";
+export const INVESTMENT: Machine<InvestmentStatus> = {
+  submitted: ["more_docs", "scoring", "crowdfunding", "rejected", "withdrawn"],
+  more_docs: ["submitted", "withdrawn"],
+  scoring: ["crowdfunding", "rejected", "more_docs"],
+  crowdfunding: [],
+  rejected: [],
+  withdrawn: [],
+};
+export const INVESTMENT_DECISIONS = ["more_docs", "scoring", "crowdfunding", "rejected"] as const;
+export type InvestmentDecision = (typeof INVESTMENT_DECISIONS)[number];
+export const INVESTMENT_STAGES = ["idea", "prototype", "pilot", "sales", "growth"] as const;

@@ -61,6 +61,10 @@
     "./support": {
       "types": "./dist/support.d.ts",
       "default": "./dist/support.js"
+    },
+    "./services": {
+      "types": "./dist/services.d.ts",
+      "default": "./dist/services.js"
     }
   }
 }

@@ -67,3 +67,15 @@ describe("state machines", () => {
     expect(canTransition(INQUIRY, "done", "submitted")).toBe(false);
   });
 });
+
+describe("investment requests (doc 09 D7)", () => {
+  it("allows the four decisions from submitted and keeps crowdfunding final", async () => {
+    const { INVESTMENT, INVESTMENT_DECISIONS } = await import("../src/services.js");
+    const { canTransition, terminalStates } = await import("../src/stateMachines.js");
+    for (const d of INVESTMENT_DECISIONS) expect(canTransition(INVESTMENT, "submitted", d)).toBe(true);
+    expect(canTransition(INVESTMENT, "more_docs", "submitted")).toBe(true);
+    expect(canTransition(INVESTMENT, "scoring", "crowdfunding")).toBe(true);
+    expect(canTransition(INVESTMENT, "crowdfunding", "rejected")).toBe(false);
+    expect(terminalStates(INVESTMENT).sort()).toEqual(["crowdfunding", "rejected", "withdrawn"]);
+  });
+});

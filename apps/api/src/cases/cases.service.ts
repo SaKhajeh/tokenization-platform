@@ -139,7 +139,11 @@ export class CasesService {
       return existing.id as string;
     }
     // doc 09: a case opens only for a reason — a signed request letter, or the fund opening crowdfunding for the company
-    const reason = (await q.query(`select exists (select 1 from service_requests where org_id = $1 and signed_at is not null) as letter`, [orgId])).rows[0].letter || org.crowdfunding_enabled;
+    // doc 09 D7: or the fund sending an investment request to credit scoring
+    const why = (await q.query(
+      `select exists (select 1 from service_requests where org_id = $1 and signed_at is not null) as letter,
+              exists (select 1 from investment_requests where org_id = $1 and status = 'scoring') as scoring`, [orgId])).rows[0];
+    const reason = why.letter || why.scoring || org.crowdfunding_enabled;
     if (!reason) return null;
 
     const kyb = (await q.query(`select * from kyb_cases where org_id = $1 order by version desc limit 1`, [orgId])).rows[0];
