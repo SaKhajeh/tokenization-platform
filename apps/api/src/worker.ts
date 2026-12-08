@@ -8,6 +8,7 @@
  *   tickets.escalate        every 600 s — overdue tickets (waiting for the fund) → fund manager
  *   visits.remind           every 3600 s — SMS the day before a confirmed site visit
  *   cases.housekeeping      every 3600 s — expire credit limits; close cases idle for 90 days
+ *   series.close            every 600 s  — close offerings whose subscription window ended (doc 09 S16)
  *   kyb.expiry              hourly      — reminders 30/7 days ahead, expiry + on-chain revoke
  *   applications.expiry     hourly      — drafts/returned applications inactive for 60 days
  * Each job holds a DB lease, so running two workers is safe (the second one skips).
@@ -29,6 +30,7 @@ import { ApplicationsService } from "./applications/applications.service.js";
 import { WithdrawalsService } from "./withdrawals/withdrawals.service.js";
 import { TicketsService } from "./tickets/tickets.service.js";
 import { LimitsService } from "./cases/limits.service.js";
+import { OfferingsService } from "./offerings/offerings.service.js";
 import { OrgsService } from "./orgs/orgs.service.js";
 
 const log = new Logger("worker");
@@ -46,6 +48,7 @@ async function main() {
   const withdrawals = ctx.get(WithdrawalsService);
   const tickets = ctx.get(TicketsService);
   const limits = ctx.get(LimitsService);
+  const offerings = ctx.get(OfferingsService);
   const orgs = ctx.get(OrgsService);
 
   let stopping = false;
@@ -74,6 +77,7 @@ async function main() {
   every("tickets.escalate", 600_000, () => tickets.escalateOverdue());
   every("visits.remind", 3_600_000, () => limits.remindVisits());
   every("cases.housekeeping", 3_600_000, () => limits.housekeeping());
+  every("series.close", 600_000, () => offerings.closeDue());
 
   const stop = async () => {
     stopping = true;

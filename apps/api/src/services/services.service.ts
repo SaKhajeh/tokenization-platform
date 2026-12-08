@@ -380,6 +380,8 @@ export class ServicesService {
     return this.db.tx(async (q) => {
       const o = (await q.query(`select crowdfunding_enabled from orgs where id = $1 for update`, [orgId])).rows[0];
       if (!o) throw err.notFound();
+      // doc 09 S14: crowdfunding opens only through an investment request the fund selects; this switch only closes it
+      if (enabled) throw new ApiError(409, "USE_INVESTMENT_REQUEST", "Crowdfunding opens through the company's investment request", "تأمین مالی جمعی فقط از مسیر درخواست سرمایه‌گذاری شرکت باز می‌شود.");
       await q.query(`update orgs set crowdfunding_enabled = $2, crowdfunding_enabled_by = $3, updated_at = now() where id = $1`, [orgId, enabled, req.user!.id]);
       await this.audit.append(q, { ...actor(req), orgId, action: "org.crowdfunding_set", entityType: "org", entityId: orgId, before: o, after: { enabled, note } });
       return { org_id: orgId, crowdfunding_enabled: enabled };

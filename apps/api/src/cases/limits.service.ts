@@ -544,6 +544,25 @@ export class LimitsService {
     return this.db.tx(async (q) => {
       const a = await this.apps.load(q, appId, undefined, true);
       if (a.status !== "credit_assessment") throw err.state("A limit check", a.status);
+      const { l, chk, service, coll, amount } = await this.projectFit(q, a, input.ra, input.re);
+      const usageId: string | null = null; // nothing is held until the financing is approved
+      const id = uuidv7();
+      await q.query(
+        `insert into application_limit_checks (id, application_id, credit_limit_id, ra, re, reason, amount_rials, remaining_norm_rials, project_ceiling_rials, fits, usage_id, checked_by, service_type, collateral)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [id, a.id, l.id, input.ra, input.re, input.reason, amount.toString(), toRials(Math.max(chk.remainingNorm, 0)).toString(), toRials(chk.projectCeiling).toString(), chk.fits, usageId, req.user!.id, service, coll],
+      );
+      if (chk.fits) await this.apps.move(q, a, "due_diligence", req.user!.id, "limit check passed", { limit_check_id: id });
+      await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: chk.fits ? "application.limit_check_passed" : "application.limit_check_failed", entityType: "application", entityId: a.id, after: { ...input, project_ceiling: toRials(chk.projectCeiling).toString() } });
+      return {
+        id, fits: chk.fits, service_type: service, collateral: coll, amount: amount.toString(), project_ceiling: toRials(chk.projectCeiling).toString(), remaining_norm: toRials(Math.max(chk.remainingNorm, 0)).toString(),
+        shortfall: toRials(chk.shortfall).toString(), application_status: a.status,
+      };
+    });
+  }
+
+  /** The project's fit in the company's limit (S-11): remaining norm × Ra × Re, for the service and collateral asked. */
+  private async projectFit(q: Queryable, a: any, ra: number, re: number) {
       const l = await this.activeLimit(q, a.applicant_org_id);
       if (!l) throw err.noLimit();
       const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [a.applicant_org_id])).rows;
@@ -558,27 +577,47 @@ export class LimitsService {
       const usageRows = usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active }));
       const gFactor = Number(g.cheque) > 0 ? Number(g[coll] ?? g.cheque) / Number(g.cheque) : 1;
       const chk = service === "guarantee"
-        ? limitCheck(m(l.norm_ceiling_rials) * gFactor, usageRows, { ra: input.ra, re: input.re, amount: m(amount) })
+        ? limitCheck(m(l.norm_ceiling_rials) * gFactor, usageRows, { ra: ra, re: re, amount: m(amount) })
         : (() => {
             const caseRaRe = Number(l.ra) * Number(l.re);
             const norm = caseRaRe > 0 ? m(String(f[coll] ?? 0)) / caseRaRe : 0;
-            const projectCeiling = norm * input.ra * input.re;
+            const projectCeiling = norm * ra * re;
             const amt = m(amount);
             return { remainingNorm: norm, projectCeiling, fits: amt <= projectCeiling + 1e-9, shortfall: Math.max(amt - projectCeiling, 0) };
           })();
-      const usageId: string | null = null; // nothing is held until the financing is approved
-      const id = uuidv7();
-      await q.query(
-        `insert into application_limit_checks (id, application_id, credit_limit_id, ra, re, reason, amount_rials, remaining_norm_rials, project_ceiling_rials, fits, usage_id, checked_by, service_type, collateral)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [id, a.id, l.id, input.ra, input.re, input.reason, amount.toString(), toRials(Math.max(chk.remainingNorm, 0)).toString(), toRials(chk.projectCeiling).toString(), chk.fits, usageId, req.user!.id, service, coll],
-      );
-      if (chk.fits) await this.apps.move(q, a, "due_diligence", req.user!.id, "limit check passed", { limit_check_id: id });
-      await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: chk.fits ? "application.limit_check_passed" : "application.limit_check_failed", entityType: "application", entityId: a.id, after: { ...input, project_ceiling: toRials(chk.projectCeiling).toString() } });
-      return {
-        id, fits: chk.fits, service_type: service, collateral: coll, amount: amount.toString(), project_ceiling: toRials(chk.projectCeiling).toString(), remaining_norm: toRials(Math.max(chk.remainingNorm, 0)).toString(),
-        shortfall: toRials(chk.shortfall).toString(), application_status: a.status,
-      };
+      return { l, chk, service, coll, amount };
+  }
+
+  /**
+   * doc 09 S14: the committee's decision on a crowdfunding application, recorded by the fund manager (the detailed
+   * due-diligence and committee steps of D-C22 are not specified yet). Approval checks the limit again with the Ra × Re
+   * of the passed limit check and deducts the amount from the limit (decided 2026-11-17).
+   */
+  async committeeDecision(req: AppRequest, appId: string, input: { decision: "approved" | "approved_with_conditions" | "rejected"; meeting_on: string; note: string; conditions?: string | null }) {
+    return this.db.tx(async (q) => {
+      const a = await this.apps.load(q, appId, undefined, true);
+      if (a.status !== "due_diligence") throw err.state("A committee decision", a.status);
+      if (input.meeting_on > tehranToday()) throw new ApiError(422, "MEETING_IN_FUTURE", "The meeting date cannot be in the future", "تاریخ جلسه‌ی کمیته نمی‌تواند آینده باشد.");
+      const details = { meeting_on: input.meeting_on, note: input.note, conditions: input.conditions ?? null };
+      await this.apps.move(q, a, "committee", req.user!.id, "committee meeting held", details);
+      if (input.decision !== "rejected") {
+        const lc = (await q.query(`select * from application_limit_checks where application_id = $1 and fits order by checked_at desc limit 1`, [a.id])).rows[0];
+        if (!lc) throw new ApiError(409, "NO_LIMIT_CHECK", "The application has no passed limit check", "بررسی حد اعتباری این درخواست انجام نشده است.");
+        const fit = await this.projectFit(q, a, Number(lc.ra), Number(lc.re));
+        if (!fit.chk.fits) throw new ApiError(409, "LIMIT_NO_LONGER_FITS", "The amount no longer fits the company's credit limit", "مبلغ درخواست دیگر در حد اعتباری شرکت جا نمی‌شود؛ ابتدا حد را بازبینی کنید.", { project_ceiling: toRials(fit.chk.projectCeiling).toString() });
+        await q.query(
+          `insert into limit_usages (id, org_id, source_type, source_id, description, amount_rials, ra, re, created_by) values ($1,$2,'application',$3,$4,$5,$6,$7,$8)`,
+          [uuidv7(), a.applicant_org_id, a.id, `تأمین مالی جمعی — درخواست ${a.application_no}`, String(a.requested_amount), lc.ra, lc.re, req.user!.id],
+        );
+      }
+      await this.apps.move(q, a, input.decision, req.user!.id, input.note, details);
+      await closeWorkflowTasks(q, "application", a.id, req.user!.id);
+      if (input.decision !== "rejected") {
+        await staffTask(q, { title: `تهیه‌ی شرایط انتشار — ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "tokenisation_officer", key: "series.prepare", dueInHours: 72 });
+      }
+      await this.notifications.notify(q, { to: { orgId: a.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: input.decision === "rejected" ? "application.committee_rejected" : "application.committee_approved", params: { no: a.application_no, note: input.note } });
+      await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: `application.committee_${input.decision}`, entityType: "application", entityId: a.id, after: details });
+      return { id: a.id, status: a.status };
     });
   }
 

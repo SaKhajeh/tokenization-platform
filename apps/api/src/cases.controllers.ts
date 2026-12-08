@@ -516,6 +516,19 @@ export class CasesController {
     return this.limits.checkApplication(req, parse(zId, p).id, b);
   }
 
+  /** doc 09 S14: the committee's decision on a crowdfunding application (fund manager); approval deducts it from the limit. */
+  @Post("admin/applications/:id/committee")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  committee(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({
+      decision: z.enum(["approved", "approved_with_conditions", "rejected"]), meeting_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      note: zText(5, 2000), conditions: z.string().trim().max(2000).nullish(),
+    }).refine((x) => x.decision !== "approved_with_conditions" || (x.conditions ?? "").length >= 5, { message: "conditions required" }), body);
+    return this.limits.committeeDecision(req, parse(zId, p).id, b);
+  }
+
   @Post("admin/limit-usages/:id/release")
   @HttpCode(200)
   @StaffOnly("analyst", "fund_manager")

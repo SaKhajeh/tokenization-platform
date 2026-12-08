@@ -4,6 +4,8 @@ _Version 1.1 · 2026-11-24 (v1.0 draft 2026-11-04) · Owner: Salman Khajeh · La
 
 _Changes in v1.1 (2026-11-24): aligned with the decisions made since v1.0. **D14** — the fund is the only issuer; companies are **applicants** (project companies) that request financing. **Doc 07** — the credit case and the fund's credit-limit method replace issuer onboarding, the A–D credit grade and the grade-based guarantee matrix; an application's credit step is the **limit check**. **D25–D27, D-C13, D-C21** — fees come from a versioned tariff (assessment fee at case submission, application fee after screening); two rates per series and the fund's spread; repayment waterfall; no arrangement fee. **D16** — project companies see only the amount raised. **D20, D6** — Jibit and RPC providers. **D23** — pre-assessed projects. Also FR-ORG-3 (invitation codes through an outbox) and §12.4 (idempotency recorded with the action). Requirements marked **(built)** exist in the code; see 01 §6 for the log. What follows the limit check (due diligence, committee, contracts) is not decided yet (D-C22) and is kept here as the v1.0 draft, marked as such._
 
+_Updated 2026-12-08 (doc 09 S14–S16): crowdfunding opens only through an investment request; FR-APP-5 is built to handed_to_tokenisation with a single committee step recorded by the fund manager; offerings (M12) are built in the company app for every verified company except the project's own, with subscriptions reserving wallet money; issuance onward (M13 FR-CLS-3 on) is next. Series: terms_signed → subscription_open (the token is deployed at issuance), terms_signed → draft (returned), subscription_open → cancelled (withdrawn by the fund manager)._
+
 _Updated 2026-11-25: FR-AUTH-5 throttling per purpose; the screens of the credit path are built (apps/web, apps/admin; 01 §6 item 24)._
 
 _Updated 2026-11-25 (fund feedback): new role credit manager (§9 roles: assigns cases, approves limits); FR-FEE: per-company fee exemptions; limit adjustment by the fund manager; four years of figures and tax returns. Details: doc 07 §13, user stories: doc 08._
@@ -209,7 +211,7 @@ Requirement IDs: FR-<module>-<n>. Priority: P0 = must-have for the pilot, P1 = s
 - FR-APP-2 (P0) Save drafts; submit needs preparer + approver (or a single-user step-up). An application needs a valid credit limit (`CREDIT_LIMIT_REQUIRED`), approved KYB and an initiative that has already started with evidence (D10). (built)
 - FR-APP-3 (P0) Application fee from the fee tariff (M18): when screening passes, an invoice is issued and the application waits in awaiting_payment until it is paid from the company's balance or waived by the fund manager with a reason. A zero fee goes straight on. (built)
 - FR-APP-4 (P0) The applicant sees the application status, open tasks/questions from the fund, and the history; not the fund's internal checklist. (built)
-- FR-APP-5 (P0) Application states: draft → submitted → screening → (returned ↔ resubmitted) → [awaiting_payment] → credit_assessment (the limit check) → due_diligence → committee → (approved | approved_with_conditions | rejected) → terms_negotiation → terms_signed → handed_to_tokenisation. Also withdrawn (by the applicant) and expired (60 days without activity). The code is built up to due_diligence; the steps after it are to be specified (D-C22).
+- FR-APP-5 (P0) Application states: draft → submitted → screening → (returned ↔ resubmitted) → [awaiting_payment] → credit_assessment (the limit check) → due_diligence → committee → (approved | approved_with_conditions | rejected) → terms_negotiation → terms_signed → handed_to_tokenisation. Also withdrawn (by the applicant) and expired (60 days without activity). Built (doc 09 S14): due_diligence → committee → decision in one step recorded by the fund manager (meeting date, summary, conditions); approval checks the limit again with the passed limit check's Ra × Re and deducts the amount; the offering terms move it to terms_negotiation, sending them (the financing contract signed in person) to terms_signed, publishing to handed_to_tokenisation. Due diligence itself stays outside the system until specified (D-C22). Applications are open only to companies the fund selected for crowdfunding through an investment request.
 
 ### M8 — Assessment (Fund side)
 
@@ -235,7 +237,7 @@ Requirement IDs: FR-<module>-<n>. Priority: P0 = must-have for the pilot, P1 = s
 - FR-SER-2 (P0) target_amount and min_amount must be multiples of face_value_per_unit. Subscriptions are in whole units.
 - FR-SER-3 (P0) The return engine computes the per-unit schedule for both rates (§8.3) and the series economics (applicant due, investors due, fund spread) and shows them for review before terms are signed. Signing freezes them. The terms JSON (canonical form, both rates included) + schedule are hashed with SHA-256 → termsHash. (engine and hash built; series terms not yet)
 - FR-SER-6 (P0) Two contracts per project, signed digitally through Jibit (D21): the financing contract between the project company and the fund (amount, applicant rate, repayment, guarantees, fees), and the series terms issued by the fund to investors (investor rate). Each side sees only its own rate; the fund sees both (01 Q14d, assumed).
-- FR-SER-4 (P0) Series states: draft → terms_signed → tokenisation_review → deployed → subscription_open → subscription_closed → (issued | cancelled) → active → matured → paid_out → redeemed → closed, plus defaulted (from matured).
+- FR-SER-4 (P0) Series states: draft → terms_signed → tokenisation_review → deployed → subscription_open → subscription_closed → (issued | cancelled) → active → matured → paid_out → redeemed → closed, plus defaulted (from matured). **As built (doc 09 S15):** the tokenisation officer prepares the terms (draft), sends them (terms_signed; the terms hash is computed), the fund manager — never the preparer or sender — returns them (draft) or publishes (terms_signed → subscription_open; the token contract is deployed at issuance), and may withdraw an open offering (subscription_open → cancelled, every reservation released).
 - FR-SER-5 (P0) Any change after terms_signed is not allowed. The series is cancelled and a new one created (before subscriptions open only).
 
 ### M11 — Tokenisation & Chain (Platform operator)
@@ -252,6 +254,7 @@ Requirement IDs: FR-<module>-<n>. Priority: P0 = must-have for the pilot, P1 = s
 
 - FR-OFF-1 (P0) Public offering page (on the public site): title, the fund as issuer, the project and project company, summary, **investor rate**, duration, face value, target, min, rule, Jalali dates, "credit limit checked by the fund" (instead of a grade, doc 07 §9), collateral summary, the "assessed by the fund before onboarding" label where it applies (D23), public documents, progress bar (raised / target), countdown.
 - FR-OFF-2 (P0) Documents tagged verified_investors or higher are visible only to logged-in orgs with approved KYB (M16).
+- **As built (doc 09 S16, 2026-12-08):** the offering list and page are in the company app («فرصت‌های سرمایه‌گذاری») for logged-in companies; the public-site page (FR-OFF-1) is not built. Every company with valid KYB may subscribe except the project's own company (`OWN_PROJECT`). The company accepts the terms and the risk statement; the accepted terms hash is stored on the subscription (a separate consents record with IP is not built yet). Reduce = cancel and subscribe again (one live subscription per company per offering). Capacity is checked when asking and again when approving, first come first served by approval.
 - FR-SUB-1 (P0) Subscribe: choose the number of units; the system checks per-org min/max, remaining capacity, KYB valid, and that available ≥ amount (+ fees if any are charged to investors — default none).
 - FR-SUB-2 (P0) Before confirming, the investor must accept: the series terms document, the risk disclosure (including the repayment waterfall, D27, and the pre-assessment label where it applies, D23), and the consent to share the org's identity and subscription amount with the fund (D16). The accepted versions are recorded with a timestamp, user and IP. OTP acceptance by default; a digital signature above a threshold is P1 (D21).
 - FR-SUB-3 (P0) Flow: preparer drafts → approver confirms with OTP (or single-user step-up) → available → reserved.
@@ -370,7 +373,9 @@ See doc 07 §2 (case lifecycle) and `CASE` / `ROUND` / `VISIT` in `packages/doma
 
 draft → terms_signed → tokenisation_review → deployed → subscription_open
 
-subscription_open → subscription_closed → issued | cancelled
+terms_signed → subscription_open (as built: published off-chain, the token deployed at issuance) · terms_signed → draft (returned)
+
+subscription_open → subscription_closed → issued | cancelled · subscription_open → cancelled (withdrawn)
 
 issued → active → matured → paid_out → redeemed → closed
 
@@ -378,7 +383,7 @@ matured → defaulted → (distributions…) → redeemed → closed
 
 ### 7.3 Subscription
 
-draft → pending_approval → reserved → allocated | released | cancelled
+draft → pending_approval → reserved → allocated | released | cancelled (as built, subscriptions start at pending_approval; pending ones lapse to cancelled at close)
 
 ### 7.4 KYB
 

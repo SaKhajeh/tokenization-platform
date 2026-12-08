@@ -119,13 +119,13 @@ export class ApplicationsController {
   }
 
   @Get("admin/applications")
-  @StaffOnly("analyst", "fund_manager", "compliance_officer", "auditor", "super_admin")
+  @StaffOnly("analyst", "fund_manager", "tokenisation_officer", "compliance_officer", "auditor", "super_admin")
   adminList(@Query() query: unknown) {
     return this.apps.adminList(parse(z.object({ status: z.string().max(40).optional() }), query).status);
   }
 
   @Get("admin/applications/:id")
-  @StaffOnly("analyst", "fund_manager", "compliance_officer", "auditor", "super_admin")
+  @StaffOnly("analyst", "fund_manager", "tokenisation_officer", "compliance_officer", "auditor", "super_admin")
   adminGet(@Param() p: unknown) {
     return this.apps.adminGet(parse(zId, p).id);
   }

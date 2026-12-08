@@ -48,10 +48,11 @@ export type SeriesStatus =
 
 export const SERIES: Machine<SeriesStatus> = {
   draft: ["terms_signed", "cancelled"],
-  terms_signed: ["tokenisation_review", "cancelled"],
+  // doc 09 S15: the offering opens off-chain once the fund manager publishes it; the token is deployed at issuance.
+  terms_signed: ["tokenisation_review", "subscription_open", "draft", "cancelled"], // draft: the fund manager returns the terms
   tokenisation_review: ["deployed", "terms_signed", "cancelled"], // back to terms_signed if the config is rejected
   deployed: ["subscription_open", "cancelled"],
-  subscription_open: ["subscription_closed"],
+  subscription_open: ["subscription_closed", "cancelled"], // doc 09 S15: the fund manager may withdraw an open offering
   subscription_closed: ["issued", "cancelled"],
   issued: ["active"],
   active: ["matured"],

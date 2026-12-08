@@ -669,3 +669,11 @@ summary, stage, `amount_rials`, status `submitted|more_docs|scoring|crowdfunding
 note and decider) with a partial unique index (one open request per company) and `investment_request_events`. Endpoints:
 `GET|POST investment-requests`, `POST investment-requests/:id/resubmit|withdraw`, `GET admin/investment-requests(/:id)`,
 `POST admin/investment-requests/:id/decision` — all POSTs idempotent. Service request numbers use the Jalali year.
+
+Offerings (doc 09 S14–S16, migration 019): `series` and `subscriptions` as built are a subset of §1.10–1.11 — the terms are
+one jsonb (`face_value_per_unit, target_amount, min_amount, under_subscription_rule, investor_rate, applicant_rate,
+duration_days, subscription_open_on, subscription_close_on, close_on_target, min_units_per_org, max_units_per_org`;
+issue and maturity dates are set at issuance), the terms hash covers the code and the terms, `series_terms_versions`,
+`consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
+`org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
+`org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.

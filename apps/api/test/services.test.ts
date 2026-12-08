@@ -157,10 +157,11 @@ describe("the service flow (doc 09)", () => {
     expect((await t.http.get(`${V}/service-requests/${r.id}`).set(b.admin.auth).set(b.org)).status).toBe(404);
     expect((await t.http.patch(`${V}/service-requests/${r.id}`).set(b.admin.auth).set(b.org).send({ subject: "x".repeat(5) })).status).toBe(404);
     expect((await t.http.get(`${V}/service-requests`).set(b.admin.auth).set(b.org)).body).toEqual([]);
-    // crowdfunding: only the fund manager opens it
-    expect((await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(an.auth).set(idem()).send({ enabled: true, note: "انتخاب" })).status).toBe(403);
-    await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(fm.auth).set(idem()).send({ enabled: true, note: "پس از بررسی سرمایه‌گذاری برای انتشار اوراق انتخاب شد" }).expect(200);
-    expect((await t.http.get(`${V}/org/profile`).set(a.admin.auth).set(a.org)).body.crowdfunding_enabled).toBe(true);
+    // crowdfunding opens only through an investment request (S14); the fund manager's switch only closes it
+    expect((await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(an.auth).set(idem()).send({ enabled: false, note: "بستن" })).status).toBe(403);
+    expect((await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(fm.auth).set(idem()).send({ enabled: true, note: "انتخاب مستقیم" })).body.error.code).toBe("USE_INVESTMENT_REQUEST");
+    await t.http.post(`${V}/admin/orgs/${a.orgId}/crowdfunding`).set(fm.auth).set(idem()).send({ enabled: false, note: "بستن تأمین مالی جمعی" }).expect(200);
+    expect((await t.http.get(`${V}/org/profile`).set(a.admin.auth).set(a.org)).body.crowdfunding_enabled).toBe(false);
   });
 
   it("investment requests: more documents, then crowdfunding by the fund manager opens the application and the case (D7)", async () => {
