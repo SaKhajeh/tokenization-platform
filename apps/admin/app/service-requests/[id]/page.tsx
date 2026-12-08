@@ -18,6 +18,7 @@ interface Detail {
   review: Record<string, any> | null; limit_staff: { valid_to: string; ceilings: any; available: string; ra?: number; re?: number } | null;
   last_case_visit: { visit_date: string; findings: string | null } | null; visit_reuse_months: number; seller_facility_ceiling: string | null;
   events: { from_status: string | null; to_status: string; at: string }[]; files: Record<string, { filename: string; mime: string }>;
+  vp: { letter_no: string; mode: "limit" | "specified" } | null;
 }
 const OFFERED_FA: Record<string, string> = { cheque: "چک", promissory: "سفته", property: "ملک", bank_guarantee: "ضمانت‌نامه‌ی بانکی", securities: "اوراق بهادار" };
 const COLL_OPTS = ["چک", "سفته", "وثیقه‌ی ملکی درجه ۱", "وثیقه‌ی ملکی درجه ۲", "ضمانت‌نامه‌ی بانکی", "اوراق بهادار", "سپرده‌ی نقدی"];
@@ -184,6 +185,7 @@ export default function ServiceRequest() {
             <KV rows={[["شناسه‌ی ملی", <span className="ltr" key="n">{d.national_id}</span>], ["موضوع نامه", d.subject ?? "—"], ["مبلغ نامه", d.letter_amount ? toman(d.letter_amount) : "—"],
               ["مبلغ کاربرگ", toman(d.amount)], ["وثایق پیشنهادی", (d.collateral_offered ?? []).map((c) => OFFERED_FA[c] ?? c).join("، ") || "—"],
               ...(d.cap ? [["سقف خدمت", `آزاد ${tomanShort(d.cap.free)} — با تأییدیه ${tomanShort(d.cap.max)}`] as [string, string]] : []),
+              ...(d.vp ? [["معرفی‌نامه‌ی معاونت", `${d.vp.letter_no} — ${d.vp.mode === "specified" ? "تضامین مشخص (بدون بررسی و کسر حد)" : "با حد اعتباری"}`] as [string, string]] : []),
               ["ارسال", jdatetime(d.submitted_at)], ...(d.approved_amount ? [["مبلغ مصوب", toman(d.approved_amount)] as [string, string]] : [])]} />
           </Card>
           <Card title={d.buyer ? "حد اعتباری خریدار" : "حد اعتباری شرکت"}>

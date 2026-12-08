@@ -27,6 +27,7 @@ export default function Home() {
   const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
   const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
   const obl = useQuery(k && `obligations:${k}`, () => api.get<Obligation[]>("/obligations"));
+  const vp = useQuery(k && `vp:${k}`, () => api.get<{ id: string; letter_no: string; status: string; can_start: boolean; improver_required: boolean; improver_status: string; improver_deadline: string | null; mode: string; short_approved_at: string | null }[]>("/vp-letters"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   if (!org) return <Shell><span /></Shell>;
 
@@ -43,6 +44,14 @@ export default function Home() {
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const o of (obl.data ?? []).filter((o) => BigInt(o.remaining) > 0n && o.maturity_date && (o.status === "matured" || o.status === "defaulted" || Date.parse(o.maturity_date) - Date.now() < 30 * 86400_000))) {
     add({ tone: o.status === "active" ? "warning" : "danger", kicker: o.status === "active" ? "بازپرداخت نزدیک است" : "سررسید گذشته است", title: `مانده‌ی بدهی ${o.title}: ${tomanShort(o.remaining)}`, sub: `سررسید ${jdate(o.maturity_date)}`, label: "پرداخت از کیف پول", href: "/financing" });
+  }
+  // a VP letter (doc 09 S28): the request to start, an improver due, the short case to send or fix
+  for (const l of (vp.data ?? []).filter((x) => ["registered", "short_returned", "short_review"].includes(x.status))) {
+    const imp = l.improver_required && ["none", "returned"].includes(l.improver_status);
+    if (l.can_start) add({ tone: "success", kicker: "معرفی‌نامه‌ی معاونت", title: "درخواست معرفی‌شده را آغاز کنید", sub: `نامه‌ی ${l.letter_no}`, label: "شروع", href: "/services/vp" });
+    else if (l.status === "short_returned") add({ tone: "danger", kicker: "معرفی‌نامه‌ی معاونت", title: "پرونده‌ی کوتاه برای رفع نقص برگشته است", sub: `نامه‌ی ${l.letter_no}`, label: "اصلاح و ارسال", href: "/services/vp" });
+    else if (imp) add({ tone: l.improver_deadline ? "warning" : "info", kicker: "معرفی‌نامه‌ی معاونت", title: "بهبوددهنده‌ی اعتباری را معرفی کنید", sub: l.improver_deadline ? `مهلت تا ${jdate(l.improver_deadline)}` : `نامه‌ی ${l.letter_no}`, label: "ادامه‌ی فرایند", href: "/services/vp" });
+    else if (l.mode === "specified" && l.status === "registered" && !l.short_approved_at) add({ tone: "info", kicker: "معرفی‌نامه‌ی معاونت", title: "مدارک پرونده‌ی کوتاه را بفرستید", sub: `نامه‌ی ${l.letter_no}`, label: "ادامه‌ی فرایند", href: "/services/vp" });
   }
   if (["org_admin", "approver"].includes(org.my_role)) for (const x of (subs.data ?? []).filter((x) => x.status === "pending_approval")) add({ tone: "warning", kicker: "منتظر تأیید شما", title: "پذیره‌نویسی را تأیید کنید", sub: x.title, label: "بررسی و تأیید", href: `/opportunities/${x.series_code}` });
   const fresh = !catalog?.inquiry && rs.length === 0;
