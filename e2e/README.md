@@ -13,7 +13,7 @@ the whole credit path on a fresh database:
 | `t6.mjs` | Credit manager assigns the case; fund manager grants a fee exemption and adjusts the limit (live preview, OTP); applicant sees the revised limit |
 | `t7.mjs` | Support ticket both ways; analyst writes to the company and an internal note on a document (the company must not see the note); inquiry; existing guarantee added and released; held-deposits page |
 | `t8.mjs` | Members and devices; a held deposit (simulated through the development-only route) credited by compliance; rate policy and scoring method published with OTP; operations page. With `SHOTS_DIR` set it also saves phone and desktop screenshots |
-| `t9-services.mjs` | Applicant (phone size, doc 09): home v2, facilities hub, the Ghazal inquiry, the guarantee letter after the limit, an investment request, the assets tab |
+| `t9-services.mjs` | Applicant (phone size, doc 09): home v2, facilities hub, the Ghazal inquiry, the guarantee letter after the limit and its worksheet (the fund's form, a document, sent with OTP), an investment request, the assets tab |
 | `t5.mjs` | Applicant: investment request; the fund manager selects it for crowdfunding (staff «درخواست‌های سرمایه‌گذاری»); crowdfunding application (5 steps, evidence of start) submitted with OTP; analyst screens it and runs the limit check |
 | `t5b-offering.mjs` | Fund manager records the committee's approval; tokenisation officer prepares the offering terms (keep what is raised) and sends them; fund manager publishes (doc 09 S14–S15) |
 | `RUN=investor t1.mjs`, `RUN=investor t2.mjs` | A second company, registered and approved (kept in `run-investor.json`) |

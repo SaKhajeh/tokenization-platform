@@ -13,7 +13,7 @@ API (`API_URL`, default `http://localhost:3000`).
 | `/` | Home v2 (doc 09 S10): one next step, four tiles (facilities, guarantee, investment, consultation), requests in progress, help |
 | `/services`, `/services/[service]` | Facilities hub with the journey; one page per service (seven routes and the guarantee) |
 | `/services/inquiry` | The Ghazal inquiry and its result; reassessment |
-| `/services/requests/[id]` | Request letter (amount, offered collateral, preview, OTP signature), state, short-limit options, history |
+| `/services/requests/[id]` | Request letter (amount, offered collateral, preview, OTP signature), state, short-limit options, history; the worksheet wizard, the review tracker, the committee's decision and the commitments (doc 09 S21–S24) |
 | `/services/invest`, `/services/consult`, `/services/vp`, `/services/faq` | Investment requests; consultation; VP letter route; frequent questions |
 | `/requests` | All service requests |
 | `/opportunities`, `/opportunities/[code]` | Investment opportunities: offerings, subscribe, approve with OTP, cancel (doc 09 S16) |

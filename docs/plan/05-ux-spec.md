@@ -52,7 +52,10 @@ three requests in progress, help. Routes and screens: doc 09 §4. **Since 2026-1
 «جذب سرمایه»; «فرصت‌های سرمایه‌گذاری» (list and offering page, subscribe → approve with OTP) is reached from a home card
 and sits under «دارایی», whose «سرمایه‌گذاری‌ها» tab lists the company's units, units being minted, open subscriptions and
 payouts received. A project company's repayments (due, repaid, remaining, pay from the wallet with OTP) sit on «پرونده و
-تأمین مالی جمعی», and home shows a next step from 30 days before maturity.
+تأمین مالی جمعی», and home shows a next step from 30 days before maturity. **Worksheets (doc 09 S21):** a request whose letter
+fits opens the fund's form as a wizard (steps on the side; «قبلی» · «ذخیره» · «بعدی», which saves); the review step lists what
+is missing with a link to its step; an approver sends with OTP. After sending, the page shows the review tracker, items to
+fix (when returned), the committee's decision with the collateral and commitments, and «امضای تعهدات».
 
 Desktop (≥ 1024 px): the bottom nav becomes a right-side rail; content sits in 2 columns (main + context panel).
 

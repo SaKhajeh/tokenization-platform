@@ -23,6 +23,9 @@ export const AVAIL_FA: Record<Availability, [string, string]> = {
 export const REQUEST_FA: Record<string, [string, string]> = {
   letter: ["نامه‌ی درخواست — پیش‌نویس", "neutral"], limit: ["در انتظار حد اعتباری", "warning"], limit_short: ["حد اعتباری کمتر از درخواست", "danger"],
   worksheet: ["کاربرگ را کامل کنید", "info"], cancelled: ["لغو شد", "neutral"],
+  submitted: ["ارسال شد", "info"], screening: ["غربالگری", "info"], returned: ["نیاز به رفع نقص", "danger"], limitcheck: ["بررسی حد طرح", "info"],
+  visit: ["بازدید", "info"], predefense: ["پیش‌دفاع", "warning"], committee: ["کمیته", "info"], innov: ["تأییدیه‌ی صندوق نوآوری", "warning"],
+  commitments: ["امضای تعهدات", "warning"], contract: ["قرارداد — پیگیری حضوری", "success"], completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
 };
 export const JOURNEY = ["درخواست بررسی", "بررسی غزال و باز شدن خدمات", "نامه‌ی درخواست", "تعیین حد اعتباری", "تکمیل کاربرگ", "بررسی، کمیته و قرارداد"];
 export const GJOURNEY = ["نامه‌ی درخواست", "تعیین حد اعتباری", "فرم ضمانت‌نامه و مدارک", "بررسی و کمیته", "صدور ضمانت‌نامه"];

@@ -6,6 +6,7 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { Banner, Button, Card, Check, Chip, KV, TextInput, fa, jdate, jdatetime, latin, toman, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
+import { Worksheet, WORKSHEET_STATUSES } from "@/components/Worksheet";
 import { COLLATERAL_FA, REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
 
 const TOMAN = 10n;
@@ -115,7 +116,7 @@ export default function RequestPage() {
             ) : <div className="t-small">انتخاب با مدیر یا تأییدکننده‌ی شرکت است.</div>}
           </Banner>
         )}
-        {d.status === "worksheet" && <Banner tone="success">حد اعتباری با درخواست شما می‌خواند. کاربرگ {SERVICE_FA[d.service]} و مدارک آن در گام بعدی فعال می‌شود؛ کارشناس صندوق با شما تماس می‌گیرد.</Banner>}
+        {WORKSHEET_STATUSES.includes(d.status) && <Worksheet id={d.id} />}
 
         {d.events && d.events.length > 0 && (
           <Card title="سابقه">

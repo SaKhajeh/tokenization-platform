@@ -33,12 +33,14 @@ await an.goto(`${ADMIN}/cases`); await an.getByRole("tab", { name: /پایان�
 await an.getByRole("tab", { name: "مدارک" }).click(); await an.locator(".review .item").first().click();
 await an.getByLabel("پیام به شرکت").fill("لطفاً در تمدید حد، نسخه‌ی جدید این فرم را بارگذاری کنید.");
 await an.getByRole("button", { name: "ثبت", exact: true }).click();
-await an.getByText("لطفاً در تمدید حد").waitFor();
+await an.waitForFunction(() => !document.querySelector('textarea[aria-label="پیام به شرکت"]')?.value);
+await an.getByText("لطفاً در تمدید حد").first().waitFor();
 await an.getByRole("button", { name: "یادداشت داخلی" }).click();
 await an.getByText("مدیر صندوق (مدیرعامل)").last().click();
 await an.getByLabel("یادداشت داخلی").fill("امضای این فرم با نمونه‌ی امضای بانک تطبیق داده شد.");
 await an.getByRole("button", { name: "ثبت", exact: true }).click();
-await an.getByText("امضای این فرم با نمونه").waitFor();
+await an.waitForFunction(() => !document.querySelector('textarea[aria-label="یادداشت داخلی"]')?.value);
+await an.getByText("امضای این فرم با نمونه").first().waitFor();
 await shot(an, "72-staff-comments");
 await an.getByRole("tab", { name: "استعلام‌ها" }).click();
 await an.getByRole("button", { name: "ثبت استعلام" }).first().click();
@@ -52,14 +54,14 @@ await an.getByLabel("شرح").fill("ضمانت‌نامه‌ی حسن انجام
 await an.getByLabel("مبلغ (تومان)").fill("100000000");
 await an.getByRole("button", { name: "ثبت تعهد" }).click();
 await an.locator(".chip", { hasText: "فعال" }).first().waitFor();
-await an.getByLabel("دلیل آزادسازی").fill("ضمانت‌نامه ابطال شد");
-await an.getByRole("button", { name: "آزادسازی" }).click();
+await an.getByLabel("دلیل آزادسازی").first().fill("ضمانت‌نامه ابطال شد");
+await an.getByRole("button", { name: "آزادسازی" }).first().click();
 await an.locator(".chip", { hasText: "آزاد شده" }).first().waitFor();
 await shot(an, "74-staff-usages");
 
 // the company sees the fund's message (not the internal note) next to the document
 await ap.goto(`${WEB}/case/documents`);
-await ap.getByText("لطفاً در تمدید حد").waitFor();
+await ap.getByText("لطفاً در تمدید حد").first().waitFor();
 const leaked = await ap.getByText("امضای این فرم با نمونه").count();
 if (leaked) throw new Error("internal note visible to the company");
 // held deposits page renders for compliance

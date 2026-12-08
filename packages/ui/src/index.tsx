@@ -94,10 +94,10 @@ export function Select({ label, hint, error, options, onValue, placeholder, ...p
   );
 }
 
-export function Check({ checked, onValue, children }: { checked: boolean; onValue: (v: boolean) => void; children: ReactNode }) {
+export function Check({ checked, onValue, children, disabled }: { checked: boolean; onValue: (v: boolean) => void; children: ReactNode; disabled?: boolean }) {
   return (
     <label className="check">
-      <input type="checkbox" checked={checked} onChange={(e) => onValue(e.target.checked)} />
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onValue(e.target.checked)} />
       <span>{children}</span>
     </label>
   );

@@ -34,7 +34,7 @@ async function stepUp(p, mobile, click) {
 const ap = await open(phone, WEB, M);
 await ap.goto(`${WEB}/tickets`); await ap.locator("ul.list a").first().waitFor(); await snap(ap, "p1-tickets");
 await ap.locator("ul.list a").first().click(); await ap.getByText("در مرحله‌ی بررسی دقیق است").waitFor(); await snap(ap, "p2-ticket-thread");
-await ap.goto(`${WEB}/case/documents`); await ap.getByText("لطفاً در تمدید حد").scrollIntoViewIfNeeded(); await ap.evaluate(() => window.scrollBy(0, -260)); await snap(ap, "p3-document-message");
+await ap.goto(`${WEB}/case/documents`); await ap.getByText("لطفاً در تمدید حد").first().scrollIntoViewIfNeeded(); await ap.evaluate(() => window.scrollBy(0, -260)); await snap(ap, "p3-document-message");
 await ap.goto(`${WEB}/more`); await ap.getByText("دستگاه‌های وارد شده").scrollIntoViewIfNeeded(); await ap.evaluate(() => window.scrollBy(0, -80)); await snap(ap, "p4-members-devices");
 
 // held deposit: a transfer from an account that is not the company's verified one
