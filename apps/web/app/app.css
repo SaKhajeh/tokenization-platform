@@ -144,3 +144,19 @@ details.faq { border-bottom: 1px solid var(--neutral-300); padding: 10px 0; } de
 .t-h3.sec { margin: 16px 0 4px; }
 tr.tot td { font-weight: 700; border-top: 2px solid var(--neutral-300); }
 .linklike { background: none; border: 0; padding: 0; color: var(--primary-700, #1d4ed8); cursor: pointer; font: inherit; text-align: start; text-decoration: underline; }
+
+/* consultation calendar (doc 09 S27) */
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pill-opt { display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--line, #d6dbe6); border-radius: 999px; background: #fff; cursor: pointer; font: inherit; font-size: 14px; }
+.pill-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.pill-opt.on { border-color: var(--primary-600, #2563eb); background: var(--primary-50, #eef4ff); color: var(--primary-800, #1e3a8a); font-weight: 600; }
+.pill-opt:disabled { opacity: .45; cursor: not-allowed; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-w { text-align: center; font-size: 12px; color: var(--ink-500, #6b7280); padding: 4px 0; }
+.cal-d { aspect-ratio: 1; border: 1px solid var(--line, #e3e7ef); border-radius: 10px; background: #fff; font: inherit; cursor: pointer; }
+.cal-d:disabled { background: transparent; color: var(--ink-300, #b8bfcc); border-color: transparent; cursor: not-allowed; }
+.cal-d.hol:disabled { color: var(--danger-600, #dc2626); }
+.cal-d.today { box-shadow: inset 0 0 0 2px var(--ink-300, #b8bfcc); }
+.cal-d.on { background: var(--primary-600, #2563eb); color: #fff; border-color: var(--primary-600, #2563eb); }
+.sticky-cta { margin-top: 4px; }

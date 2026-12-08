@@ -2,6 +2,8 @@
 
 _Date: 2026-11-04, updated 2026-11-24 · Companion to 02-prd-v1.md (FR IDs) and 04-integrations-jibit.md · Product language: Farsi (RTL), Jalali dates, Persian digits · Figma: https://www.figma.com/design/9pHyREdF55vvZKEEUHN1wE_
 
+_Updated 2026-12-08 (later): consultation booking on the Solar Hijri calendar (`/services/consult`) and the fund's consultations and holidays (`/consultations`), doc 09 S27._
+
 _Updated 2026-12-08: fund panel screens for the service flow — Ghazal inquiries, service requests and the review stages, rules and rates (doc 09 §4, «Fund panel (phase 4a)»); the company's service page shows the rate._
 
 _Updated 2026-11-25: the A-* screens of the credit path and the S-* screens for KYB, queues, credit cases and applications are built (routes: `apps/web/README.md`, `apps/admin/README.md`), from the tokens in §5; the confirmation pattern of §6 (summary → OTP sheet) is used for every step-up action._
