@@ -14,7 +14,8 @@ import { CONFIG } from "../common/tokens.js";
 import type { AppConfig } from "../config.js";
 import { uuidv7 } from "../common/ids.js";
 import { AuditService } from "../audit/audit.service.js";
-import { CHAIN, type ChainCall, type ChainGateway, FLAG_FUND, FLAG_INVESTOR, FLAG_ISSUER, alreadyApplied, deriveOrgAddress, orgIdHash } from "./gateway.js";
+import { CHAIN, type ChainCall, type ChainGateway, FLAG_FUND, FLAG_INVESTOR, FLAG_ISSUER, alreadyApplied, deriveOrgAddress, isIdentityCall, orgIdHash } from "./gateway.js";
+import { applySeriesTx } from "../offerings/series-chain.js";
 import { keccak256, toUtf8Bytes } from "ethers";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import type { AppRequest } from "../common/context.js";
@@ -108,8 +109,7 @@ export class ChainService {
       const call = t.payload as ChainCall;
       try {
         // Already done on-chain (crash after broadcast, or done by hand)? Then don't send again.
-        const onchain = await this.chain.identity(call.wallet);
-        if (alreadyApplied(call, onchain)) {
+        if (await this.isApplied(call)) {
           await this.db.tx(async (q) => {
             await q.query(`update chain_txs set status='confirmed', confirmed_at=now(), last_error='already on-chain', updated_at=now() where id=$1`, [t.id]);
             await this.applyConfirmed(q, t);
@@ -145,6 +145,16 @@ export class ChainService {
     return out;
   }
 
+  /** True when the chain already reflects the call. Series calls compare the token's supply with the expected one. */
+  private async isApplied(call: ChainCall): Promise<boolean> {
+    if (isIdentityCall(call)) return alreadyApplied(call, await this.chain.identity(call.wallet));
+    const token = await this.chain.seriesToken(call.seriesIdHash);
+    if (call.kind === "create_series") return token !== null;
+    if (!token) return false;
+    const supply = await this.chain.totalSupply(token);
+    return call.kind === "mint_batch" ? supply >= BigInt(call.supplyAfter) : supply <= BigInt(call.supplyAfter);
+  }
+
   private async reschedule(t: any, error: string) {
     await this.db.query(
       `update chain_txs set status='queued', tx_hash=null, attempts=attempts+1, last_error=$2,
@@ -154,6 +164,7 @@ export class ChainService {
   }
 
   private async applyConfirmed(q: Queryable, t: any) {
+    if (t.ref_type === "series") return applySeriesTx(q, t, this.chain, this.notifications, this.audit);
     const w = (await q.query(`select * from wallets where id = $1`, [t.ref_id])).rows[0];
     const status = { register_identity: "registered", reinstate_identity: "registered", revoke_identity: "revoked", update_identity: null }[
       t.purpose as "register_identity" | "reinstate_identity" | "revoke_identity" | "update_identity"

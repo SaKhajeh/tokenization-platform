@@ -677,3 +677,14 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
+
+Issuance and payouts as built (doc 09 S17–S20, migration 020): `holdings` and `unit_movements` as §1.7 (movements pending
+until the chain confirms; burns are negative); allocations are the subscriptions themselves (`allocated` with
+`allocation_entry_id`) — no separate `allocations` table; `disbursements`, `repayments` (from the wallet), `payout_runs` +
+`payout_lines` as §1.11 with `final`, `to_fund`, `to_investors`, `per_unit`; `issuer_obligations` is not a table — the obligation
+is computed from the series (units × company total per unit) and `repayments`. Postings used: **Issue (allocation)**
+`org_reserved[series] → series_escrow` (`allocation`), **Disbursement sent** `series_escrow → collection_bank` (`disbursement`,
+on Jibit TRANSFERRED), **Repayment** `org_available (company) → series_repayment` (`repayment`; replaces "repayment received"
+from the bank directly), **Fund spread** `series_repayment → fund_revenue_spread` (`fund_spread`), **Payout to holder**
+`series_repayment → org_available` (`payout`). Chain purposes: `create_series`, `mint_batch`, `burn_batch` (pre-send check: the
+factory's token for the series hash; the token's total supply against the expected supply after the call).

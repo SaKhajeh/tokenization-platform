@@ -58,6 +58,8 @@ export interface AppConfig {
     chainId: number;
     rpcUrls: string[];
     registryAddress: string;
+    /** SeriesFactory (doc 09 S17): needed to issue series on a real chain. */
+    factoryAddress: string;
     operatorPrivateKey: string;
     confirmations: number;
     /** A sent transaction with no confirmed receipt after this many seconds goes back to the queue (dropped or stuck). */
@@ -147,6 +149,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       chainId: Number(process.env.CHAIN_ID ?? (prod ? 137 : 80002)),
       rpcUrls: (process.env.CHAIN_RPC_URLS ?? "").split(",").map((x) => x.trim()).filter(Boolean),
       registryAddress: process.env.IDENTITY_REGISTRY_ADDRESS ?? "",
+      factoryAddress: process.env.SERIES_FACTORY_ADDRESS ?? "",
       operatorPrivateKey: process.env.OPERATOR_PRIVATE_KEY ?? "",
       confirmations: Number(process.env.CHAIN_CONFIRMATIONS ?? 5),
       staleAfterSec: Number(process.env.CHAIN_TX_STALE_SEC ?? 1800),

@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { InvestmentsController, ServicesController } from "./services.controllers.js";
 import { OfferingsController } from "./offerings.controllers.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
+import { IssuanceService } from "./offerings/issuance.service.js";
 import { ServicesService } from "./services/services.service.js";
 import { InvestmentsService } from "./services/investments.service.js";
 import { DynamicModule, INestApplication, Module } from "@nestjs/common";
@@ -102,6 +103,7 @@ export class AppModule {
         ServicesService,
         InvestmentsService,
         OfferingsService,
+        IssuanceService,
         AuthService,
         OrgsService,
         TasksService,

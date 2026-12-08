@@ -264,6 +264,7 @@ Requirement IDs: FR-<module>-<n>. Priority: P0 = must-have for the pilot, P1 = s
 
 ### M13 — Close, Issuance, Disbursement
 
+- **As built (doc 09 S17–S20, 2026-12-08):** FR-CLS-1..5 and FR-PAY-1..5 are built with these choices: issuance needs every investor's digital ID on-chain; the token is deployed at issuance (not before the window); the project company repays from its wallet (its own payment ID, not one per series); the grace period is the fund manager's choice (no configured timer); a default distribution may be split into several runs with a cumulative waterfall; late-payment penalties (FR-PAY-6) are not built.
 - FR-CLS-1 (P0) At subscription_close_at (or early close when the target is reached and close_on_target = true), the system computes raised.
 - FR-CLS-2 (P0) Apply the rule:
   - all_or_nothing and raised < target → cancelled: release all reserves and notify.

@@ -28,6 +28,10 @@ export const KINDS: Record<string, { owner: OwnerType; side: Side; overdraft?: b
   vat_payable: { owner: "platform", side: "credit" },               // VAT collected on invoices, owed to the tax office
   // D26: the fund's income from the rate spread (posted at payout, per series)
   fund_revenue_spread: { owner: "platform", side: "credit" },
+  // doc 09 S17–S20, per series (owner = the series): raised and owed to the project company until disbursed; repaid
+  // by the project company and owed to holders (and the fund's spread) until paid out
+  series_escrow: { owner: "series", side: "credit" },
+  series_repayment: { owner: "series", side: "credit" },
 };
 
 export interface PostLine {

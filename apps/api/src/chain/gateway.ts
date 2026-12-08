@@ -23,6 +23,21 @@ export const REGISTRY_ABI = [
   "error NotRevoked(address wallet)",
 ];
 
+export const FACTORY_ABI = [
+  "function createSeries(string name, string symbol, bytes32 seriesIdHash, bytes32 termsHash, uint64 maturity, uint256 maxSupply) returns (address)",
+  "function seriesOf(bytes32 seriesIdHash) view returns (address)",
+  "error SeriesExists(bytes32 seriesIdHash, address token)",
+];
+export const TOKEN_ABI = [
+  "function mintBatch(address[] to, uint256[] amounts)",
+  "function burnBatch(address[] from, uint256[] amounts)",
+  "function totalSupply() view returns (uint256)",
+  "function balanceOf(address) view returns (uint256)",
+  "error MaxSupplyExceeded(uint256 requested, uint256 available)",
+  "error RecipientNotVerified(address account)",
+  "error BadBatch()",
+];
+
 export const FLAG_INVESTOR = 1;
 export const FLAG_ISSUER = 2;
 export const FLAG_FUND = 4;
@@ -31,7 +46,13 @@ export type ChainCall =
   | { kind: "register_identity"; wallet: string; orgIdHash: string; flags: number; kybHash: string; expiry: number }
   | { kind: "update_identity"; wallet: string; flags: number; kybHash: string; expiry: number }
   | { kind: "revoke_identity"; wallet: string }
-  | { kind: "reinstate_identity"; wallet: string };
+  | { kind: "reinstate_identity"; wallet: string }
+  // doc 09 S17: one token per series, deployed by the factory; units minted at issuance and burned at payout
+  | { kind: "create_series"; seriesIdHash: string; name: string; symbol: string; termsHash: string; maturity: number; maxSupply: string }
+  | { kind: "mint_batch"; seriesIdHash: string; to: string[]; amounts: string[]; supplyAfter: string }
+  | { kind: "burn_batch"; seriesIdHash: string; from: string[]; amounts: string[]; supplyAfter: string };
+
+export const isIdentityCall = (c: ChainCall): c is Extract<ChainCall, { wallet: string }> => "wallet" in c;
 
 export interface OnchainIdentity {
   exists: boolean;
@@ -42,7 +63,7 @@ export interface OnchainIdentity {
 }
 
 /** True when the chain already reflects this call (so it must not be sent again). */
-export function alreadyApplied(call: ChainCall, id: OnchainIdentity | null): boolean {
+export function alreadyApplied(call: Extract<ChainCall, { wallet: string }>, id: OnchainIdentity | null): boolean {
   switch (call.kind) {
     case "register_identity":
       return !!id?.exists;
@@ -64,6 +85,9 @@ export interface ChainGateway {
   readonly explorer: string | null;
   /** Current on-chain record, or null if this wallet was never registered. */
   identity(wallet: string): Promise<OnchainIdentity | null>;
+  /** The token the factory deployed for a series, or null. */
+  seriesToken(seriesIdHash: string): Promise<string | null>;
+  totalSupply(token: string): Promise<bigint>;
   /** Signs and broadcasts. Returns the tx hash. Throws on a revert found while estimating gas. */
   send(call: ChainCall): Promise<string>;
   /** "success" only once the tx has `confirmations` blocks on top. */
@@ -87,6 +111,8 @@ export interface EvmChainConfig {
   chainId: number;
   rpcUrls: string[];
   registryAddress: string;
+  /** SeriesFactory; needed only for series calls (doc 09 S17). */
+  factoryAddress?: string;
   operatorPrivateKey: string;
   confirmations: number;
   minPriorityFeeGwei: string;
@@ -106,6 +132,21 @@ export class EvmChain implements ChainGateway {
     this.provider = new MultiRpcProvider(cfg.rpcUrls, Network.from(cfg.chainId));
     this.signer = new NonceManager(new Wallet(cfg.operatorPrivateKey, this.provider));
     this.registry = new Contract(cfg.registryAddress, REGISTRY_ABI, this.signer);
+    this.factory = cfg.factoryAddress ? new Contract(cfg.factoryAddress, FACTORY_ABI, this.signer) : null;
+  }
+  private readonly factory: Contract | null;
+  private needFactory(): Contract {
+    if (!this.factory) throw new Error("SERIES_FACTORY_ADDRESS is not configured");
+    return this.factory;
+  }
+
+  async seriesToken(seriesIdHash: string) {
+    const a: string = await (this.needFactory().connect(this.provider) as Contract).seriesOf(seriesIdHash);
+    return /^0x0{40}$/i.test(a) ? null : getAddress(a);
+  }
+
+  async totalSupply(token: string) {
+    return BigInt(await new Contract(token, TOKEN_ABI, this.provider).totalSupply());
   }
 
   async identity(wallet: string) {
@@ -125,6 +166,17 @@ export class EvmChain implements ChainGateway {
   async send(call: ChainCall): Promise<string> {
     const fees = await this.fees();
     try {
+      if (call.kind === "create_series") {
+        const tx = await this.needFactory().createSeries(call.name, call.symbol, call.seriesIdHash, call.termsHash, call.maturity, BigInt(call.maxSupply), fees);
+        return tx.hash;
+      }
+      if (call.kind === "mint_batch" || call.kind === "burn_batch") {
+        const token = await this.seriesToken(call.seriesIdHash);
+        if (!token) throw new Error(`series token not deployed yet (${call.seriesIdHash})`);
+        const t = new Contract(token, TOKEN_ABI, this.signer);
+        const tx = call.kind === "mint_batch" ? await t.mintBatch(call.to, call.amounts.map(BigInt), fees) : await t.burnBatch(call.from, call.amounts.map(BigInt), fees);
+        return tx.hash;
+      }
       const r = this.registry;
       const tx =
         call.kind === "register_identity" ? await r.register(call.wallet, call.orgIdHash, call.flags, call.kybHash, call.expiry, fees)
@@ -168,13 +220,59 @@ export class MockChain implements ChainGateway {
     return r ? { exists: r.exists, revoked: r.revoked, expiry: r.expiry, kybHash: r.kybHash, flags: r.flags } : null;
   }
 
+  /** Series tokens by seriesIdHash: the same rules as SeriesFactory + SeriesToken (verified recipients, max supply). */
+  readonly tokens = new Map<string, { address: string; maxSupply: bigint; supply: bigint; balances: Map<string, bigint>; termsHash: string }>();
+
+  async seriesToken(seriesIdHash: string) {
+    return this.tokens.get(seriesIdHash.toLowerCase())?.address ?? null;
+  }
+
+  async totalSupply(token: string) {
+    for (const t of this.tokens.values()) if (t.address === token) return t.supply;
+    return 0n;
+  }
+
   async send(call: ChainCall): Promise<string> {
     if (this.failNextSend > 0) {
       this.failNextSend--;
       throw new Error("all 3 RPC endpoints failed for eth_sendRawTransaction: timeout");
     }
-    const w = getAddress(call.wallet);
     const revert = (m: string) => Object.assign(new Error(`execution reverted: ${m}`), { code: "CALL_EXCEPTION" });
+    const done = () => {
+      const hash = "0x" + (++this.n).toString(16).padStart(64, "0");
+      this.txs.set(hash, { call, status: this.autoConfirm ? "success" : "pending" });
+      return hash;
+    };
+    if (call.kind === "create_series") {
+      const k = call.seriesIdHash.toLowerCase();
+      if (this.tokens.has(k)) throw revert(`SeriesExists(${k})`);
+      const address = getAddress("0x" + keccak256(toUtf8Bytes(`token:${k}`)).slice(-40));
+      this.tokens.set(k, { address, maxSupply: BigInt(call.maxSupply), supply: 0n, balances: new Map(), termsHash: call.termsHash });
+      return done();
+    }
+    if (call.kind === "mint_batch" || call.kind === "burn_batch") {
+      const t = this.tokens.get(call.seriesIdHash.toLowerCase());
+      if (!t) throw new Error("series token not deployed yet");
+      const who = call.kind === "mint_batch" ? call.to : call.from;
+      if (!who.length || who.length !== call.amounts.length || who.length > 200) throw revert("BadBatch()");
+      if (call.kind === "mint_batch") {
+        const total = call.amounts.reduce((a, x) => a + BigInt(x), 0n);
+        if (total > t.maxSupply - t.supply) throw revert(`MaxSupplyExceeded(${total}, ${t.maxSupply - t.supply})`);
+        for (const a of who) {
+          const id = this.identities.get(getAddress(a));
+          if (!id || id.revoked) throw revert(`RecipientNotVerified(${a})`);
+        }
+      }
+      who.forEach((a, i) => {
+        const k = getAddress(a), amt = BigInt(call.amounts[i]);
+        const bal = (t.balances.get(k) ?? 0n) + (call.kind === "mint_batch" ? amt : -amt);
+        if (bal < 0n) throw revert("ERC20InsufficientBalance");
+        t.balances.set(k, bal);
+        t.supply += call.kind === "mint_batch" ? amt : -amt;
+      });
+      return done();
+    }
+    const w = getAddress(call.wallet);
     if (call.kind === "register_identity") {
       if (this.identities.has(w)) throw revert(`AlreadyRegistered(${w})`);
       this.identities.set(w, { exists: true, revoked: false, expiry: call.expiry, kybHash: call.kybHash, orgIdHash: call.orgIdHash, flags: call.flags });

@@ -4,6 +4,8 @@ import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nes
 import { TicketsService } from "./tickets/tickets.service.js";
 import { LimitsService } from "./cases/limits.service.js";
 import { z } from "zod";
+import { OfferingsService } from "./offerings/offerings.service.js";
+import { IssuanceService } from "./offerings/issuance.service.js";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -183,13 +185,16 @@ export class NotificationsController {
 
 @Controller()
 export class JobsController {
-  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService) {}
+  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService, private readonly offerings: OfferingsService, private readonly issuance: IssuanceService) {}
 
   @Post("admin/jobs/:name/run")
   @HttpCode(200)
   @StaffOnly("super_admin")
   run(@Param() p: unknown) {
-    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations"]) }), p);
+    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations", "series-close", "disbursements", "series-maturity"]) }), p);
+    if (name === "series-close") return this.offerings.closeDue();
+    if (name === "disbursements") return this.issuance.pollDisbursements();
+    if (name === "series-maturity") return this.issuance.maturityJob();
     if (name === "kyb-expiry") return this.kyb.runExpiry();
     if (name === "application-expiry") return this.apps.expireInactive();
     if (name === "ticket-escalation") return this.tickets.escalateOverdue();
