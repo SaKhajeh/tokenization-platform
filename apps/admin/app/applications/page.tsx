@@ -19,7 +19,8 @@ export default function Applications() {
   const api = useApi();
   const { has } = useStaff();
   // the fund manager starts at the committee, the tokenisation officer at the terms (doc 09 S14–S15)
-  const [f, setF] = useState(has("tokenisation_officer") && !has("analyst") ? "offer" : has("fund_manager") && !has("analyst") ? "dd" : "screening");
+  const [picked, setF] = useState<string | null>(null);
+  const f = picked ?? (has("tokenisation_officer") && !has("analyst") ? "offer" : has("fund_manager") && !has("analyst") ? "dd" : "screening");
   const q = useQuery("apps", () => api.get<Row[]>("/admin/applications"));
   const rows = (q.data ?? []).filter((r) => F.find((x) => x[0] === f)![2].includes(r.status));
   return (

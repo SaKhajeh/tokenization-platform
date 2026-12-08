@@ -20,12 +20,14 @@ export default function Ops() {
   const api = useApi();
   const { has, can } = useStaff();
   const tabs: [string, string][] = [
-    ...(can("money.view") ? [["tb", "تراز دفتر کل"] as [string, string]] : []),
+    ...(can("ledger.view") ? [["tb", "تراز دفتر کل"] as [string, string]] : []),
     ...(can("chain.ops") ? [["chain", "تراکنش‌های زنجیره"] as [string, string]] : []),
     ...(can("jobs.run") ? [["jobs", "کارهای زمان‌بندی‌شده"] as [string, string]] : []),
     ...(has("auditor", "super_admin") ? [["audit", "سابقه‌ی ممیزی"] as [string, string]] : []),
   ];
-  const [tab, setTab] = useState(tabs[0]?.[0] ?? "tb");
+  // the permissions arrive after the first render: the first tab follows them until the person picks one
+  const [picked, setTab] = useState<string | null>(null);
+  const tab = picked && tabs.some((t) => t[0] === picked) ? picked : tabs[0]?.[0] ?? "";
   const [txStatus, setTxStatus] = useState("");
   const tb = useQuery(tab === "tb" ? "tb" : null, () => api.get<TB>("/admin/ledger/trial-balance"));
   const txs = useQuery(tab === "chain" ? `tx:${txStatus}` : null, () => api.get<Tx[]>(`/admin/chain/txs${txStatus ? `?status=${txStatus}` : ""}`));

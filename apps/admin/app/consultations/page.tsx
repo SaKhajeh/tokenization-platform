@@ -20,8 +20,11 @@ const when = (r: { date: string; slot: ConsultSlot }) => `${WEEKDAY_FA[persianWe
 export default function Consultations() {
   const api = useApi();
   const { has, can: cap } = useStaff();
-  const [tab, setTab] = useState<"requested" | "confirmed" | "past" | "holidays">("requested");
-  const q = useQuery(tab === "holidays" ? null : "consultations", () => api.get<Row[]>("/admin/consultations"));
+  const view = cap("consult.view");
+  // the permissions arrive after the first render: the first tab follows them until the person picks one
+  const [picked, setTab] = useState<"requested" | "confirmed" | "past" | "holidays" | null>(null);
+  const tab = picked ?? (view ? "requested" : "holidays");
+  const q = useQuery(tab === "holidays" || !view ? null : "consultations", () => api.get<Row[]>("/admin/consultations"));
   const [sel, setSel] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [toast, setToast] = useState<string | null>(null);
@@ -36,7 +39,7 @@ export default function Consultations() {
   return (
     <Shell title="مشاوره و تقویم">
       <div className="stack">
-        <Tabs tabs={[["requested", "در انتظار تأیید"], ["confirmed", "قرارهای پیش رو"], ["past", "گذشته و لغوشده"], ["holidays", "تعطیلات"]]} value={tab} onChange={(t) => { setTab(t); setSel(null); }} />
+        <Tabs tabs={[...(view ? [["requested", "در انتظار تأیید"], ["confirmed", "قرارهای پیش رو"], ["past", "گذشته و لغوشده"]] as ["requested" | "confirmed" | "past", string][] : []), ["holidays", "تعطیلات"]]} value={tab} onChange={(t) => { setTab(t); setSel(null); }} />
         {tab === "holidays" ? <Holidays /> : <>
           <ErrorBanner error={q.error ?? act.error} />
           {q.data && !rows.length && <Empty title="موردی نیست" />}

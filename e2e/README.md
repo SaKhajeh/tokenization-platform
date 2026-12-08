@@ -5,6 +5,7 @@ the whole credit path on a fresh database:
 
 | Script | What it does |
 |---|---|
+| `t16-staff-pages.mjs` | Run after the others: for each development staff member, every page in their menu (built from the permission matrix) and the first item of each list opens without an API error, a script error or overflow at 1280 px |
 | `t0-phone-fit.mjs` | Run after the others: every applicant page at phone width (390 px) must fit the screen — a wider page makes phones zoom out |
 | `t1.mjs` | Applicant (phone size): login with OTP, national code, create the company, purpose, KYB with an introduction letter, submit with OTP |
 | `t2.mjs` | Compliance officer (staff app): KYB review and approval |
@@ -26,6 +27,16 @@ the whole credit path on a fresh database:
 
 ## Run
 
+One command — builds, starts the API on a fresh in-memory database and both apps, runs every script in order, stops
+everything, and stops at the first failure with the tail of its output (about 5 minutes):
+
+```bash
+cd e2e && npm install && npx playwright install chromium   # once
+npm run full              # or ./run-all.sh;  SKIP_BUILD=1 reuses the last build
+```
+
+It refuses to start while something else holds ports 3000–3002 (an old API would answer with old code). By hand:
+
 ```bash
 # 1. API in development mode on an in-memory database, logging OTPs to a file the scripts read
 cd apps/api
@@ -43,8 +54,8 @@ npm test                       # screenshots in /tmp/tp-e2e/shots
 ```
 
 `t1` also fills the company facts (sales, knowledge-based status, province). Set `CHROME_PATH` to use an installed Chromium
-instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t15, t0.
+instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t15, t16, t0.
 
 Each run uses a new company and new mobile numbers. Settings: `API_LOG` (default `/tmp/tp-api.log`), `E2E_DIR`
-(default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order (`npm test` runs all eight and the phone check): each continues from the previous one.
+(default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order: each continues from the previous one (`npm test` runs them in order against servers you started).
 The API throttles login codes, so the scripts log in once per user and reuse the saved session.

@@ -2,7 +2,8 @@
  * Staff administration (doc 09 S11, phase 5): capabilities and the routes each one covers, the approval chains (who
  * receives each workflow step's task and its deadline), parameters and their owners, and separation-of-duty rules.
  *
- * Every staff route keeps its built-in roles as the default; the permission matrix grants or revokes a capability per
+ * Every staff route keeps its built-in roles as the default (a read route: every role that may read anything in its
+ * capability, so a page and its menu item agree); the permission matrix grants or revokes a capability per
  * role, which changes every route of that capability. Custom roles start from a role's capabilities.
  */
 
@@ -13,7 +14,8 @@ const C = (key: string, fa: string, group: string, routes: string[]): Capability
 
 export const CAPABILITIES: Capability[] = [
   // credit cases
-  C("cases.view", "دیدن پرونده‌های اعتباری", "پرونده‌ی اعتباری", ["GET admin/cases", "GET admin/cases/:id", "GET admin/cases/:id/files/:fileId/:action", "GET admin/cases/:id/report", "GET admin/cases/:id/visit", "GET admin/cases/:id/rounds", "GET admin/orgs/:id/credit-limit", "GET admin/notes", "GET admin/staff"]),
+  C("cases.view", "دیدن پرونده‌های اعتباری", "پرونده‌ی اعتباری", ["GET admin/cases", "GET admin/cases/:id", "GET admin/cases/:id/files/:fileId/:action", "GET admin/cases/:id/report", "GET admin/cases/:id/visit", "GET admin/cases/:id/rounds"]),
+  C("limit.view", "دیدن حد اعتباری شرکت‌ها", "پرونده‌ی اعتباری", ["GET admin/orgs/:id/credit-limit"]),
   C("cases.comment", "پیام و یادداشت داخلی روی پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/comments"]),
   C("cases.assign", "تخصیص پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/assign"]),
   C("cases.docs", "بررسی مدارک و برگرداندن پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/start-review", "POST admin/cases/:id/items/:itemId/review", "POST admin/cases/:id/sections/:section/review", "POST admin/cases/:id/requests", "POST admin/cases/:id/return", "POST admin/cases/:id/documents-complete", "POST admin/cases/:id/inquiries", "POST admin/cases/:id/items/:itemId/original-received"]),
@@ -50,14 +52,16 @@ export const CAPABILITIES: Capability[] = [
   C("payout.approve", "تأیید پرداخت به شرکت و دارندگان", "تأمین مالی جمعی", ["POST admin/disbursements/:id/approve", "POST admin/payout-runs/:id/approve"]),
   // money and identity
   C("kyb.decide", "احراز هویت سازمان و حساب بانکی", "پول و هویت", ["GET admin/kyb", "GET admin/kyb/:id", "POST admin/kyb/:id/decision", "GET admin/bank-accounts/pending", "POST admin/bank-accounts/:id/review"]),
-  C("money.view", "دیدن برداشت‌ها و دفتر کل", "پول و هویت", ["GET admin/withdrawals", "GET admin/ledger/trial-balance"]),
+  C("money.view", "دیدن برداشت‌ها", "پول و هویت", ["GET admin/withdrawals"]),
+  C("ledger.view", "دیدن تراز دفتر کل", "پول و هویت", ["GET admin/ledger/trial-balance"]),
   C("money.withdraw", "آماده‌سازی و ارسال برداشت", "پول و هویت", ["POST admin/withdrawals/:id/queue", "POST admin/withdrawals/:id/reject", "POST admin/withdrawals/:id/send", "POST admin/withdrawals/poll"]),
   C("money.withdrawApprove", "تأیید برداشت", "پول و هویت", ["POST admin/withdrawals/:id/fund-approve"]),
   C("money.deposits", "واریزهای در انتظار", "پول و هویت", ["POST admin/deposits/poll", "GET admin/deposits/lines", "POST admin/deposits/lines/:id/resolve"]),
   C("fees.view", "دیدن صورتحساب‌ها و معافیت‌ها", "پول و هویت", ["GET admin/invoices", "GET admin/invoices/:id", "GET admin/orgs/:id/fee-exemptions"]),
   C("fees.waive", "بخشودن صورتحساب", "پول و هویت", ["POST admin/invoices/:id/waive"]),
   // parameters
-  C("param.view", "دیدن پارامترها", "پارامترها", ["GET admin/tariffs", "GET admin/scoring-method", "GET admin/pricing/policy", "POST admin/pricing/quote", "GET admin/checklist-templates", "GET admin/service-rules", "GET admin/service-rules/history", "GET admin/service-rates", "GET admin/holidays", "GET admin/param-changes", "POST admin/param-changes/:id/decision"]),
+  C("param.view", "دیدن پارامترها", "پارامترها", ["GET admin/tariffs", "GET admin/scoring-method", "GET admin/pricing/policy", "POST admin/pricing/quote", "GET admin/checklist-templates", "GET admin/service-rules", "GET admin/service-rules/history", "GET admin/service-rates", "GET admin/holidays", "GET admin/param-changes"]),
+  C("param.approve", "تأیید تغییر پارامترها (کارمند دوم)", "پارامترها", ["POST admin/param-changes/:id/decision"]),
   C("param.rules", "ویرایش قواعد خدمات", "پارامترها", ["PUT admin/service-rules"]),
   C("param.rates", "ویرایش نرخ خدمات", "پارامترها", ["PUT admin/service-rates"]),
   C("param.tariff", "ویرایش تعرفه و قالب مدارک", "پارامترها", ["PUT admin/tariffs", "POST admin/checklist-templates/:code/upload-url", "POST admin/checklist-templates/:code/complete"]),
@@ -65,7 +69,7 @@ export const CAPABILITIES: Capability[] = [
   C("param.calendar", "ویرایش تقویم و تعطیلات", "پارامترها", ["PUT admin/holidays/:date", "DELETE admin/holidays/:date"]),
   // operations
   C("tickets", "تیکت‌ها", "عملیات", ["GET admin/tickets", "POST admin/tickets", "GET admin/tickets/:id", "POST admin/tickets/:id/messages", "POST admin/tickets/:id/assign", "POST admin/tickets/:id/close"]),
-  C("tasks", "داشبورد کارها", "عملیات", ["GET admin/tasks"]),
+  C("tasks", "داشبورد کارها، یادداشت‌ها و فهرست همکاران", "عملیات", ["GET admin/tasks", "GET admin/notes", "GET admin/staff"]),
   C("chain.ops", "صف زنجیره", "عملیات", ["POST admin/chain/process", "GET admin/chain/txs", "POST admin/chain/txs/:id/retry"]),
   C("jobs.run", "اجرای کارهای زمان‌بندی‌شده", "عملیات", ["POST admin/jobs/:name/run"]),
   C("admin.users", "کاربران، نقش‌ها، مجوزها و زنجیره‌ها", "عملیات", ["GET admin/access", "POST admin/access/staff", "PUT admin/access/staff/:userId/roles", "POST admin/access/staff/:userId/suspend", "POST admin/access/staff/:userId/reactivate", "PUT admin/access/permissions", "POST admin/access/roles", "POST admin/access/substitutions/upload-url", "POST admin/access/substitutions/upload-complete", "POST admin/access/substitutions", "POST admin/access/substitutions/:id/end", "PUT admin/access/chains/:key", "PUT admin/access/sod/:key", "GET admin/access/substitutions/:id/letter"]),

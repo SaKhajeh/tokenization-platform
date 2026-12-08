@@ -4,7 +4,7 @@
  * routing and deadlines) and separation-of-duty settings. The matrix is cached in memory and reloaded on every change
  * (and every 30 seconds, for other instances).
  */
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, type OnApplicationBootstrap } from "@nestjs/common";
 import { ModulesContainer } from "@nestjs/core";
 // Nest's route metadata keys (@nestjs/common/constants)
 const PATH_METADATA = "path", METHOD_METADATA = "method";
@@ -37,10 +37,12 @@ export async function loadAccess(db: Queryable): Promise<State> {
   };
   return state;
 }
-/** The roles a route allows: its built-in roles, changed by the matrix for its capability. */
+/** Per capability, the roles any of its read routes allows (filled when the app starts). */
+const readDefaults = new Map<string, string[]>();
+/** The roles a route allows: its built-in roles (for a read, those of every read in its capability), changed by the matrix. */
 export function allowedRoles(st: State, method: string, path: string, defaults: string[]): Set<string> {
   const cap = capabilityOf(method, path);
-  const set = new Set(defaults);
+  const set = new Set(method === "GET" && cap && readDefaults.has(cap) ? readDefaults.get(cap)! : defaults);
   if (!cap) return set;
   for (const [role, granted] of st.overrides.get(cap) ?? []) granted ? set.add(role) : set.delete(role);
   if (LOCKED_FOR_SUPER_ADMIN.includes(cap)) set.add("super_admin");
@@ -49,9 +51,14 @@ export function allowedRoles(st: State, method: string, path: string, defaults: 
 export const sodOn = (st: State, key: string) => st.sod.get(key) ?? SOD_RULES.find((r) => r.key === key)?.default ?? false;
 
 @Injectable()
-export class AccessService {
+export class AccessService implements OnApplicationBootstrap {
   private routesCache: StaffRoute[] | null = null;
   constructor(@Inject(DB) private readonly db: Db, private readonly modules: ModulesContainer) {}
+
+  onApplicationBootstrap() {
+    readDefaults.clear();
+    for (const r of this.routes()) if (r.cap && r.method === "GET") readDefaults.set(r.cap, [...new Set([...(readDefaults.get(r.cap) ?? []), ...r.roles])]);
+  }
 
   /** Every staff route with its built-in roles (read from the controllers' decorators). */
   routes(): StaffRoute[] {

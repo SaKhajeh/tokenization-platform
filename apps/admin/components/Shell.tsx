@@ -31,7 +31,7 @@ const NAV: [string | null, Item[]][] = [
   ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["inv.view"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["series.view"]]]],
   ["مالی", [["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
   ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]],
-    ["/ops", "عملیات و ممیزی", ["chain.ops", "money.view", "jobs.run"]],
+    ["/ops", "عملیات و ممیزی", ["chain.ops", "ledger.view", "jobs.run"]],
     ["/access", "کاربران، نقش‌ها و زنجیره‌ها", ["admin.users"]]]],
 ];
 

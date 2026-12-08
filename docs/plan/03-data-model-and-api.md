@@ -690,7 +690,7 @@ Staff administration (doc 09 S29, migration 025): access is decided by one guard
 default; `@tp/domain/permissions` maps every staff route to one capability (a test checks coverage), and `role_permissions`
 grants or revokes a capability per role. A person's effective roles are their own (none when suspended in `staff_profiles`) plus
 those of anyone they substitute for today (`substitutions`); when only a substitution allows the route, `req.user.onBehalfOf`
-is set and the audit entry carries `on_behalf_of`. `staffTask()` reads `workflow_routes` for the step's role and deadline;
+is set and the audit entry carries `on_behalf_of`. A read (GET) route allows every role that any read route of its capability allows, so a page and its menu item agree; write routes keep their own roles. `staffTask()` reads `workflow_routes` for the step's role and deadline;
 `tasks.escalated_at` puts an overdue task on the fund manager's list. The matrix and settings are cached per process and reloaded on
 change (30 s otherwise).
 

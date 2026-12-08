@@ -34,6 +34,15 @@ describe("staff administration (doc 09 S11)", () => {
     expect(new Set(all).size).toBe(all.length);
   });
 
+  it("a read allows every role that may read anything in its capability, so the menu and the page agree", async () => {
+    const tok = await staff(t, "09354440130", "tokenisation_officer");
+    expect((await t.http.get(`${V}/me/access`).set(tok.auth)).body.caps).toContain("param.view");
+    await t.http.get(`${V}/admin/service-rules`).set(tok.auth).expect(200);
+    await t.http.get(`${V}/admin/tariffs`).set(tok.auth).expect(200);
+    // writes keep their exact roles
+    expect((await t.http.put(`${V}/admin/service-rules`).set(tok.auth).send({})).status).toBe(403);
+  });
+
   it("the matrix grants and revokes capabilities; custom roles start from a role; the super admin cannot be locked out", async () => {
     expect((await t.http.get(`${V}/admin/access`).set(an.auth)).status).toBe(403);
     const ov = (await t.http.get(`${V}/admin/access`).set(fm.auth).expect(200)).body;
