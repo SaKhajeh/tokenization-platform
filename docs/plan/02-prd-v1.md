@@ -398,6 +398,10 @@ received → credited (accept: verify at Jibit) | suspense (hold: to-be-decided 
 
 suspense → credited (resolved to the org, or to another org with a reason) | refunded
 
+### 7.5a Service request (doc 09, as built)
+
+letter → limit | limit_short | worksheet ; limit ↔ limit_short → worksheet ; worksheet → submitted → screening → returned (→ submitted) | limitcheck | rejected ; limitcheck → visit → [predefense →] committee → [innov →] commitments → contract → completed ; committee | innov | predefense → rejected ; letter … worksheet, returned, commitments → cancelled
+
 ### 7.6 Withdrawal
 
 requested → org_approved → finance_queued → [internal_approved] → sent → completed | failed ; requested | org_approved → cancelled ; completed → reverted

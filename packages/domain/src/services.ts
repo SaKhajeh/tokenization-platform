@@ -36,6 +36,8 @@ export interface ServiceRules {
   midExcluded: FacilityRoute[];
   /** per route: up to `free` without outside approval; up to `max` with the Innovation and Prosperity Fund's approval. */
   caps: Partial<Record<FacilityRoute, { free: string; max: string }>>;
+  /** D2: a project visit may reuse the company's case visit if it is at most this many months old (default 6). */
+  visitReuseMonths?: number;
 }
 
 /** Guideline values (tomans × 10 = rials). */
@@ -92,8 +94,10 @@ export function validateRules(r: Omit<ServiceRules, "version">): string[] {
 export interface LimitView { available: string; ceilings: { guarantee: Record<string, string>; facility: Record<string, string> } }
 export function letterCapacity(service: ServiceKind, offered: readonly OfferedCollateral[], l: LimitView): bigint {
   const cls = offered.includes("property") ? "mortgage_1" : "cheque";
-  if (isFacility(service)) return BigInt(l.ceilings.facility[cls] ?? "0");
-  const base = BigInt(l.ceilings.guarantee.cheque ?? "0"), x = BigInt(l.ceilings.guarantee[cls] ?? "0");
+  // a limit without ceilings (e.g. a migrated one) gives no capacity rather than failing
+  if (isFacility(service)) return BigInt(l.ceilings?.facility?.[cls] ?? "0");
+  const g = l.ceilings?.guarantee ?? {};
+  const base = BigInt(g.cheque ?? "0"), x = BigInt(g[cls] ?? "0");
   const avail = BigInt(l.available);
   return base > 0n ? (avail * x) / base : avail;
 }
@@ -106,14 +110,32 @@ export const INQUIRY: Machine<InquiryStatus> = { submitted: ["done", "declined"]
  * worksheet: the limit fits, the company fills the route's worksheet · cancelled.
  * The worksheet's submission and the fund's review continue in later stages (doc 09 §5).
  */
-export type ServiceRequestStatus = "letter" | "limit" | "limit_short" | "worksheet" | "cancelled";
+export type ServiceRequestStatus =
+  | "letter" | "limit" | "limit_short" | "worksheet" | "cancelled"
+  // doc 09 S21–S24 (phase 3): after the worksheet
+  | "submitted" | "screening" | "returned" | "limitcheck" | "visit" | "predefense" | "committee" | "innov" | "commitments" | "contract" | "completed" | "rejected";
 export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   letter: ["limit", "worksheet", "limit_short", "cancelled"],
   limit: ["worksheet", "limit_short", "cancelled"],
   limit_short: ["worksheet", "limit", "cancelled"],
-  worksheet: ["cancelled"],
+  worksheet: ["submitted", "cancelled"],
+  submitted: ["screening"],
+  screening: ["returned", "limitcheck", "rejected"],
+  returned: ["submitted", "cancelled"],
+  limitcheck: ["visit", "rejected"],
+  // the visit may reuse a recent case visit (D2); routes without a pre-defense go straight to the committee
+  visit: ["predefense", "committee", "rejected"],
+  predefense: ["committee", "returned", "rejected"],
+  committee: ["innov", "commitments", "rejected"],
+  innov: ["commitments", "rejected"],
+  commitments: ["contract", "cancelled"],
+  contract: ["completed"],
+  completed: [],
+  rejected: [],
   cancelled: [],
 };
+/** Where a request sits on the company's tracker (doc 09 S24). */
+export const REVIEW_STAGES: ServiceRequestStatus[] = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract"];
 
 /**
  * An investment request (doc 09 D7): the company introduces a project; the fund rejects it, asks for more documents,

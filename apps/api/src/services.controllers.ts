@@ -7,8 +7,10 @@ import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
 import type { AppRequest } from "./common/context.js";
 import { parse, zUuid } from "./common/zod.js";
+import { ApiError } from "./common/errors.js";
 import { ServicesService } from "./services/services.service.js";
 import { InvestmentsService } from "./services/investments.service.js";
+import { WorksheetsService } from "./services/worksheets.service.js";
 
 const zId = z.object({ id: zUuid });
 const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
@@ -25,7 +27,7 @@ const zGhazal = z.object({ kb: zText(2, 100), kb_valid_to: zText(4, 20).optional
 const zOpened = z.object({ on: z.boolean(), max_rials: zRial.nullable().optional(), note: zText(1, 500).nullable().optional() });
 const zDecide = z.object({ decision: z.enum(["open", "decline"]), opened: z.record(z.enum(FACILITY_ROUTES), zOpened).optional(), message: zText(5, 2000) });
 const zCap = z.object({ free: zRial, max: zRial });
-const zRules = z.object({ band1: zRial, band2: zRial, midExcluded: z.array(z.enum(FACILITY_ROUTES)), caps: z.record(z.enum(FACILITY_ROUTES), zCap), note: zText(2, 500).nullable().optional() });
+const zRules = z.object({ band1: zRial, band2: zRial, midExcluded: z.array(z.enum(FACILITY_ROUTES)), caps: z.record(z.enum(FACILITY_ROUTES), zCap), visitReuseMonths: z.number().int().min(0).max(24).optional(), note: zText(2, 500).nullable().optional() });
 
 @Controller()
 export class ServicesController {
@@ -178,3 +180,108 @@ export class InvestmentsController {
     return this.svc.decide(req, parse(zId, p).id, b.decision, b.note);
   }
 }
+
+const zIssues = z.array(z.object({ key: z.string().max(60).nullish(), msg: zText(3, 500) })).max(30);
+const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const zCoef = z.number().gt(0).lte(1);
+
+/** Worksheets and their review (doc 09 S21–S24). */
+@Controller()
+export class WorksheetsController {
+  constructor(private readonly svc: WorksheetsService) {}
+
+  @Get("service-requests/:id/worksheet")
+  @OrgRoute()
+  get(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.get(req, parse(zId, p).id); }
+
+  /** The whole worksheet (a JSON document checked by @tp/domain/worksheets); saved as a draft. */
+  @Put("service-requests/:id/worksheet")
+  @OrgRoute("org_admin", "preparer", "approver")
+  save(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ worksheet: z.record(z.string(), z.unknown()) }), body);
+    if (JSON.stringify(b.worksheet).length > 200_000) throw new ApiError(413, "TOO_LARGE", "The worksheet is too large", "حجم کاربرگ بیش از حد مجاز است.");
+    return this.svc.save(req, parse(zId, p).id, b.worksheet as any);
+  }
+
+  @Post("service-requests/:id/buyer-invite")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  invite(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.inviteBuyer(req, parse(zId, p).id, parse(z.object({ mobile: z.string().regex(/^09\d{9}$/) }), body).mobile); }
+
+  @Post("service-requests/:id/submit")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  submit(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.submit(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/commitments/sign")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  sign(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.signCommitments(req, parse(zId, p).id); }
+
+  @Get("admin/service-requests/:id")
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  staffGet(@Param() p: unknown) { return this.svc.staffGet(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/screening")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  screening(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.screening(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["pass", "return", "reject"]), note: z.string().trim().max(2000).nullish(), issues: zIssues.optional() }), body));
+  }
+
+  @Post("admin/service-requests/:id/limit-check")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  limitCheck(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.limitCheck(req, parse(zId, p).id, parse(z.object({ ra: zCoef, re: zCoef, reason: zText(5, 2000) }), body));
+  }
+
+  @Post("admin/service-requests/:id/visit")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert")
+  @Idempotent()
+  visit(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.visit(req, parse(zId, p).id, parse(z.object({ reuse: z.boolean().optional(), visit_date: zDate.optional(), findings: z.string().trim().max(4000).optional() }), body));
+  }
+
+  @Post("admin/service-requests/:id/predefense")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  predefense(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.predefense(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["pass", "return", "reject"]), meeting_on: zDate, note: z.string().trim().max(2000).nullish(), issues: zIssues.optional() }), body));
+  }
+
+  @Post("admin/service-requests/:id/committee")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  committee(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.committee(req, parse(zId, p).id, parse(z.object({
+      decision: z.enum(["approve", "reject"]), meeting_on: zDate, approved_amount: zRial.optional(), collateral: z.array(zText(2, 200)).max(10).optional(),
+      commitments: z.array(zText(3, 500)).max(20).optional(), conditions: z.string().trim().max(2000).nullish(), note: z.string().trim().max(2000).nullish(),
+    }), body));
+  }
+
+  @Post("admin/service-requests/:id/innov")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @Idempotent()
+  innov(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.innov(req, parse(zId, p).id, parse(z.object({ approved: z.boolean(), letter_no: zText(1, 100), note: z.string().trim().max(2000).nullish() }), body));
+  }
+
+  @Post("admin/service-requests/:id/complete")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @Idempotent()
+  complete(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.complete(req, parse(zId, p).id); }
+}
+

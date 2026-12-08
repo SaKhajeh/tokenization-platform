@@ -1,4 +1,4 @@
-# 09 — Service flow: choosing a service and asking for it (v0.4)
+# 09 — Service flow: choosing a service and asking for it (v0.5)
 
 _Status: approved by the product owner on 2026-12-07 (simulator «service-request-simulator-redesign.html»), development started · Owner: Salman Khajeh_
 
@@ -29,9 +29,13 @@ simulator that the product owner approved is the reference for every screen name
 | S18 | (2026-12-08) **Disbursement**: finance prepares the transfer of everything in escrow to one of the project company's verified accounts; a fund manager who did not prepare it approves; finance sends it through Cobank (the disbursement id is Jibit's track id, the same safe-retry rule as withdrawals); the worker tracks it; completed → `series_escrow → collection_bank`; a failure leaves the money in escrow and a task for finance. |
 | S19 | (2026-12-08) **Repayment from the wallet**: the project company pays what is due (principal + return at its rate × units) from its wallet (`org_available → series_repayment`), any time before or after maturity, up to the remaining amount, with OTP. Money reaches the wallet by its own payment ID (D20 is met through the company's deposit ID, not a separate one per series). Reminders at T-30, T-7 and T-1; on the maturity date the series becomes **matured** and finance gets a task. |
 | S20 | (2026-12-08) **Payouts**: finance prepares the run, a fund manager who did not prepare it approves. At maturity the run needs the full amount collected (`PARTIAL_COLLECTION`); the fund's spread goes to `fund_revenue_spread`, each holder gets face + return at the investor rate × units in its wallet, the units are burned, the company's credit-limit usage is released → paid_out → (burn confirmed) redeemed → closed. With a shortfall the fund manager may **declare default** (task to compliance to call the guarantees, holders told); recoveries are paid in runs by the cumulative waterfall, pro rata by units, the final run burning the units. Not built: late-payment penalties (P1), a configurable grace period (the fund manager waits or declares default). |
+| S21 | (2026-12-08) **Worksheets**: once the letter fits the limit, the company fills the fund's form for its service, step by step (`@tp/domain/worksheets` drives both the form and the server's checks): company and project (or, for a guarantee, the contact and the representative who collects the original), the route's details (prototype goal and upgrade table, pilot equipment and tests, line equipment and economics, production increase, current contracts, leasing / istisna buyer and product, istisna build stages), the cost table P1–P8 for the route (total and own share per line; **requested = Σ from the facility**; P2 kept to one line), target indicators, documents per route (some depend on answers; registration and financial documents come from the case), and the one-page pre-defense summary for routes that have one (drafted from the data). A preparer saves; an **approver sends with OTP**. Sending needs: nothing missing, amount ≤ the signed letter and ≤ the route's cap, a valid limit, and for leasing / istisna the buyer's valid limit. One live request per service until the contract stage. |
+| S22 | (2026-12-08) **Review stages**: screening (analyst: pass, return with items, reject with a reason) → project limit check (analyst's Ra × Re, the company never sees them, D3) → visit (a new one, or the company's case visit if at most `visitReuseMonths` old, default 6 — D2) → pre-defense (routes that have one; pass, return, reject) → committee (fund manager: approved amount ≤ request, the collateral it decided, the commitments; the amount is **deducted from the limit**) → Innovation Fund approval when the amount is above the route's free cap → the company **signs the commitments** (OTP; the Jibit signature replaces it, D5) → the contract followed **in person** (D4) → completed. A returned worksheet goes back only after a change. |
+| S23 | (2026-12-08) **Leasing and istisna**: the buyer receives the facility. The company enters the buyer's national ID; the buyer's state is shown (not registered → an SMS invitation; registered without a case; case in review; valid limit with its facility ceiling). Sending needs the buyer's valid limit; the project limit check and the committee's deduction run on the **buyer's** limit; the seller's ceiling is shown to the reviewers. |
+| S24 | (2026-12-08) The company sees each stage's outcome (visit date or reuse, the committee's amount, collateral, commitments and conditions), never the coefficients; home shows a returned worksheet and commitments to sign as next steps. The fund panel screens for these stages come with phase 4; the API is complete. |
 | S11 | Advanced staff administration in this round: users with several roles, substitutes, suspension, a configurable permission matrix, editable approval chains, parameter owners, separation-of-duty rules. |
 
-## 2. Data (migrations `017_service_flow.sql`, `018_investment_requests.sql`, `019_offerings.sql`, `020_issuance.sql`)
+## 2. Data (migrations `017_service_flow.sql` … `021_worksheets.sql`)
 
 - `orgs`: `kb_status`, `activity_field`, `province`, `sales_last_year` (rials), `contact_email`, `heard_from`, `crowdfunding_enabled(_by)`.
 - `service_rules(version, rules jsonb, note, created_by)` — bands and caps; the built-in default is version 1.
@@ -44,7 +48,9 @@ simulator that the product owner approved is the reference for every screen name
 
 - Issuance (020): series issue and maturity dates, units, per-unit amounts, waterfall order, series hash, token symbol and address, default fields, notices sent; `holdings`, `unit_movements` (mint/burn, pending until the chain confirms); `disbursements` (prepared → approved → sent → completed | failed | cancelled); `repayments`; `payout_runs` (maturity | default_distribution, final, collected, to fund, to investors, per unit; prepared → approved | cancelled) and `payout_lines`. Chain purposes `create_series`, `mint_batch`, `burn_batch`; ledger kinds `series_escrow`, `series_repayment`.
 
-State machines `INQUIRY`, `SERVICE_REQUEST` and `INVESTMENT`; `DISBURSEMENT`, `PAYOUT_RUN` and the payout plan in `@tp/domain/issuance`; offering terms (validation, units, expected return with the Jalali day count) in `@tp/domain/offerings` are in `@tp/domain/services` with the rules, eligibility, caps and capacity.
+- Worksheets (021): `service_requests` gains `worksheet` (jsonb), `worksheet_amount`, submitter, `returned_at`, `issues` [{key, msg, done, stage}], `review` (what each stage recorded), `approved_amount`, `buyer_org_id`, `buyer_invited_at`, commitments signer, `usage_id`; statuses `submitted … completed | rejected`; one live request per service until `contract`; `limit_usages.source_type` gains `service_request`; `sms_outbox.notification_id` may be empty (the buyer invitation). Service rules may carry `visitReuseMonths`.
+
+State machines `INQUIRY`, `SERVICE_REQUEST` (with the review stages) and `INVESTMENT`; worksheet definitions in `@tp/domain/worksheets`; `DISBURSEMENT`, `PAYOUT_RUN` and the payout plan in `@tp/domain/issuance`; offering terms (validation, units, expected return with the Jalali day count) in `@tp/domain/offerings` are in `@tp/domain/services` with the rules, eligibility, caps and capacity.
 
 ## 3. API
 
@@ -69,6 +75,13 @@ Offerings (S14–S16): `POST admin/applications/:id/committee` (fund manager), `
 (every 10 minutes). Notifications: `application.committee_approved|rejected`, `offering.published|closed`,
 `subscription.approval_needed|released`.
 
+Worksheets (S21–S24): company `GET|PUT service-requests/:id/worksheet`, `POST service-requests/:id/buyer-invite`,
+`POST service-requests/:id/submit` (approver, step-up), `POST service-requests/:id/commitments/sign` (step-up); fund
+`GET admin/service-requests/:id` (worksheet, review, the company's limit with coefficients, last case visit, seller ceiling),
+`POST admin/service-requests/:id/screening|limit-check|visit|predefense` (analyst; visit also technical expert; pre-defense
+also credit manager), `…/committee` (fund manager), `…/innov` and `…/complete` (credit manager or fund manager).
+Notifications `worksheet.returned|rejected|approved`.
+
 Issuance and payouts (S17–S20): `POST admin/series/:id/issue` (fund manager), `POST admin/series/:id/disbursements` (finance),
 `POST admin/disbursements/:id/approve` (fund manager) `|send` (finance) `|cancel`, `POST admin/series/:id/payout-runs` (finance),
 `POST admin/payout-runs/:id/approve` (fund manager) `|cancel`, `POST admin/series/:id/default` (fund manager); `GET admin/series/:id`
@@ -85,8 +98,8 @@ defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setti
 | 2 | Company app: home v2, service hub and pages, inquiry, letter, assets tab, registration facts; investment requests (API + page) | **done** (2026-12-07) |
 | 2b | Crowdfunding from the investment request; committee step; offering terms and publishing; investment opportunities and subscriptions from the wallet (S14–S16); staff screens for investment requests, committee, terms and offerings | **done** (2026-12-08) |
 | 2c | Issuance (token deployment and minting through the outbox), disbursement to the project company, repayment from the wallet, maturity payouts, default and recovery runs (S17–S20) | **done** (2026-12-08) |
-| 3 | Worksheets per route (the fund's forms), the guarantee form, leasing/istisna buyer limit | |
-| 4 | Fund panel: inquiries, rules, rates, request review and project visit, committee result and commitments, investment decisions, VP letters and improver tasks, consultation calendar and holidays | |
+| 3 | Worksheets per route (the fund's forms), the guarantee form, leasing/istisna buyer limit, submission and the review stages to the contract (API + company screens) | **done** (2026-12-08) |
+| 4 | Fund panel: inquiries, rules, rates, the worksheet review screens (screening, limit check, visit reuse, pre-defense, committee result and commitments, Innovation Fund, contract), investment decisions, VP letters and improver tasks, consultation calendar and holidays | |
 | 5 | Advanced staff administration (S11): permission matrix, chains, substitutes, separation of duties — replaces the hard-coded role checks | |
 | 6 | Browser walk-through and documents | |
 
@@ -98,7 +111,7 @@ defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setti
 | `/services` | Facilities hub: the journey tracker, the Ghazal inquiry button or its state, the seven routes by need with availability and cap |
 | `/services/[service]` | A service (seven routes and `guarantee`): what it is for, availability, cap, steps, documents later asked for, «شروع نامه‌ی درخواست» |
 | `/services/inquiry` | Ask for the Ghazal review, see the result per route, ask again (12 months, or sooner with what changed) |
-| `/services/requests/[id]` | The letter (subject, amount in toman, offered collateral, preview, sign with OTP), then its state, the short-limit options and the history |
+| `/services/requests/[id]` | The letter (subject, amount in toman, offered collateral, preview, sign with OTP), then its state, the short-limit options and the history; then the **worksheet** wizard (steps per service, save, items to fix, review and send with OTP) and, once sent, the review tracker, the committee's decision and signing the commitments |
 | `/services/invest` | «جذب سرمایه» — investment requests: introduce a project, answer «more documents», withdraw, see the outcome |
 | `/services/consult`, `/services/vp`, `/services/faq` | Consultation (booking arrives with the fund's calendar in phase 4), the VP letter route, frequent questions with the current rule numbers |
 | `/requests` | Every service request, newest first |

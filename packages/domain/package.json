@@ -69,6 +69,10 @@
     "./offerings": {
       "types": "./dist/offerings.d.ts",
       "default": "./dist/offerings.js"
+    },
+    "./worksheets": {
+      "types": "./dist/worksheets.d.ts",
+      "default": "./dist/worksheets.js"
     }
   }
 }

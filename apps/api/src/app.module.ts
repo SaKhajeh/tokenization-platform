@@ -1,5 +1,6 @@
 import "reflect-metadata";
-import { InvestmentsController, ServicesController } from "./services.controllers.js";
+import { InvestmentsController, ServicesController, WorksheetsController } from "./services.controllers.js";
+import { WorksheetsService } from "./services/worksheets.service.js";
 import { OfferingsController } from "./offerings.controllers.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
@@ -77,7 +78,7 @@ export class AppModule {
         HealthController, AuthController, OrgsController, TasksController, DocumentsController, AuditController,
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
-        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController,
+        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -102,6 +103,7 @@ export class AppModule {
         AuditService,
         ServicesService,
         InvestmentsService,
+        WorksheetsService,
         OfferingsService,
         IssuanceService,
         AuthService,

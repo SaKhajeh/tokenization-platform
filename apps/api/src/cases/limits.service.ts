@@ -562,7 +562,7 @@ export class LimitsService {
   }
 
   /** The project's fit in the company's limit (S-11): remaining norm × Ra × Re, for the service and collateral asked. */
-  private async projectFit(q: Queryable, a: any, ra: number, re: number) {
+  async projectFit(q: Queryable, a: any, ra: number, re: number) {
       const l = await this.activeLimit(q, a.applicant_org_id);
       if (!l) throw err.noLimit();
       const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [a.applicant_org_id])).rows;

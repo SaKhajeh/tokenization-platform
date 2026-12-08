@@ -110,9 +110,13 @@ describe("the service flow (doc 09)", () => {
     await grantCreditLimit(t, b.orgId, fm.userId, BigInt(B(20)), BigInt(B(20)) * 10n / 5n, 0.8, 0.7, ceilings);
     const fits = await signedLetter(t, b.admin, b.org, "guarantee", B(2), ["cheque"]);
     expect(fits.status).toBe("worksheet");
-    const short = await signedLetter(t, b.admin, b.org, "guarantee", B(60), ["cheque"]); // a second guarantee: the first is in its worksheet
+    // one live request per service until the contract stage (doc 09 S21): a second guarantee waits
+    expect((await t.http.post(`${V}/service-requests`).set(b.admin.auth).set(b.org).set(idem()).send({ service: "guarantee" })).body.error.code).toBe("REQUEST_ACTIVE");
+    const c = await approvedOrg(t, 413, { compliance: co });
+    await grantCreditLimit(t, c.orgId, fm.userId, BigInt(B(20)), BigInt(B(20)) * 10n / 5n, 0.8, 0.7, ceilings);
+    const short = await signedLetter(t, c.admin, c.org, "guarantee", B(60), ["cheque"]);
     expect(short.status).toBe("limit_short");
-    const cut = (await t.http.post(`${V}/service-requests/${short.id}/resolve`).set(b.admin.auth).set(b.org).set(idem()).send({ action: "reduce" }).expect(200)).body;
+    const cut = (await t.http.post(`${V}/service-requests/${short.id}/resolve`).set(c.admin.auth).set(c.org).set(idem()).send({ action: "reduce" }).expect(200)).body;
     expect(cut).toMatchObject({ status: "worksheet", amount_rials: short.limit_capacity });
   });
 

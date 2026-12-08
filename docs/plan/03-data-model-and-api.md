@@ -678,6 +678,11 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
 
+Worksheets (doc 09 S21–S24, migration 021): the worksheet is one jsonb document on `service_requests`, checked by
+`@tp/domain/worksheets` (money inside it is rials as strings; document slots hold document ids of the same company); the
+review keeps each stage's record in `review` jsonb; the committee's deduction is a `limit_usages` row with
+`source_type = 'service_request'` on the company's limit, or the buyer's for leasing and istisna. Endpoints: doc 09 §3.
+
 Issuance and payouts as built (doc 09 S17–S20, migration 020): `holdings` and `unit_movements` as §1.7 (movements pending
 until the chain confirms; burns are negative); allocations are the subscriptions themselves (`allocated` with
 `allocation_entry_id`) — no separate `allocations` table; `disbursements`, `repayments` (from the wallet), `payout_runs` +

@@ -102,7 +102,7 @@ export class ServicesService {
   async catalog(req: AppRequest) {
     const orgId = req.org!.id, q = this.db;
     const [org, rules, latest, decided] = [await this.org(q, orgId), await this.rules(q), await this.latestInquiry(q, orgId), await this.decidedInquiry(q, orgId)];
-    const active = (await q.query(`select id, service, status, request_no from service_requests where org_id = $1 and status <> 'cancelled' order by created_at desc`, [orgId])).rows;
+    const active = (await q.query(`select id, service, status, request_no from service_requests where org_id = $1 and status not in ('cancelled','rejected','completed','contract') order by created_at desc`, [orgId])).rows;
     return {
       sales_last_year: org.sales_last_year === null ? null : String(org.sales_last_year),
       sales_band: org.sales_last_year === null ? null : salesBand(BigInt(org.sales_last_year), rules),
@@ -270,7 +270,7 @@ export class ServicesService {
       const a = this.availability(service, org, rules, await this.latestInquiry(q, orgId), await this.decidedInquiry(q, orgId));
       if (a.status === "not_eligible") throw err.notEligible(a.note!, "NOT_ELIGIBLE");
       if (a.status !== "open") throw err.notOpen();
-      const dup = (await q.query(`select id from service_requests where org_id = $1 and service = $2 and status in ('letter','limit','limit_short')`, [orgId, service])).rows[0];
+      const dup = (await q.query(`select id from service_requests where org_id = $1 and service = $2 and status not in ('contract','completed','rejected','cancelled')`, [orgId, service])).rows[0];
       if (dup) throw err.active();
       const d = isFacility(service) ? await this.decidedInquiry(q, orgId) : null;
       const id = uuidv7();
