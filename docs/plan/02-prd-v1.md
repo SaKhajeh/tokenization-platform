@@ -412,6 +412,10 @@ requested → confirmed → done | no_show ; requested | confirmed → cancelled
 
 registered → short_review → registered (approved) | short_returned (→ short_review) ; registered → started ; live → rejected (improver deadline passed) | cancelled. A request from a "specified collateral" letter goes screening → visit (no limit check).
 
+### 7.5d Staff access (doc 09 S29)
+
+Access = a route's built-in roles changed by the permission matrix for its capability. Effective roles = own (none when suspended) + those of anyone substituted for today; actions allowed only by a substitution are audited on behalf of the absent person. Separation-of-duty settings: maker–checker and the committee meeting date always on; one part of a service request's review per person (default on); a second approver for rules and rates (default off).
+
 ### 7.6 Withdrawal
 
 requested → org_approved → finance_queued → [internal_approved] → sent → completed | failed ; requested | org_approved → cancelled ; completed → reverted

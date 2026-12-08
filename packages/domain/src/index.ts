@@ -14,3 +14,4 @@ export * from "./issuance.js";
 export * from "./worksheets.js";
 export * from "./consultation.js";
 export * from "./vp.js";
+export * from "./permissions.js";

@@ -21,7 +21,12 @@ export interface AuthUser {
   mobile: string | null;
   email: string | null;
   shahkarStatus: "pending" | "verified" | "failed";
+  /** Effective staff roles: the person's own (unless suspended) and those of anyone they substitute for today. */
   staffRoles: StaffRole[];
+  ownStaffRoles?: StaffRole[];
+  actingFor?: { user_id: string; roles: StaffRole[] }[];
+  /** Set by the guard when only a substitution gave access to this route: the absent person acted for. */
+  onBehalfOf?: string | null;
 }
 
 export interface OrgContext {
@@ -44,4 +49,5 @@ export const actor = (req: AppRequest) => ({
   actorType: (req.user?.staffRoles.length ? "staff" : "user") as "user" | "staff",
   ip: req.ip ?? null,
   deviceId: req.user?.deviceId ?? null,
+  onBehalfOf: req.user?.onBehalfOf ?? null,
 });

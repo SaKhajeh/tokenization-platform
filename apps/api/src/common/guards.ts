@@ -6,6 +6,10 @@ import { CONFIG } from "./tokens.js";
 import type { AppConfig } from "../config.js";
 import { ApiError, Errors } from "./errors.js";
 import { UUID_RE } from "./ids.js";
+// Nest's route metadata keys (@nestjs/common/constants)
+const PATH_METADATA = "path", METHOD_METADATA = "method";
+import { RequestMethod } from "@nestjs/common";
+import { allowedRoles, loadAccess } from "../access/access.service.js";
 import type { AppRequest, OrgRole, StaffRole } from "./context.js";
 
 export const PUBLIC = "tp:public";
@@ -50,7 +54,14 @@ export class AccessGuard implements CanActivate {
     }
     const { rows } = await this.db.query(
       `select u.id, u.mobile, u.email, u.shahkar_status, u.status, s.revoked_at, s.expires_at, d.revoked_at as device_revoked_at,
-              coalesce((select array_agg(role) from staff_roles r where r.user_id = u.id and r.revoked_at is null), '{}') as staff_roles
+              coalesce((select array_agg(role) from staff_roles r where r.user_id = u.id and r.revoked_at is null), '{}') as staff_roles,
+              exists (select 1 from staff_profiles p where p.user_id = u.id and p.suspended_at is not null) as suspended,
+              coalesce((select json_agg(json_build_object('user_id', x.absent_user_id,
+                  'roles', coalesce((select array_agg(role) from staff_roles r2 where r2.user_id = x.absent_user_id and r2.revoked_at is null), '{}')))
+                from substitutions x
+                where x.substitute_user_id = u.id and x.ended_at is null
+                  and (now() at time zone 'Asia/Tehran')::date between x.from_date and x.to_date
+                  and not exists (select 1 from staff_profiles p2 where p2.user_id = x.absent_user_id and p2.suspended_at is not null)), '[]') as acting_for
        from sessions s join users u on u.id = s.user_id join user_devices d on d.id = s.device_id
        where s.id = $1 and u.id = $2`,
       [claims.sid, claims.sub],
@@ -64,14 +75,30 @@ export class AccessGuard implements CanActivate {
       mobile: r.mobile,
       email: r.email,
       shahkarStatus: r.shahkar_status,
-      // مدیر اعتبارات leads the analysts: every analyst permission comes with the role.
-      staffRoles: (r.staff_roles ?? []).includes("credit_manager") && !(r.staff_roles ?? []).includes("analyst") ? [...r.staff_roles, "analyst"] : r.staff_roles ?? [],
+      staffRoles: [],
     };
+    // مدیر اعتبارات leads the analysts: every analyst permission comes with the role. A suspended person has no staff roles.
+    const expand = (x: string[]) => (x.includes("credit_manager") && !x.includes("analyst") ? [...x, "analyst"] : x) as StaffRole[];
+    const own = r.suspended ? [] : expand(r.staff_roles ?? []);
+    const acting = (r.suspended ? [] : (r.acting_for ?? [])).map((a: any) => ({ user_id: a.user_id, roles: expand(a.roles ?? []) }));
+    req.user.ownStaffRoles = own;
+    req.user.actingFor = acting;
+    req.user.staffRoles = [...new Set([...own, ...acting.flatMap((a: any) => a.roles)])] as StaffRole[];
 
     // ---- staff routes
     const staff = this.reflector.getAllAndOverride<StaffRole[] | undefined>(STAFF_ROLES, targets);
     if (staff) {
-      if (!req.user.staffRoles.some((x) => staff.includes(x))) throw Errors.forbidden("Staff role required");
+      // the permission matrix (doc 09 S11) changes the route's built-in roles for its capability
+      const h = ctx.getHandler(), c = ctx.getClass();
+      const path = [Reflect.getMetadata(PATH_METADATA, c) ?? "", Reflect.getMetadata(PATH_METADATA, h) ?? ""].filter(Boolean).join("/").replace(/^\/+/, "");
+      const method = RequestMethod[Reflect.getMetadata(METHOD_METADATA, h) as number];
+      const allowed = allowedRoles(await loadAccess(this.db), method, path, staff);
+      if (own.some((x) => allowed.has(x))) req.user.onBehalfOf = null;
+      else {
+        const via = acting.find((a: any) => a.roles.some((x: string) => allowed.has(x)));
+        if (!via) throw Errors.forbidden("Staff role required");
+        req.user.onBehalfOf = via.user_id; // a substitute acting for the absent person
+      }
     }
 
     // ---- org routes

@@ -3,6 +3,9 @@ import { ConsultationsController, InvestmentsController, VpController, ServicesC
 import { WorksheetsService } from "./services/worksheets.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
 import { VpService } from "./services/vp.service.js";
+import { AccessService } from "./access/access.service.js";
+import { AccessAdminService } from "./access/access-admin.service.js";
+import { AccessController } from "./access/access.controller.js";
 import { OfferingsController } from "./offerings.controllers.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
@@ -80,7 +83,7 @@ export class AppModule {
         HealthController, AuthController, OrgsController, TasksController, DocumentsController, AuditController,
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
-        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController,
+        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController, AccessController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -105,7 +108,7 @@ export class AppModule {
         AuditService,
         ServicesService,
         InvestmentsService,
-        WorksheetsService, ConsultationsService, VpService,
+        WorksheetsService, ConsultationsService, VpService, AccessService, AccessAdminService,
         OfferingsService,
         IssuanceService,
         AuthService,

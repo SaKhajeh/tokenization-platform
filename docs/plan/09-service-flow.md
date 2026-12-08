@@ -1,4 +1,4 @@
-# 09 — Service flow: choosing a service and asking for it (v0.8)
+# 09 — Service flow: choosing a service and asking for it (v0.9)
 
 _Status: approved by the product owner on 2026-12-07 (simulator «service-request-simulator-redesign.html»), development started · Owner: Salman Khajeh_
 
@@ -37,9 +37,10 @@ simulator that the product owner approved is the reference for every screen name
 | S26 | (2026-12-08) **Fund panel for the service flow** (phase 4a): the Ghazal inquiries (record what Ghazal shows; open routes with a ceiling each, prefilled from the rules, or decline); the service requests with a «کار من» tab by the stage's role; one request's review screen — the worksheet read-only with its documents (opened in the viewer, logged), the company's (or the buyer's) limit with the coefficients, and the stage's action: screening and pre-defense (pass, return with items per field or document, reject), the limit check (Ra × Re; when the project does not fit, revise or **reject with a reason** — also at the visit), the visit (reuse the case visit if recent, or date and findings), the committee (approved amount, collateral, commitments, conditions), the Innovation Fund's letter, the contract done; the rules and rates page with each one's history. |
 | S27 | (2026-12-08) **Consultation** (phase 4b): the company picks a topic (choosing a service, the credit case and documents, investment, other), the kind of meeting (phone, online, at the fund) and a day on the Solar Hijri calendar — from tomorrow up to 60 days, Thursdays, Fridays and official holidays closed — then an hour (9–10, 10–11, 11–12, 14–15, 15–16); one booking per hour and one open booking per company. A task goes to the analysts (the tokenisation officers for investment). The expert who confirms becomes the consultant (with a message to the company); either side may cancel (the fund with a reason); after the day the expert records it as held or missed. A reminder goes the day before. **Holidays**: seeded from the simulator's list (Dey–Esfand 1405) and Nowruz 1406; the super admin, fund manager or credit manager add, rename or delete days and see the bookings on a new holiday. |
 | S28 | (2026-12-08) **Letters of the Vice Presidency for Science and Technology** (phase 4c): the analyst or credit manager registers the letter against a national ID (number, date, service, amount, mode, improver and its condition, the scanned letter); the company — registered or registering later — sees it in «معرفی‌نامه‌ی معاونت» and on home; the fund is the agent and takes only its fee. **Fund limit**: the company follows the credit case. **Specified collateral**: the short case (nine documents) sent by the approver with OTP (the directors' Jibit signature replaces it, D5); the fund approves or returns it; no limit check and no deduction from a limit. **Improver**: one Jalali month from the limit's result or from sending the short case; the company names it (name, ID, kind, the signed undertaking); the fund accepts or returns it; past the deadline the letter is **rejected** (job `vp.deadlines`), the company told, and the credit manager gets a task closed only when the fund manager's signature, the notice in «سامانه‌ی خدمت» and its reference are recorded. When ready the company **starts the request**: service and amount from the letter, no request letter, straight to the worksheet; the guideline caps and the Innovation Fund step do not apply. |
+| S29 | (2026-12-08, product owner) **Staff administration** (phase 5). Decisions: the **super admin and the fund manager** both administer staff, roles, the matrix, substitutes, chains and rules. A **substitute acts with the absent person's roles** for the period, on the strength of the delegation letter uploaded when the substitution is recorded; every action only the substitution allowed is recorded as *on behalf of* the absent person (the substitute stays the actor, so maker–checker still sees two people). **Separation-of-duty rules are settings**, except the maker–checker rule and the committee meeting date, which stay on. Built: (1) a **permission matrix** of 52 capabilities covering every staff route — each route keeps its built-in roles as the default and the matrix grants or revokes a capability per role (no lock-out: the super admin keeps the administration capability); (2) **custom roles** starting from a role's capabilities; (3) staff with **several roles**, added by mobile; **suspension** (staff access stops, the account stays); (4) **substitutes** with the letter, a period, ended early if needed; (5) **approval chains**: for each workflow step, the role that receives its task and its deadline; overdue tasks are **escalated** to the fund manager's dashboard; (6) **parameters** listed with the roles that own them (from the matrix); (7) separation-of-duty settings: one part of a service request's review per person (on by default), a **second approver** for rules and rates changes (off by default: a proposal, then another owner approves with OTP); conflict-of-interest declarations are listed for the next round. |
 | S11 | Advanced staff administration in this round: users with several roles, substitutes, suspension, a configurable permission matrix, editable approval chains, parameter owners, separation-of-duty rules. |
 
-## 2. Data (migrations `017_service_flow.sql` … `024_vp_letters.sql`)
+## 2. Data (migrations `017_service_flow.sql` … `025_staff_admin.sql`)
 
 - `orgs`: `kb_status`, `activity_field`, `province`, `sales_last_year` (rials), `contact_email`, `heard_from`, `crowdfunding_enabled(_by)`.
 - `service_rules(version, rules jsonb, note, created_by)` — bands and caps; the built-in default is version 1.
@@ -52,6 +53,7 @@ simulator that the product owner approved is the reference for every screen name
 
 - Issuance (020): series issue and maturity dates, units, per-unit amounts, waterfall order, series hash, token symbol and address, default fields, notices sent; `holdings`, `unit_movements` (mint/burn, pending until the chain confirms); `disbursements` (prepared → approved → sent → completed | failed | cancelled); `repayments`; `payout_runs` (maturity | default_distribution, final, collected, to fund, to investors, per unit; prepared → approved | cancelled) and `payout_lines`. Chain purposes `create_series`, `mint_batch`, `burn_batch`; ledger kinds `series_escrow`, `series_repayment`.
 
+- Staff administration (025): `custom_roles`, `role_permissions(role, cap, granted)`, `staff_profiles` (suspension), `substitutions` (absent, substitute, period, letter, ended), `workflow_routes(key, role, due_hours)`, `tasks.escalated_at`, `sod_settings`, `param_changes` (pending proposals), `audit_log.on_behalf_of` (in the hash only when set); `staff_roles.role` accepts custom roles.
 - VP letters (024): `vp_letters` (national ID, linked org, number, date, service, amount, mode, improver required and note, letter document, status `registered | short_review | short_returned | started | rejected | cancelled`, short-case documents and decision, improver and its status and deadline, the started request, rejection and the notice fields); `service_requests.vp_letter_id`. The `SERVICE_REQUEST` machine allows screening → visit (specified collateral).
 - Consultations (023): `consultations` (number `CN-<Jalali year>-nnnnn`, topic, mode, note, date, slot, status `requested → confirmed → done | no_show`, `cancelled` with a reason, the expert, messages, reminder time; unique per open slot and per company); `holidays(date, title)`.
 - Rates (022): `service_rates(version, bps jsonb, note, created_by)`; the built-in default is version 1.
@@ -114,6 +116,15 @@ holders). Company: `GET obligations`, `POST obligations/:code/repay` (step-up), 
 payouts). Jobs: `disbursements.poll` (2 min), `series.maturity` (hourly). Notifications: `series.issued|units_issued|repayment_due|
 defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setting: `SERIES_FACTORY_ADDRESS`.
 
+Staff administration (S29): `GET me/access` (capabilities, own roles, whom I substitute for today), `GET admin/access`
+(roles, matrix, staff, substitutions, chains, rules, parameters), `POST admin/access/staff`, `PUT admin/access/staff/:userId/roles`,
+`POST admin/access/staff/:userId/suspend|reactivate`, `PUT admin/access/permissions {role, cap, granted|null}`,
+`POST admin/access/roles {title, based_on}`, `POST admin/access/substitutions/upload-url|upload-complete`,
+`POST admin/access/substitutions`, `POST admin/access/substitutions/:id/end`, `GET admin/access/substitutions/:id/letter`,
+`PUT admin/access/chains/:key {role, hours}`, `PUT admin/access/sod/:key {enabled}` (super admin, fund manager); `GET admin/param-changes`,
+`POST admin/param-changes/:id/decision {approve}` (the parameter's other owner, step-up). With the second-approver rule on,
+`PUT admin/service-rules|service-rates` answer `{pending, change_id}`.
+
 ## 4. Phases
 
 | Phase | Scope | Status |
@@ -126,7 +137,8 @@ defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setti
 | 4a | Fund panel: inquiries, rules, rates, the worksheet review screens (screening, limit check, visit reuse, pre-defense, committee result and commitments, Innovation Fund, contract); investment decisions were built in 2b (S25–S26) | **done** (2026-12-08) |
 | 4b | Consultation: booking on the Solar Hijri calendar, the fund's confirmation, holidays (S27) | **done** (2026-12-08) |
 | 4c | VP letters (Vice Presidency for Science and Technology) and improver tasks (S28) | **done** (2026-12-08) |
-| 5 | Advanced staff administration (S11): permission matrix, chains, substitutes, separation of duties — replaces the hard-coded role checks | |
+| 5a | Staff administration API (S29): matrix over every staff route, custom roles, suspension, substitutes, chains and escalation, separation-of-duty settings, second approver for parameters | **done** (2026-12-08) |
+| 5b | Staff administration screens; the staff app's menu and buttons from the capabilities | |
 | 6 | Browser walk-through and documents | |
 
 ### Company app (phase 2)

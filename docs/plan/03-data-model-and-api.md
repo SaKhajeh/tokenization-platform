@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-08 (phase 5): staff administration — the permission matrix over every staff route, custom roles, suspension, substitutes, chains, separation-of-duty settings (migration 025, doc 09 S29)._
+
 _Updated 2026-12-08 (VP): letters of the Vice Presidency (migration 024, doc 09 S28)._
 
 _Updated 2026-12-08 (later): consultations and holidays (migration 023, doc 09 S27)._
@@ -683,6 +685,14 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
+
+Staff administration (doc 09 S29, migration 025): access is decided by one guard. A staff route's decorator roles are its
+default; `@tp/domain/permissions` maps every staff route to one capability (a test checks coverage), and `role_permissions`
+grants or revokes a capability per role. A person's effective roles are their own (none when suspended in `staff_profiles`) plus
+those of anyone they substitute for today (`substitutions`); when only a substitution allows the route, `req.user.onBehalfOf`
+is set and the audit entry carries `on_behalf_of`. `staffTask()` reads `workflow_routes` for the step's role and deadline;
+`tasks.escalated_at` puts an overdue task on the fund manager's list. The matrix and settings are cached per process and reloaded on
+change (30 s otherwise).
 
 VP letters (doc 09 S28, migration 024): `vp_letters` — see doc 09 §2; one live letter per national ID and service (partial unique
 index); the letter scan is a platform document (`category = vp_letter`, `issuer_and_fund`); `service_requests.vp_letter_id`. A request

@@ -16,7 +16,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  BUYER_FA, DEFAULT_SERVICE_RULES, PREDEFENSE, SERVICE_REQUEST, TWO_PARTY, capCheck, isoFromUtcDate, toRials, transition, worksheetAmount, worksheetDocIds, worksheetMissing,
+  SR_PART, BUYER_FA, DEFAULT_SERVICE_RULES, PREDEFENSE, SERVICE_REQUEST, TWO_PARTY, capCheck, isoFromUtcDate, toRials, transition, worksheetAmount, worksheetDocIds, worksheetMissing,
   type BuyerState, type FacilityRoute, type ServiceKind, type ServiceRequestStatus, type ServiceRules, type Worksheet,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -29,6 +29,7 @@ import { uuidv7 } from "../common/ids.js";
 import { closeWorkflowTasks, staffTask } from "../common/workflow.js";
 import { tehranToday } from "../applications/applications.service.js";
 import { CONFIG } from "../common/tokens.js";
+import { loadAccess, sodOn } from "../access/access.service.js";
 import type { AppConfig } from "../config.js";
 import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
 
@@ -82,6 +83,12 @@ export class WorksheetsService {
     return r ? { version: r.version, ...r.rules } : DEFAULT_SERVICE_RULES;
   }
   private async record(q: Queryable, r: any, stage: string, data: Record<string, unknown>) {
+    // separation of duties (doc 09 S11, "one_role"): one person acts in only one part of a request's review
+    if (data.by && sodOn(await loadAccess(q), "one_role")) {
+      const part = SR_PART[stage === "limitcheck" && data.outcome === "reject" ? "reject" : stage];
+      const other = Object.entries(r.review ?? {}).find(([k, v]: [string, any]) => v?.by === data.by && SR_PART[k] && SR_PART[k] !== part);
+      if (part && other) throw new ApiError(409, "SOD_ONE_ROLE", "You already acted in another part of this request's review", "شما در بخش دیگری از بررسی همین درخواست اقدام کرده‌اید؛ طبق قواعد تفکیک وظایف، این مرحله با همکار دیگری است.");
+    }
     await q.query(`update service_requests set review = review || jsonb_build_object($2::text, $3::jsonb), updated_at = now() where id = $1`, [r.id, stage, JSON.stringify({ ...data, at: new Date().toISOString() })]);
   }
 

@@ -2,16 +2,20 @@
 import type { Queryable } from "../db/db.js";
 import type { StaffRole } from "./context.js";
 import { uuidv7 } from "./ids.js";
+import { loadAccess } from "../access/access.service.js";
 
 export async function staffTask(
   q: Queryable,
   t: { title: string; description?: string; linkedType: string; linkedId: string; role: StaffRole; priority?: "p0" | "p1" | "p2"; key: string; dueInHours?: number },
 ) {
-  const due = t.dueInHours ? new Date(Date.now() + t.dueInHours * 3600_000).toISOString().slice(0, 10) : null;
+  // the approval chain (doc 09 S11) may route this step to another role, with another deadline
+  const route = (await loadAccess(q)).routes.get(t.key);
+  const role = route?.role ?? t.role, hours = route?.due_hours ?? t.dueInHours;
+  const due = hours ? new Date(Date.now() + hours * 3600_000).toISOString().slice(0, 10) : null;
   await q.query(
     `insert into tasks (id, title, description, linked_type, linked_id, assignee_role, priority, source, workflow_key, due_date)
      values ($1,$2,$3,$4,$5,$6,$7,'workflow',$8,$9)`,
-    [uuidv7(), t.title, t.description ?? null, t.linkedType, t.linkedId, t.role, t.priority ?? "p1", t.key, due],
+    [uuidv7(), t.title, t.description ?? null, t.linkedType, t.linkedId, role, t.priority ?? "p1", t.key, due],
   );
 }
 

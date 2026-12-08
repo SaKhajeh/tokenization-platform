@@ -81,6 +81,10 @@
     "./vp": {
       "types": "./dist/vp.d.ts",
       "default": "./dist/vp.js"
+    },
+    "./permissions": {
+      "types": "./dist/permissions.d.ts",
+      "default": "./dist/permissions.js"
     }
   }
 }

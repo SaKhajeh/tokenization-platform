@@ -16,6 +16,8 @@ export interface AuditEntry {
   after?: unknown;
   ip?: string | null;
   deviceId?: string | null;
+  /** A substitute's action: whom they acted for (doc 09 S11). */
+  onBehalfOf?: string | null;
 }
 
 interface Row {
@@ -31,6 +33,7 @@ interface Row {
   after: unknown;
   ip: string | null;
   device_id: string | null;
+  on_behalf_of?: string | null;
   prev_hash: string;
   hash: string;
 }
@@ -49,6 +52,8 @@ function payload(r: Omit<Row, "id" | "prev_hash" | "hash">) {
     after: r.after ?? null,
     ip: r.ip,
     device_id: r.device_id,
+    // added in phase 5; only present when set, so earlier entries keep their hashes
+    ...(r.on_behalf_of ? { on_behalf_of: r.on_behalf_of } : {}),
   });
 }
 const chainHash = (prev: string, p: string) => sha256Hex(`${prev}|${p}`);
@@ -74,14 +79,15 @@ export class AuditService {
       after: e.after === undefined ? null : JSON.parse(canonicalJson(e.after)),
       ip: e.ip ?? null,
       device_id: e.deviceId ?? null,
+      on_behalf_of: e.onBehalfOf ?? null,
     };
     const hash = chainHash(prev, payload(row));
     await q.query(
-      `insert into audit_log (at, actor_user_id, actor_type, org_id, action, entity_type, entity_id, before, after, ip, device_id, prev_hash, hash)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      `insert into audit_log (at, actor_user_id, actor_type, org_id, action, entity_type, entity_id, before, after, ip, device_id, prev_hash, hash, on_behalf_of)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
       [row.at.toISOString(), row.actor_user_id, row.actor_type, row.org_id, row.action, row.entity_type, row.entity_id,
        row.before === null ? null : JSON.stringify(row.before), row.after === null ? null : JSON.stringify(row.after),
-       row.ip, row.device_id, prev, hash],
+       row.ip, row.device_id, prev, hash, row.on_behalf_of],
     );
     return hash;
   }
@@ -105,7 +111,7 @@ export class AuditService {
     if (filter.orgId) where.push(`org_id = $${p.push(filter.orgId)}`);
     const limit = Math.min(filter.limit ?? 50, 200);
     const { rows } = await this.db.query(
-      `select id::text as id, at, actor_user_id, actor_type, org_id, action, entity_type, entity_id, before, after, ip, hash
+      `select id::text as id, at, actor_user_id, actor_type, org_id, action, entity_type, entity_id, before, after, ip, hash, on_behalf_of
        from audit_log ${where.length ? "where " + where.join(" and ") : ""} order by id desc limit ${limit}`,
       p,
     );

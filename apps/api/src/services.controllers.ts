@@ -114,6 +114,21 @@ export class ServicesController {
     return this.svc.setRates(req, b);
   }
 
+  @Get("admin/param-changes")
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  paramChanges() { return this.svc.paramChanges(); }
+
+  /** The second approver of a proposed rules or rates change; the service checks they own that parameter. */
+  @Post("admin/param-changes/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager", "fund_manager")
+  @StepUp()
+  @Idempotent()
+  decideParam(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ approve: z.boolean(), note: z.string().trim().max(500).nullish() }), body);
+    return this.svc.decideParamChange(req, parse(zId, p).id, b.approve, b.note ?? null);
+  }
+
   @Put("admin/service-rules")
   @StaffOnly("credit_manager", "analyst")
   setRules(@Req() req: AppRequest, @Body() body: unknown) { return this.svc.setRules(req, parse(zRules, body)); }

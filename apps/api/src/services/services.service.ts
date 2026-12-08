@@ -16,6 +16,7 @@ import { actor, type AppRequest } from "../common/context.js";
 import { uuidv7 } from "../common/ids.js";
 import { closeWorkflowTasks, staffTask } from "../common/workflow.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
+import { AccessService, loadAccess, sodOn } from "../access/access.service.js";
 import { CasesService } from "../cases/cases.service.js";
 import { LimitsService } from "../cases/limits.service.js";
 import { tehranToday } from "../applications/applications.service.js";
@@ -51,7 +52,40 @@ export class ServicesService {
     private readonly notifications: NotificationsService,
     private readonly cases: CasesService,
     private readonly limits: LimitsService,
+    private readonly access: AccessService,
   ) {}
+
+  // ================================================================== parameter changes with a second approver (doc 09 S11, "param2")
+  private async propose(q: Queryable, req: AppRequest, kind: "service_rules" | "service_rates", payload: unknown, note: string | null) {
+    if ((await q.query(`select 1 from param_changes where kind = $1 and status = 'pending'`, [kind])).rows[0])
+      throw new ApiError(409, "CHANGE_PENDING", "A change is already waiting for approval", "تغییر دیگری در انتظار تأیید است؛ ابتدا آن را تأیید یا رد کنید.");
+    const id = uuidv7();
+    await q.query(`insert into param_changes (id, kind, payload, note, proposed_by) values ($1,$2,$3,$4,$5)`, [id, kind, JSON.stringify(payload), note, req.user!.id]);
+    await this.audit.append(q, { ...actor(req), action: `${kind}.proposed`, entityType: "param_change", entityId: id, after: payload });
+    return { pending: true, change_id: id };
+  }
+
+  async paramChanges() {
+    const r = await this.db.query(`select c.*, u.full_name as proposed_by_name from param_changes c join users u on u.id = c.proposed_by order by c.proposed_at desc limit 50`);
+    return r.rows.map((c: any) => ({ id: c.id, kind: c.kind, payload: c.payload, note: c.note, status: c.status, proposed_by: c.proposed_by, proposed_by_name: c.proposed_by_name, proposed_at: c.proposed_at, decided_at: c.decided_at, decision_note: c.decision_note }));
+  }
+
+  /** A second person who holds the parameter's capability approves (it takes effect) or rejects the proposal. */
+  async decideParamChange(req: AppRequest, id: string, approve: boolean, note: string | null) {
+    return this.db.tx(async (q) => {
+      const c = (await q.query(`select * from param_changes where id = $1 for update`, [id])).rows[0];
+      if (!c) throw new ApiError(404, "NOT_FOUND", "Change not found", "مورد درخواستی یافت نشد.");
+      if (c.status !== "pending") throw new ApiError(409, "WRONG_STATE", "Already decided", "این تغییر پیش‌تر بررسی شده است.");
+      if (c.proposed_by === req.user!.id) throw new ApiError(403, "SELF_APPROVAL", "The proposer cannot approve", "پیشنهاددهنده نمی‌تواند تغییر خود را تأیید کند.");
+      const cap = c.kind === "service_rules" ? "param.rules" : "param.rates";
+      if (!(await this.access.capsOf(req.user!.staffRoles)).includes(cap)) throw new ApiError(403, "FORBIDDEN", "Not the parameter's owner", "تأیید این تغییر با مالک این پارامتر است.");
+      await q.query(`update param_changes set status = $2, decided_by = $3, decided_at = now(), decision_note = $4 where id = $1`, [id, approve ? "approved" : "rejected", req.user!.id, note]);
+      let result: unknown = null;
+      if (approve) result = c.kind === "service_rules" ? await this.applyRules(q, req, c.payload, c.note, c.proposed_by) : await this.applyRates(q, req, c.payload, c.note, c.proposed_by);
+      await this.audit.append(q, { ...actor(req), action: `${c.kind}.${approve ? "approved" : "rejected"}`, entityType: "param_change", entityId: id, after: { note } });
+      return { id, status: approve ? "approved" : "rejected", result };
+    });
+  }
 
   // ================================================================== rules (versioned)
 
@@ -80,12 +114,17 @@ export class ServicesService {
     const p = validateRates(input.bps);
     if (p.length) throw new ApiError(422, "RATES_INVALID", p.join("; "), "نرخ‌ها معتبر نیست.", { problems: p });
     return this.db.tx(async (q) => {
-      const cur = await this.rates(q);
-      const version = cur.version + 1;
-      await q.query(`insert into service_rates (version, bps, note, created_by) values ($1,$2,$3,$4)`, [version, JSON.stringify(input.bps), input.note ?? null, req.user!.id]);
-      await this.audit.append(q, { ...actor(req), action: "service_rates.set", entityType: "service_rates", entityId: null, before: cur, after: { version, bps: input.bps } });
-      return { version, bps: input.bps };
+      if (sodOn(await loadAccess(q), "param2")) return this.propose(q, req, "service_rates", { bps: input.bps }, input.note ?? null);
+      return this.applyRates(q, req, { bps: input.bps }, input.note ?? null, req.user!.id);
     });
+  }
+
+  private async applyRates(q: Queryable, req: AppRequest, input: { bps: Record<string, number> }, note: string | null, by: string) {
+    const cur = await this.rates(q);
+    const version = cur.version + 1;
+    await q.query(`insert into service_rates (version, bps, note, created_by) values ($1,$2,$3,$4)`, [version, JSON.stringify(input.bps), note, by]);
+    await this.audit.append(q, { ...actor(req), action: "service_rates.set", entityType: "service_rates", entityId: null, before: cur, after: { version, bps: input.bps } });
+    return { version, bps: input.bps };
   }
 
   async setRules(req: AppRequest, input: Omit<ServiceRules, "version"> & { note?: string | null }) {
@@ -93,12 +132,17 @@ export class ServicesService {
     const p = validateRules(rules);
     if (p.length) throw err.rules(p);
     return this.db.tx(async (q) => {
-      const cur = await this.rules(q);
-      const version = cur.version + 1;
-      await q.query(`insert into service_rules (version, rules, note, created_by) values ($1,$2,$3,$4)`, [version, JSON.stringify(rules), note ?? null, req.user!.id]);
-      await this.audit.append(q, { ...actor(req), action: "service_rules.set", entityType: "service_rules", entityId: null, before: cur, after: { ...rules, version } });
-      return { ...rules, version };
+      if (sodOn(await loadAccess(q), "param2")) return this.propose(q, req, "service_rules", rules, note ?? null);
+      return this.applyRules(q, req, rules, note ?? null, req.user!.id);
     });
+  }
+
+  private async applyRules(q: Queryable, req: AppRequest, rules: any, note: string | null, by: string) {
+    const cur = await this.rules(q);
+    const version = cur.version + 1;
+    await q.query(`insert into service_rules (version, rules, note, created_by) values ($1,$2,$3,$4)`, [version, JSON.stringify(rules), note, by]);
+    await this.audit.append(q, { ...actor(req), action: "service_rules.set", entityType: "service_rules", entityId: null, before: cur, after: { ...rules, version } });
+    return { ...rules, version };
   }
 
   // ================================================================== what the company sees

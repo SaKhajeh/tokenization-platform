@@ -239,9 +239,10 @@ export class StaffTasksController {
   @StaffOnly(...ALL_STAFF)
   async mine(@Req() req: AppRequest) {
     const r = await this.db.query(
-      `select id, title, description, linked_type, linked_id, assignee_role, priority, status, due_date, workflow_key, created_at
-       from tasks where org_id is null and status in ('open','in_progress') and assignee_role = any($1::text[])
-       order by priority, created_at limit 200`,
+      `select id, title, description, linked_type, linked_id, assignee_role, priority, status, due_date, workflow_key, created_at, escalated_at
+       from tasks where org_id is null and status in ('open','in_progress')
+        and (assignee_role = any($1::text[]) or (escalated_at is not null and 'fund_manager' = any($1::text[])))
+       order by escalated_at is null, priority, created_at limit 200`,
       [req.user!.staffRoles],
     );
     return r.rows;
