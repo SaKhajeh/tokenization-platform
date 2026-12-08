@@ -73,6 +73,10 @@
     "./worksheets": {
       "types": "./dist/worksheets.d.ts",
       "default": "./dist/worksheets.js"
+    },
+    "./consultation": {
+      "types": "./dist/consultation.d.ts",
+      "default": "./dist/consultation.js"
     }
   }
 }

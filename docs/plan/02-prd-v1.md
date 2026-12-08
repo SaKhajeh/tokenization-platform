@@ -404,6 +404,10 @@ letter → limit | limit_short | worksheet ; limit ↔ limit_short → worksheet
 
 The reviewer may also end a request with a reason at the limit check or the visit (limitcheck | visit → rejected). Rates per service (doc 09 S25) are the fund manager's, versioned.
 
+### 7.5b Consultation (doc 09 S27)
+
+requested → confirmed → done | no_show ; requested | confirmed → cancelled (the fund with a reason). Bookable: from tomorrow up to 60 days, not Thursday, Friday or an official holiday; one booking per hour and one open booking per company.
+
 ### 7.6 Withdrawal
 
 requested → org_approved → finance_queued → [internal_approved] → sent → completed | failed ; requested | org_approved → cancelled ; completed → reverted

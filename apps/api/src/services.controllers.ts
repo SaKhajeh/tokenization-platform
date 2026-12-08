@@ -1,7 +1,7 @@
 /** HTTP endpoints for the service flow (doc 09): catalogue, Ghazal inquiry, request letters, service rules, crowdfunding switch. */
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { FACILITY_ROUTES, INVESTMENT_DECISIONS, INVESTMENT_STAGES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
+import { CONSULT_MODES, CONSULT_SLOTS, CONSULT_TOPICS, FACILITY_ROUTES, INVESTMENT_DECISIONS, INVESTMENT_STAGES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -11,6 +11,7 @@ import { ApiError } from "./common/errors.js";
 import { ServicesService } from "./services/services.service.js";
 import { InvestmentsService } from "./services/investments.service.js";
 import { WorksheetsService } from "./services/worksheets.service.js";
+import { ConsultationsService } from "./services/consultations.service.js";
 
 const zId = z.object({ id: zUuid });
 const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
@@ -314,3 +315,78 @@ export class WorksheetsController {
   complete(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.complete(req, parse(zId, p).id); }
 }
 
+
+const CONSULT_STAFF = ["analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer", "auditor"] as const;
+const HOLIDAY_ADMIN = ["super_admin", "fund_manager", "credit_manager"] as const;
+const zDay = z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
+const one = <T extends readonly (readonly [string, string])[]>(x: T) => x.map((p) => p[0]) as unknown as [T[number][0], ...T[number][0][]];
+
+/** Consultation on the fund's calendar and the official holidays (doc 09 S27). */
+@Controller()
+export class ConsultationsController {
+  constructor(private readonly svc: ConsultationsService) {}
+
+  @Get("consultations/availability")
+  @OrgRoute()
+  availability() { return this.svc.availability(); }
+
+  @Get("consultations")
+  @OrgRoute()
+  mine(@Req() req: AppRequest) { return this.svc.mine(req); }
+
+  @Post("consultations")
+  @OrgRoute()
+  @Idempotent()
+  book(@Req() req: AppRequest, @Body() body: unknown) {
+    const b = parse(z.object({
+      date: zDay.shape.date, slot: z.enum(one(CONSULT_SLOTS)), mode: z.enum(one(CONSULT_MODES)), topic: z.enum(one(CONSULT_TOPICS)),
+      note: z.string().trim().max(500).nullish(),
+    }), body);
+    return this.svc.book(req, b as any);
+  }
+
+  @Post("consultations/:id/cancel")
+  @HttpCode(200)
+  @OrgRoute()
+  @Idempotent()
+  cancelMine(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.cancelMine(req, parse(zId, p).id, parse(z.object({ reason: z.string().trim().max(500).nullish() }), body ?? {}).reason ?? null);
+  }
+
+  @Get("admin/consultations")
+  @StaffOnly(...CONSULT_STAFF)
+  staffList(@Query() qs: unknown) { return this.svc.staffList(parse(z.object({ status: z.enum(["requested", "confirmed", "done", "no_show", "cancelled"]).optional() }), qs).status); }
+
+  @Post("admin/consultations/:id/confirm")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer")
+  @Idempotent()
+  confirm(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.confirm(req, parse(zId, p).id, parse(z.object({ note: z.string().trim().max(500).nullish() }), body ?? {}).note ?? null); }
+
+  @Post("admin/consultations/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer")
+  @Idempotent()
+  cancel(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.cancel(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 500) }), body).reason); }
+
+  @Post("admin/consultations/:id/close")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer")
+  @Idempotent()
+  close(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ outcome: z.enum(["done", "no_show"]), note: z.string().trim().max(2000).nullish() }), body);
+    return this.svc.close(req, parse(zId, p).id, b.outcome, b.note ?? null);
+  }
+
+  @Get("admin/holidays")
+  @StaffOnly(...CONSULT_STAFF, "super_admin", "compliance_officer")
+  holidays() { return this.svc.holidays(); }
+
+  @Put("admin/holidays/:date")
+  @StaffOnly(...HOLIDAY_ADMIN)
+  setHoliday(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.setHoliday(req, parse(zDay, p).date, parse(z.object({ title: zText(2, 200) }), body).title); }
+
+  @Delete("admin/holidays/:date")
+  @StaffOnly(...HOLIDAY_ADMIN)
+  deleteHoliday(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.deleteHoliday(req, parse(zDay, p).date); }
+}

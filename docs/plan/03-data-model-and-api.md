@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-08 (later): consultations and holidays (migration 023, doc 09 S27)._
+
 _Updated 2026-12-08: service rates (migration 022), rules history, the reviewer's worksheet documents and reject at the limit check or visit (doc 09 S25–S26)._
 
 _Updated 2026-11-30: `GET admin/cases/:id/files/:fileId/view` returns an `inline` signed link with the file's type (`mime`, `filename` in the response); `.../download` an `attachment` link. Hosting: object storage over HTTPS, without headers that forbid framing by the staff app origin._
@@ -679,6 +681,11 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
+
+Consultations (doc 09 S27, migration 023): `consultations` (`consult_no`, `org_id`, `booked_by`, `topic`, `mode`, `note`, `date`,
+`slot` 09|10|11|14|15, `status`, `expert_id`, `staff_note`, `outcome_note`, closer, canceller and reason, `reminder_sent_at`) with
+partial unique indexes — one open booking per (date, slot) and per company; `holidays(date pk, title, created_by)`. Job
+`consultations.remind` hourly (run-now `consultation-reminders`). Endpoints: doc 09 §3.
 
 Service rates (doc 09 S25, migration 022): `service_rates(version int pk, bps jsonb, note, created_by, created_at)` — basis points
 per service (prototyping fee, facility profit rates, guarantee annual fee); the latest version is in force, the default is version 1.

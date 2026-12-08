@@ -6,6 +6,7 @@ import { LimitsService } from "./cases/limits.service.js";
 import { z } from "zod";
 import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
+import { ConsultationsService } from "./services/consultations.service.js";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -185,13 +186,14 @@ export class NotificationsController {
 
 @Controller()
 export class JobsController {
-  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService, private readonly offerings: OfferingsService, private readonly issuance: IssuanceService) {}
+  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService, private readonly offerings: OfferingsService, private readonly issuance: IssuanceService, private readonly consultations: ConsultationsService) {}
 
   @Post("admin/jobs/:name/run")
   @HttpCode(200)
   @StaffOnly("super_admin")
   run(@Param() p: unknown) {
-    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations", "series-close", "disbursements", "series-maturity"]) }), p);
+    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations", "series-close", "disbursements", "series-maturity", "consultation-reminders"]) }), p);
+    if (name === "consultation-reminders") return this.consultations.remind();
     if (name === "series-close") return this.offerings.closeDue();
     if (name === "disbursements") return this.issuance.pollDisbursements();
     if (name === "series-maturity") return this.issuance.maturityJob();

@@ -1,4 +1,4 @@
-# 09 — Service flow: choosing a service and asking for it (v0.6)
+# 09 — Service flow: choosing a service and asking for it (v0.7)
 
 _Status: approved by the product owner on 2026-12-07 (simulator «service-request-simulator-redesign.html»), development started · Owner: Salman Khajeh_
 
@@ -35,9 +35,10 @@ simulator that the product owner approved is the reference for every screen name
 | S24 | (2026-12-08) The company sees each stage's outcome (visit date or reuse, the committee's amount, collateral, commitments and conditions), never the coefficients; home shows a returned worksheet and commitments to sign as next steps. The fund panel screens for these stages come with phase 4; the API is complete. |
 | S25 | (2026-12-08) **Rates per service** are the fund manager's (with OTP, versioned like the rules): the prototyping fee (4%), the profit rate of the other facility routes (20%) and the guarantee's annual fee (2%) — the simulator's starting values. The company sees the rate on each service page («مصوب مدیرعامل صندوق»). The evaluation fee stays in the tariff (Tehran / elsewhere). |
 | S26 | (2026-12-08) **Fund panel for the service flow** (phase 4a): the Ghazal inquiries (record what Ghazal shows; open routes with a ceiling each, prefilled from the rules, or decline); the service requests with a «کار من» tab by the stage's role; one request's review screen — the worksheet read-only with its documents (opened in the viewer, logged), the company's (or the buyer's) limit with the coefficients, and the stage's action: screening and pre-defense (pass, return with items per field or document, reject), the limit check (Ra × Re; when the project does not fit, revise or **reject with a reason** — also at the visit), the visit (reuse the case visit if recent, or date and findings), the committee (approved amount, collateral, commitments, conditions), the Innovation Fund's letter, the contract done; the rules and rates page with each one's history. |
+| S27 | (2026-12-08) **Consultation** (phase 4b): the company picks a topic (choosing a service, the credit case and documents, investment, other), the kind of meeting (phone, online, at the fund) and a day on the Solar Hijri calendar — from tomorrow up to 60 days, Thursdays, Fridays and official holidays closed — then an hour (9–10, 10–11, 11–12, 14–15, 15–16); one booking per hour and one open booking per company. A task goes to the analysts (the tokenisation officers for investment). The expert who confirms becomes the consultant (with a message to the company); either side may cancel (the fund with a reason); after the day the expert records it as held or missed. A reminder goes the day before. **Holidays**: seeded from the simulator's list (Dey–Esfand 1405) and Nowruz 1406; the super admin, fund manager or credit manager add, rename or delete days and see the bookings on a new holiday. |
 | S11 | Advanced staff administration in this round: users with several roles, substitutes, suspension, a configurable permission matrix, editable approval chains, parameter owners, separation-of-duty rules. |
 
-## 2. Data (migrations `017_service_flow.sql` … `022_service_rates.sql`)
+## 2. Data (migrations `017_service_flow.sql` … `023_consultations.sql`)
 
 - `orgs`: `kb_status`, `activity_field`, `province`, `sales_last_year` (rials), `contact_email`, `heard_from`, `crowdfunding_enabled(_by)`.
 - `service_rules(version, rules jsonb, note, created_by)` — bands and caps; the built-in default is version 1.
@@ -50,6 +51,7 @@ simulator that the product owner approved is the reference for every screen name
 
 - Issuance (020): series issue and maturity dates, units, per-unit amounts, waterfall order, series hash, token symbol and address, default fields, notices sent; `holdings`, `unit_movements` (mint/burn, pending until the chain confirms); `disbursements` (prepared → approved → sent → completed | failed | cancelled); `repayments`; `payout_runs` (maturity | default_distribution, final, collected, to fund, to investors, per unit; prepared → approved | cancelled) and `payout_lines`. Chain purposes `create_series`, `mint_batch`, `burn_batch`; ledger kinds `series_escrow`, `series_repayment`.
 
+- Consultations (023): `consultations` (number `CN-<Jalali year>-nnnnn`, topic, mode, note, date, slot, status `requested → confirmed → done | no_show`, `cancelled` with a reason, the expert, messages, reminder time; unique per open slot and per company); `holidays(date, title)`.
 - Rates (022): `service_rates(version, bps jsonb, note, created_by)`; the built-in default is version 1.
 - Worksheets (021): `service_requests` gains `worksheet` (jsonb), `worksheet_amount`, submitter, `returned_at`, `issues` [{key, msg, done, stage}], `review` (what each stage recorded), `approved_amount`, `buyer_org_id`, `buyer_invited_at`, commitments signer, `usage_id`; statuses `submitted … completed | rejected`; one live request per service until `contract`; `limit_usages.source_type` gains `service_request`; `sms_outbox.notification_id` may be empty (the buyer invitation). Service rules may carry `visitReuseMonths`.
 
@@ -89,6 +91,12 @@ Notifications `worksheet.returned|rejected|approved`.
 Rates and history (S25): `GET admin/service-rates` (current and history), `PUT admin/service-rates {bps, note}` (fund manager,
 step-up), `GET admin/service-rules/history`; `GET services` carries `rates`.
 
+Consultation (S27): company `GET consultations/availability` (each day from tomorrow: closed and why, or the free hours;
+the holidays), `GET|POST consultations`, `POST consultations/:id/cancel`; fund `GET admin/consultations`,
+`POST admin/consultations/:id/confirm|cancel|close {done|no_show}`, `GET admin/holidays`, `PUT|DELETE admin/holidays/:date`
+(super admin, fund manager, credit manager). Job `consultations.remind` (hourly). Notifications `consultation.confirmed|cancelled|
+cancelled_by_company|reminder`.
+
 Issuance and payouts (S17–S20): `POST admin/series/:id/issue` (fund manager), `POST admin/series/:id/disbursements` (finance),
 `POST admin/disbursements/:id/approve` (fund manager) `|send` (finance) `|cancel`, `POST admin/series/:id/payout-runs` (finance),
 `POST admin/payout-runs/:id/approve` (fund manager) `|cancel`, `POST admin/series/:id/default` (fund manager); `GET admin/series/:id`
@@ -107,7 +115,7 @@ defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setti
 | 2c | Issuance (token deployment and minting through the outbox), disbursement to the project company, repayment from the wallet, maturity payouts, default and recovery runs (S17–S20) | **done** (2026-12-08) |
 | 3 | Worksheets per route (the fund's forms), the guarantee form, leasing/istisna buyer limit, submission and the review stages to the contract (API + company screens) | **done** (2026-12-08) |
 | 4a | Fund panel: inquiries, rules, rates, the worksheet review screens (screening, limit check, visit reuse, pre-defense, committee result and commitments, Innovation Fund, contract); investment decisions were built in 2b (S25–S26) | **done** (2026-12-08) |
-| 4b | Consultation: booking on the Solar Hijri calendar, the fund's confirmation, holidays | |
+| 4b | Consultation: booking on the Solar Hijri calendar, the fund's confirmation, holidays (S27) | **done** (2026-12-08) |
 | 4c | VP letters (Vice Presidency for Science and Technology) and improver tasks | |
 | 5 | Advanced staff administration (S11): permission matrix, chains, substitutes, separation of duties — replaces the hard-coded role checks | |
 | 6 | Browser walk-through and documents | |
@@ -122,7 +130,7 @@ defaulted|defaulted_company`, `disbursement.completed`, `payout.credited`. Setti
 | `/services/inquiry` | Ask for the Ghazal review, see the result per route, ask again (12 months, or sooner with what changed) |
 | `/services/requests/[id]` | The letter (subject, amount in toman, offered collateral, preview, sign with OTP), then its state, the short-limit options and the history; then the **worksheet** wizard (steps per service, save, items to fix, review and send with OTP) and, once sent, the review tracker, the committee's decision and signing the commitments |
 | `/services/invest` | «جذب سرمایه» — investment requests: introduce a project, answer «more documents», withdraw, see the outcome |
-| `/services/consult`, `/services/vp`, `/services/faq` | Consultation (booking arrives with the fund's calendar in phase 4), the VP letter route, frequent questions with the current rule numbers |
+| `/services/consult`, `/services/vp`, `/services/faq` | Consultation (topic, kind of meeting, the Solar Hijri calendar and the hour; the booking, its state and the fund's message; S27), the VP letter route, frequent questions with the current rule numbers |
 | `/requests` | Every service request, newest first |
 | `/account` | Company facts (sales, knowledge-based status, province, field, email, how they heard) — also a step of onboarding after the purpose |
 | `/wallet` | «دارایی»: balance, deposit, withdrawal, statement, and the company's investments (subscriptions) |
@@ -139,6 +147,7 @@ for the approver is a next step.
 |---|---|---|
 | `/inquiries`, `/inquiries/[id]` | Ghazal inquiries by state; one inquiry: the company's request, Ghazal recorded by hand, the routes to open with ceilings (billion toman, prefilled from the rules; routes the rules exclude are locked) and the message, or decline | analyst, credit manager (fund manager, auditor read) |
 | `/service-requests`, `/service-requests/[id]` | Requests: «کار من», in review, commitments and contract, with the company, closed; one request: letter and worksheet, the limit, the stage's action, items to fix, each stage's result, history | by stage (analyst · technical expert · credit manager · fund manager) |
+| `/consultations` | Consultations waiting, upcoming, past; confirm (you become the consultant), cancel with a reason, held or missed; holidays (add, rename, delete; bookings on a new holiday are shown) | experts; holidays: super admin, fund manager, credit manager |
 | `/service-rules` | Rules (bands, excluded routes, caps, visit reuse months) and rates (per service, with OTP), each with its history | rules: analyst, credit manager; rates: fund manager |
 
 ### Fund panel (phase 2b)
