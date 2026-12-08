@@ -51,6 +51,29 @@ export const DEFAULT_SERVICE_RULES: ServiceRules = {
   },
 };
 
+/**
+ * The fund manager's rates per service (doc 09 S25): prototyping carries a fee, the other facility routes a profit rate,
+ * the guarantee an annual fee. Basis points; versioned like the rules. The evaluation fee stays in the tariff.
+ */
+export interface ServiceRates { version: number; bps: Record<ServiceKind, number> }
+export const DEFAULT_SERVICE_RATES: ServiceRates = {
+  version: 1,
+  bps: { prototype: 400, preindustrial: 2000, industrial: 2000, growth: 2000, contract: 2000, leasing: 2000, istisna: 2000, guarantee: 200 },
+};
+/** How the company reads the rate of a service: «کارمزد ۴٪» · «نرخ سود ۲۰٪» · «کارمزد ۲٪ سالانه». */
+export const RATE_KIND: Record<ServiceKind, "fee" | "profit" | "annual_fee"> = {
+  prototype: "fee", preindustrial: "profit", industrial: "profit", growth: "profit", contract: "profit", leasing: "profit", istisna: "profit", guarantee: "annual_fee",
+};
+export function validateRates(bps: Record<string, number>): string[] {
+  const p: string[] = [];
+  for (const s of SERVICES) {
+    const v = bps[s];
+    if (!Number.isInteger(v) || v < 0 || v > 10000) p.push(`${s}: rate must be 0–10000 bps`);
+  }
+  for (const k of Object.keys(bps)) if (!(SERVICES as readonly string[]).includes(k)) p.push(`unknown service ${k}`);
+  return p;
+}
+
 export type SalesBand = 1 | 2 | 3;
 export function salesBand(salesRials: bigint, r: ServiceRules): SalesBand {
   return salesRials <= BigInt(r.band1) ? 1 : salesRials <= BigInt(r.band2) ? 2 : 3;

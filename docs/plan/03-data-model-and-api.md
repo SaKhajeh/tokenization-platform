@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-08: service rates (migration 022), rules history, the reviewer's worksheet documents and reject at the limit check or visit (doc 09 S25–S26)._
+
 _Updated 2026-11-30: `GET admin/cases/:id/files/:fileId/view` returns an `inline` signed link with the file's type (`mime`, `filename` in the response); `.../download` an `attachment` link. Hosting: object storage over HTTPS, without headers that forbid framing by the staff app origin._
 
 _Updated 2026-11-29: development only — `POST dev/cobank/deposit {pay_id, amount, source_iban, source_name?, kyt?}` simulates an incoming transfer with the mock bank (registered only when APP_ENV=development and the bank is the mock)._
@@ -677,6 +679,11 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
+
+Service rates (doc 09 S25, migration 022): `service_rates(version int pk, bps jsonb, note, created_by, created_at)` — basis points
+per service (prototyping fee, facility profit rates, guarantee annual fee); the latest version is in force, the default is version 1.
+Endpoints: `GET|PUT admin/service-rates` (PUT: fund manager, step-up), `GET admin/service-rules/history`; the worksheet reviewer's
+`GET admin/service-requests/:id/files/:docId/view|download` (logged in `document_access_log`) and `POST admin/service-requests/:id/reject`.
 
 Worksheets (doc 09 S21–S24, migration 021): the worksheet is one jsonb document on `service_requests`, checked by
 `@tp/domain/worksheets` (money inside it is rials as strings; document slots hold document ids of the same company); the

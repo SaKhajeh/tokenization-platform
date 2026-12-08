@@ -89,6 +89,27 @@ describe("the service flow (doc 09)", () => {
     await t.http.put(`${V}/admin/service-rules`).set(cm.auth).send({ band1: rules.band1, band2: rules.band2, midExcluded: rules.midExcluded, caps: rules.caps, note: "بازگشت" }).expect(200);
   });
 
+  it("the fund manager sets the rates per service with OTP (versioned); the company sees them; rules keep a history", async () => {
+    const a = await approvedOrg(t, 431, { compliance: co });
+    const cur = (await t.http.get(`${V}/admin/service-rates`).set(an.auth).expect(200)).body;
+    expect(cur.current.bps.growth).toBe(2000);
+    const bps = { ...cur.current.bps, growth: 1800, guarantee: 250 };
+    const path = `${V}/admin/service-rates`;
+    expect((await t.http.put(path).set(cm.auth).send({ bps })).status).toBe(403);
+    expect((await t.http.put(path).set(fm.auth).send({ bps })).status).toBe(403); // OTP needed
+    const bad = { ...bps, growth: 20000 };
+    const su0 = await stepUp(t, fm, "PUT", path, { bps: bad });
+    expect((await t.http.put(path).set(fm.auth).set("x-step-up-token", su0).send({ bps: bad })).body.error.code).toBe("RATES_INVALID");
+    const su = await stepUp(t, fm, "PUT", path, { bps, note: "مصوبه‌ی هیئت‌مدیره" });
+    const v = (await t.http.put(path).set(fm.auth).set("x-step-up-token", su).send({ bps, note: "مصوبه‌ی هیئت‌مدیره" }).expect(200)).body;
+    expect(v.version).toBe(cur.current.version + 1);
+    const cat = (await t.http.get(`${V}/services`).set(a.admin.auth).set(a.org)).body;
+    expect(cat.rates.bps).toMatchObject({ growth: 1800, guarantee: 250 });
+    const h = (await t.http.get(`${V}/admin/service-rates`).set(fm.auth)).body;
+    expect(h.history[0]).toMatchObject({ version: v.version, note: "مصوبه‌ی هیئت‌مدیره" });
+    expect((await t.http.get(`${V}/admin/service-rules/history`).set(cm.auth).expect(200)).body.history.length).toBeGreaterThan(0);
+  });
+
   it("a letter opens the case; with a valid limit it goes straight to the worksheet or to limit_short", async () => {
     // no case without a reason; a signed guarantee letter opens it
     const a = await approvedOrg(t, 403, { compliance: co });

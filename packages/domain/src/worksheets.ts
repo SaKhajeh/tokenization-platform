@@ -203,3 +203,23 @@ export const BUYER_FA: Record<BuyerState, [string, string]> = {
   not_registered: ["در سامانه ثبت‌نام نکرده", "neutral"], invited: ["پیامک دعوت ارسال شد", "info"], no_case: ["ثبت‌نام کرده — بدون پرونده‌ی اعتباری", "warning"],
   review: ["پرونده‌ی خریدار در دست بررسی", "warning"], valid: ["حد اعتباری معتبر", "success"],
 };
+
+/** Labels of the worksheet's single fields, as the company's form shows them (the reviewer's read-only view uses them). */
+export const FIELD_FA: Partial<Record<keyof Worksheet, string>> = {
+  project: "نام طرح", product: "محصول دانش‌بنیان موضوع طرح", site: "نشانی محل تولید یا اجرای طرح", ownership: "وضعیت محل", area: "متراژ (متر مربع)",
+  capacity: "ظرفیت تولید فعلی", lineType: "نوع خط تولید", ghazal: "محصول در غزال",
+  goal: "هدف", sampleCount: "تعداد نمونه", targetLicense: "مجوز یا تأییدیه‌ی هدف", licenseIssuer: "مرجع صدور", opPlan: "برنامه‌ی عملیاتی",
+  sample: "نمونه‌ی موجود و وضعیت آن", trialQty: "مقدار تولید آزمایشی", trialMonths: "مدت تولید آزمایشی (ماه)",
+  capFrom: "ظرفیت فعلی", capTo: "ظرفیت هدف", capUnit: "واحد ظرفیت", installSite: "نشانی محل نصب", installReady: "آمادگی محل",
+  irr: "IRR (٪)", npv: "NPV", payback: "دوره‌ی بازگشت سرمایه (سال)", prodFrom: "تولید فعلی", prodTo: "تولید هدف", prodUnit: "واحد",
+  buyerKind: "نوع خریدار", buyerName: "نام خریدار", buyerId: "شناسه‌ی ملی خریدار", buyerMobile: "همراه مدیر خریدار", buyerActivity: "موضوع فعالیت خریدار",
+  buyerAddress: "نشانی محل فعالیت خریدار", buyerNeed: "دلیل نیاز خریدار", endUser: "خریدار مصرف‌کننده‌ی نهایی است؟", overlap: "همپوشانی مدیران یا سهامداران",
+  invoiceDate: "تاریخ پیش‌فاکتور یا قرارداد", invoiceAmount: "مبلغ بدون ارزش افزوده", serial: "شماره‌ی سریال محصول", infra: "نیازهای زیرساختی نصب",
+  progress: "پیشرفت ساخت (٪)", buildStatus: "وضعیت فعلی ساخت",
+  contactName: "نام رابط شرکت", contactMobile: "همراه رابط", companyPhone: "تلفن شرکت", repName: "نماینده‌ی دریافت اصل", repNc: "کد ملی نماینده",
+  gType: "نوع ضمانت‌نامه", gTypeOther: "نوع (سایر)", gAmount: "مبلغ ضمانت‌نامه", gMonths: "مدت (ماه)", contractNo: "شماره‌ی قرارداد",
+  contractAmount: "مبلغ قرارداد", changePct: "درصد مجاز تغییرات", beneficiary: "ذی‌نفع", benNid: "شناسه‌ی ملی کارفرما", benKind: "شخصیت حقوقی کارفرما",
+  benPhone: "تلفن رابط کارفرما", feeMode: "نحوه‌ی پرداخت",
+};
+/** Fields holding rials (shown as tomans). */
+export const MONEY_FIELDS: (keyof Worksheet)[] = ["gAmount", "contractAmount", "invoiceAmount", "npv"];

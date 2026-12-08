@@ -6,8 +6,8 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  DEFAULT_SERVICE_RULES, FACILITY_ROUTES, INQUIRY, SERVICES, jalaliYearOf, capCheck, eligibility, isFacility, salesBand, transition, validateRules,
-  type InquiryStatus, type OfferedCollateral, type ServiceKind, type ServiceRules,
+  DEFAULT_SERVICE_RATES, DEFAULT_SERVICE_RULES, FACILITY_ROUTES, INQUIRY, SERVICES, jalaliYearOf, capCheck, eligibility, isFacility, salesBand, transition, validateRates, validateRules,
+  type InquiryStatus, type OfferedCollateral, type ServiceKind, type ServiceRates, type ServiceRules,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -60,6 +60,34 @@ export class ServicesService {
     return r ? { ...r.rules, version: r.version } : DEFAULT_SERVICE_RULES;
   }
 
+  async rulesHistory() {
+    const rows = (await this.db.query(`select r.version, r.rules, r.note, r.created_at, u.full_name as by from service_rules r left join users u on u.id = r.created_by order by r.version desc limit 30`)).rows;
+    return { current: await this.rules(), history: rows.map((r: any) => ({ version: r.version, rules: r.rules, note: r.note, created_at: r.created_at, by: r.by })) };
+  }
+
+  // ================================================================== rates (S25; versioned, fund manager)
+  async rates(q: Queryable = this.db): Promise<ServiceRates> {
+    const r = (await q.query(`select version, bps from service_rates order by version desc limit 1`)).rows[0];
+    return r ? { version: r.version, bps: r.bps } : DEFAULT_SERVICE_RATES;
+  }
+
+  async ratesHistory() {
+    const rows = (await this.db.query(`select r.version, r.bps, r.note, r.created_at, u.full_name as by from service_rates r left join users u on u.id = r.created_by order by r.version desc limit 30`)).rows;
+    return { current: await this.rates(), history: rows.map((r: any) => ({ version: r.version, bps: r.bps, note: r.note, created_at: r.created_at, by: r.by })) };
+  }
+
+  async setRates(req: AppRequest, input: { bps: Record<string, number>; note?: string | null }) {
+    const p = validateRates(input.bps);
+    if (p.length) throw new ApiError(422, "RATES_INVALID", p.join("; "), "نرخ‌ها معتبر نیست.", { problems: p });
+    return this.db.tx(async (q) => {
+      const cur = await this.rates(q);
+      const version = cur.version + 1;
+      await q.query(`insert into service_rates (version, bps, note, created_by) values ($1,$2,$3,$4)`, [version, JSON.stringify(input.bps), input.note ?? null, req.user!.id]);
+      await this.audit.append(q, { ...actor(req), action: "service_rates.set", entityType: "service_rates", entityId: null, before: cur, after: { version, bps: input.bps } });
+      return { version, bps: input.bps };
+    });
+  }
+
   async setRules(req: AppRequest, input: Omit<ServiceRules, "version"> & { note?: string | null }) {
     const { note, ...rules } = input;
     const p = validateRules(rules);
@@ -107,6 +135,7 @@ export class ServicesService {
       sales_last_year: org.sales_last_year === null ? null : String(org.sales_last_year),
       sales_band: org.sales_last_year === null ? null : salesBand(BigInt(org.sales_last_year), rules),
       rules,
+      rates: await this.rates(q),
       inquiry: latest ? this.inquiryView(latest, false) : null,
       services: SERVICES.map((s) => ({
         service: s, ...this.availability(s, org, rules, latest, decided),

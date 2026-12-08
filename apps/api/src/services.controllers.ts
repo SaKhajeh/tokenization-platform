@@ -96,6 +96,22 @@ export class ServicesController {
   @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   rules() { return this.svc.rules(); }
 
+  @Get("admin/service-rules/history")
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  rulesHistory() { return this.svc.rulesHistory(); }
+
+  @Get("admin/service-rates")
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "finance_officer", "compliance_officer", "auditor")
+  rates() { return this.svc.ratesHistory(); }
+
+  @Put("admin/service-rates")
+  @StaffOnly("fund_manager")
+  @StepUp()
+  setRates(@Req() req: AppRequest, @Body() body: unknown) {
+    const b = parse(z.object({ bps: z.record(z.string(), z.number().int()), note: zText(2, 500).nullable().optional() }), body);
+    return this.svc.setRates(req, b);
+  }
+
   @Put("admin/service-rules")
   @StaffOnly("credit_manager", "analyst")
   setRules(@Req() req: AppRequest, @Body() body: unknown) { return this.svc.setRules(req, parse(zRules, body)); }
@@ -121,7 +137,7 @@ export class ServicesController {
   decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decideInquiry(req, parse(zId, p).id, parse(zDecide, body)); }
 
   @Get("admin/service-requests")
-  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   staffRequests() { return this.svc.staffRequests(); }
 
   @Post("admin/orgs/:id/crowdfunding")
@@ -227,6 +243,13 @@ export class WorksheetsController {
   @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   staffGet(@Param() p: unknown) { return this.svc.staffGet(parse(zId, p).id); }
 
+  @Get("admin/service-requests/:id/files/:docId/:action")
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  openFile(@Req() req: AppRequest, @Param() p: unknown) {
+    const { id, docId, action } = parse(z.object({ id: zUuid, docId: zUuid, action: z.enum(["view", "download"]) }), p);
+    return this.svc.openFile(req, id, docId, action);
+  }
+
   @Post("admin/service-requests/:id/screening")
   @HttpCode(200)
   @StaffOnly("analyst")
@@ -242,6 +265,12 @@ export class WorksheetsController {
   limitCheck(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
     return this.svc.limitCheck(req, parse(zId, p).id, parse(z.object({ ra: zCoef, re: zCoef, reason: zText(5, 2000) }), body));
   }
+
+  @Post("admin/service-requests/:id/reject")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert", "credit_manager")
+  @Idempotent()
+  rejectAt(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.rejectAt(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 2000) }), body).reason); }
 
   @Post("admin/service-requests/:id/visit")
   @HttpCode(200)

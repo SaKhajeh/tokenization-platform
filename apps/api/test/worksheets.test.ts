@@ -94,6 +94,11 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     await staffPost(cm, a.id, "complete", {}).expect(200);
     const ev = (await t.http.get(`${V}/admin/service-requests/${a.id}`).set(cm.auth).expect(200)).body;
     expect(ev.status).toBe("completed");
+    // the reviewer opens the worksheet's documents (logged); a document outside the worksheet is refused
+    expect(ev.files[doc].filename).toBeTruthy();
+    expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${doc}/view`).set(an.auth).expect(200)).body.url).toBeTruthy();
+    expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${foreign}/view`).set(an.auth)).status).toBe(404);
+    expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${doc}/view`).set(a.admin.auth)).status).toBe(403);
     expect(ev.events.map((e: any) => e.to_status)).toEqual(["letter", "worksheet", "submitted", "screening", "returned", "submitted", "screening", "limitcheck", "visit", "committee", "commitments", "contract", "completed"]);
     // a new guarantee request is possible again once this one is at the contract stage
     expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "guarantee" })).status).toBe(201);
@@ -110,6 +115,8 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     await t.db.query(`insert into case_visits (id, case_id, state, visit_date, visit_time, visitor_id, proposed_by, done_at) values (gen_random_uuid(), $1, 'done', $2, '10:00', $3, $3, now())`, [caseId, today(), an.userId]);
     await staffPost(an, a.id, "visit", { reuse: true }).expect(200);
     expect((await t.http.get(`${V}/service-requests/${a.id}/worksheet`).set(a.admin.auth).set(a.org)).body.outcome.visit).toMatchObject({ reused: true, date: today() });
+    // ending a request with a reason is possible only at the limit check or the visit
+    expect((await staffPost(an, a.id, "reject", { reason: "طرح با حد شرکت نمی‌خواند." })).body.error.code).toBe("WRONG_STATE");
 
     const r2 = await withWorksheet(622, B(2));
     const d2 = await uploadDoc(t, r2.prep, r2.orgId);
@@ -117,6 +124,13 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     await signed(r2.admin, r2.org, `${V}/service-requests/${r2.id}/submit`);
     expect((await staffPost(an, r2.id, "screening", { outcome: "reject", note: "x" })).body.error.code).toBe("REASON_REQUIRED");
     expect((await staffPost(an, r2.id, "screening", { outcome: "reject", note: "موضوع ضمانت‌نامه در حوزه‌ی صندوق نیست." }).expect(200)).body.status).toBe("rejected");
+
+    const r3 = await withWorksheet(623, B(2));
+    const d3 = await uploadDoc(t, r3.prep, r3.orgId);
+    await put(r3.prep, r3.org, r3.id, guarantee(d3)).expect(200);
+    await signed(r3.admin, r3.org, `${V}/service-requests/${r3.id}/submit`);
+    await staffPost(an, r3.id, "screening", { outcome: "pass" }).expect(200);
+    expect((await staffPost(an, r3.id, "reject", { reason: "طرح با حد شرکت نمی‌خواند." }).expect(200)).body.status).toBe("rejected");
   });
 
   it("facility: Ghazal-opened growth route; amount above the free cap needs the Innovation Fund; leasing needs the buyer's limit", async () => {

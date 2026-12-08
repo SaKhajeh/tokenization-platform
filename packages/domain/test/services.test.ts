@@ -79,3 +79,14 @@ describe("investment requests (doc 09 D7)", () => {
     expect(terminalStates(INVESTMENT).sort()).toEqual(["crowdfunding", "rejected", "withdrawn"]);
   });
 });
+
+describe("service rates (S25)", () => {
+  it("accepts the defaults and rejects out-of-range or unknown entries", async () => {
+    const { DEFAULT_SERVICE_RATES, validateRates } = await import("../src/services.js");
+    expect(validateRates(DEFAULT_SERVICE_RATES.bps)).toEqual([]);
+    expect(validateRates({ ...DEFAULT_SERVICE_RATES.bps, growth: 10001 })).toHaveLength(1);
+    expect(validateRates({ ...DEFAULT_SERVICE_RATES.bps, foo: 1 } as any)).toHaveLength(1);
+    const { guarantee: _g, ...missing } = DEFAULT_SERVICE_RATES.bps;
+    expect(validateRates(missing as any)).toHaveLength(1);
+  });
+});

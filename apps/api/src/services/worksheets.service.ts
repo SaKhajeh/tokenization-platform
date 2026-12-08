@@ -28,6 +28,9 @@ import { actor, type AppRequest } from "../common/context.js";
 import { uuidv7 } from "../common/ids.js";
 import { closeWorkflowTasks, staffTask } from "../common/workflow.js";
 import { tehranToday } from "../applications/applications.service.js";
+import { CONFIG } from "../common/tokens.js";
+import type { AppConfig } from "../config.js";
+import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
 
 const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی درخواست ممکن نیست.", { state: s }),
@@ -52,6 +55,8 @@ export class WorksheetsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly limits: LimitsService,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(CONFIG) private readonly cfg: AppConfig,
   ) {}
 
   // ------------------------------------------------------------------ helpers
@@ -213,8 +218,28 @@ export class WorksheetsService {
     return {
       ...(await this.companyView(q, r)), legal_name: r.legal_name, national_id: r.national_id, review: r.review, approved_amount: r.approved_amount === null ? null : String(r.approved_amount),
       collateral_offered: r.collateral_offered, subject: r.subject, limit_staff: lim, last_case_visit: visit, visit_reuse_months: rules.visitReuseMonths ?? 6,
-      seller_facility_ceiling: lim ? String(lim.ceilings?.facility?.cheque ?? "0") : null, events,
+      seller_facility_ceiling: lim ? String(lim.ceilings?.facility?.cheque ?? "0") : null, events, files: await this.docNames(q, r.worksheet ?? {}),
     };
+  }
+
+  /** A worksheet document in the reviewer's viewer, or downloaded — only documents the worksheet refers to; logged. */
+  async openFile(req: AppRequest, id: string, docId: string, action: "view" | "download") {
+    const r = (await this.db.query(`select worksheet from service_requests where id = $1`, [id])).rows[0];
+    if (!r || !worksheetDocIds(r.worksheet ?? {}).includes(docId)) throw Errors.notFound("File");
+    const d = (await this.db.query(`select storage_key, filename, mime, status from documents where id = $1`, [docId])).rows[0];
+    if (!d || d.status !== "uploaded") throw Errors.notFound("File");
+    await this.db.query(`insert into document_access_log (id, document_id, user_id, org_id, action, ip) values ($1,$2,$3,null,$4,$5)`, [uuidv7(), docId, req.user!.id, action, req.ip ?? null]);
+    const ttl = this.cfg.documentUrlTtlSec;
+    const url = await this.storage.presignGet(d.storage_key, d.filename, ttl, { disposition: action === "view" ? "inline" : "attachment", mime: d.mime });
+    return { url, expires_in: ttl, action, mime: d.mime, filename: d.filename };
+  }
+
+  /** Document names for the reviewer (id → file name). */
+  private async docNames(q: Queryable, w: Worksheet) {
+    const ids = worksheetDocIds(w);
+    if (!ids.length) return {};
+    const rows = (await q.query(`select id, filename, mime from documents where id = any($1::uuid[])`, [ids])).rows;
+    return Object.fromEntries(rows.map((x: any) => [x.id, { filename: x.filename, mime: x.mime }]));
   }
 
   private async lastCaseVisit(q: Queryable, orgId: string) {
@@ -270,6 +295,16 @@ export class WorksheetsService {
       if (fit.chk.fits) await this.move(q, r, "visit", req.user!.id);
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: fit.chk.fits ? "service_request.limit_ok" : "service_request.limit_short", entityType: "service_request", entityId: id, after: { ...input, project_ceiling: ceiling } });
       return { id, status: r.status, fits: fit.chk.fits, project_ceiling: ceiling };
+    });
+  }
+
+  /** At the limit check or the visit the reviewer may end the request with a reason (e.g. the project does not fit). */
+  async rejectAt(req: AppRequest, id: string, reason: string) {
+    return this.db.tx(async (q) => {
+      const r = await this.lock(q, id);
+      if (!["limitcheck", "visit"].includes(r.status)) throw err.state("Rejecting here", r.status);
+      await this.record(q, r, r.status, { outcome: "reject", note: reason, by: req.user!.id });
+      return this.reject(q, req, r, reason);
     });
   }
 
