@@ -20,6 +20,11 @@ const NAV: [string | null, Item[]][] = [
     ["/cases", "پرونده‌های اعتباری", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "auditor", "super_admin"]],
     ["/applications", "درخواست‌های تأمین مالی جمعی", ["analyst", "fund_manager", "tokenisation_officer", "auditor", "super_admin"]],
   ]],
+  ["خدمات", [
+    ["/inquiries", "استعلام غزال", ["analyst", "credit_manager", "fund_manager", "auditor"]],
+    ["/service-requests", "درخواست‌های خدمات", ["analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor"]],
+    ["/service-rules", "قواعد و نرخ خدمات", ["analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor"]],
+  ]],
   ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["tokenisation_officer", "fund_manager", "credit_manager", "auditor"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["tokenisation_officer", "fund_manager", "compliance_officer", "finance_officer", "auditor"]]]],
   ["مالی", [["/invoices", "صورتحساب‌ها", ["fund_manager", "finance_officer", "auditor", "super_admin"]]]],
   ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["fund_manager", "analyst", "finance_officer", "auditor", "super_admin"]],

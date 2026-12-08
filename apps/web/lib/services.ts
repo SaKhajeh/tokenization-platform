@@ -12,7 +12,7 @@ export interface Inquiry {
 }
 export type Availability = "inquiry_needed" | "waiting" | "open" | "closed" | "not_eligible";
 export interface ServiceRow { service: ServiceKind; status: Availability; max_rials?: string | null; note?: string | null; cap: { free: string; max: string } | null; request: { id: string; status: string; request_no: string | null } | null }
-export interface Catalog { sales_last_year: string | null; sales_band: 1 | 2 | 3 | null; inquiry: Inquiry | null; services: ServiceRow[]; rules: { band1: string; band2: string; midExcluded: string[]; caps: Record<string, { free: string; max: string }> } }
+export interface Catalog { sales_last_year: string | null; sales_band: 1 | 2 | 3 | null; inquiry: Inquiry | null; services: ServiceRow[]; rates?: { version: number; bps: Record<ServiceKind, number> }; rules: { band1: string; band2: string; midExcluded: string[]; caps: Record<string, { free: string; max: string }> } }
 export interface ServiceRequest { id: string; request_no: string | null; service: ServiceKind; status: string; subject: string; amount_rials: string | null; collateral_offered: string[]; signed_at: string | null; limit_capacity: string | null; created_at: string; updated_at: string; events?: { from_status: string | null; to_status: string; at: string }[] }
 
 export const FACILITIES: ServiceKind[] = ["prototype", "preindustrial", "industrial", "growth", "contract", "leasing", "istisna"];
@@ -71,3 +71,10 @@ export interface OrgProfile { kb_status: "yes" | "no" | "in_progress" | null; ac
 export const KB_FA: [string, string][] = [["yes", "دانش‌بنیان است"], ["in_progress", "در حال اخذ تأییدیه"], ["no", "دانش‌بنیان نیست"]];
 export const HEARD_FA: [string, string][] = [["site", "وبگاه صندوق"], ["vp", "معاونت علمی و فناوری"], ["park", "پارک علم و فناوری یا مرکز رشد"], ["friend", "معرفی دیگران"], ["event", "رویداد یا نمایشگاه"], ["other", "سایر"]];
 export const PROVINCES = ["تهران", "البرز", "اصفهان", "خراسان رضوی", "فارس", "آذربایجان شرقی", "آذربایجان غربی", "اردبیل", "ایلام", "بوشهر", "چهارمحال و بختیاری", "خراسان جنوبی", "خراسان شمالی", "خوزستان", "زنجان", "سمنان", "سیستان و بلوچستان", "قزوین", "قم", "کردستان", "کرمان", "کرمانشاه", "کهگیلویه و بویراحمد", "گلستان", "گیلان", "لرستان", "مازندران", "مرکزی", "هرمزگان", "همدان", "یزد"];
+
+/** The fund manager's rate for a service, as the company reads it (doc 09 S25). */
+export function rateText(s: ServiceKind, bps: number | undefined): string | null {
+  if (bps === undefined) return null;
+  const p = `${(bps / 100).toLocaleString("fa-IR")}٪`;
+  return s === "prototype" ? `کارمزد ${p}` : s === "guarantee" ? `کارمزد ${p} سالانه` : `نرخ سود ${p}`;
+}
