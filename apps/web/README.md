@@ -19,8 +19,8 @@ API (`API_URL`, default `http://localhost:3000`).
 | `/opportunities`, `/opportunities/[code]` | Investment opportunities: offerings, subscribe, approve with OTP, cancel (doc 09 S16) |
 | `/account` | Company facts (sales, knowledge-based status, province, field, email, how they heard) |
 | `/bank` | Bank accounts: add with OTP, default, remove (A-09) |
-| `/wallet` | «دارایی»: balances, deposit by payment ID, withdrawals (prepare → approve with OTP), statement, investments (A-20 … A-26) |
-| `/financing` | Credit case and crowdfunding applications (A-40) |
+| `/wallet` | «دارایی»: balances, deposit by payment ID, withdrawals (prepare → approve with OTP), statement, investments: units, minting, subscriptions, payouts (A-20 … A-26) |
+| `/financing` | Credit case, crowdfunding applications and repayments from the wallet (A-40; doc 09 S19) |
 | `/case` | Credit case home: progress, blockers in plain Farsi, fee, submit, site visit (A-70) |
 | `/case/form/[section]` | The 9 sections of the information form, live completeness check (A-71) |
 | `/case/financials` | Three years of figures in million rials, automatic totals and balance check (A-72) |

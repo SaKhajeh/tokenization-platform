@@ -3,13 +3,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { useApi, useQuery } from "@tp/client/react";
 import { ApiError } from "@tp/client";
-import { Chip, Status, fa, tomanShort } from "@tp/ui";
+import { Chip, Status, fa, jdate, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { IconChevron, IconConsult, IconFacility, IconGuarantee, IconInvest } from "@/components/Icons";
 import { useMe } from "@/lib/me";
 import type { Case } from "@/lib/case";
 import { REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
-import type { Opportunity, Subscription } from "@/lib/opportunities";
+import type { Obligation, Opportunity, Subscription } from "@/lib/opportunities";
 
 type Tone = "danger" | "warning" | "success" | "info" | "calm";
 interface Next { tone: Tone; kicker: string; title: string; sub?: string; label: string; href: string }
@@ -26,6 +26,7 @@ export default function Home() {
   const reqs = useQuery(k && `sreqs:${k}`, () => api.get<ServiceRequest[]>("/service-requests"));
   const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
   const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
+  const obl = useQuery(k && `obligations:${k}`, () => api.get<Obligation[]>("/obligations"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   if (!org) return <Shell><span /></Shell>;
 
@@ -38,6 +39,9 @@ export default function Home() {
   if (rs.some((x) => x.status === "limit") && c && ["opened", "in_preparation", "under_review"].includes(c.state)) add({ tone: "warning", kicker: "قدم بعدی", title: "پرونده‌ی اعتباری را تکمیل و ارسال کنید", sub: "نامه‌ی درخواست شما منتظر تعیین حد است", label: "تکمیل پرونده", href: "/case" });
   for (const r of rs.filter((x) => x.status === "worksheet")) add({ tone: "success", kicker: "حد اعتباری با درخواست شما می‌خواند", title: "کاربرگ را کامل کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
+  for (const o of (obl.data ?? []).filter((o) => BigInt(o.remaining) > 0n && o.maturity_date && (o.status === "matured" || o.status === "defaulted" || Date.parse(o.maturity_date) - Date.now() < 30 * 86400_000))) {
+    add({ tone: o.status === "active" ? "warning" : "danger", kicker: o.status === "active" ? "بازپرداخت نزدیک است" : "سررسید گذشته است", title: `مانده‌ی بدهی ${o.title}: ${tomanShort(o.remaining)}`, sub: `سررسید ${jdate(o.maturity_date)}`, label: "پرداخت از کیف پول", href: "/financing" });
+  }
   if (["org_admin", "approver"].includes(org.my_role)) for (const x of (subs.data ?? []).filter((x) => x.status === "pending_approval")) add({ tone: "warning", kicker: "منتظر تأیید شما", title: "پذیره‌نویسی را تأیید کنید", sub: x.title, label: "بررسی و تأیید", href: `/opportunities/${x.series_code}` });
   const fresh = !catalog?.inquiry && rs.length === 0;
   const first = nexts[0] ?? (fresh

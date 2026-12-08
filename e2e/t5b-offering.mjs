@@ -21,6 +21,7 @@ await tok.getByText("تهیه‌ی شرایط انتشار").waitFor();
 await tok.getByLabel("سود سالانه‌ی سرمایه‌گذار (٪)").fill("24");
 await tok.getByLabel("نرخ سالانه‌ی شرکت (٪)").fill("27");
 await tok.getByLabel("حداکثر خرید هر شرکت (واحد، اختیاری)").fill("1000");
+await tok.getByLabel("اگر هدف کامل نشود").selectOption("keep_raised"); // t11 closes it early and issues what was raised
 await shot(tok, "44-admin-terms");
 await tok.getByRole("button", { name: "ثبت پیش‌نویس شرایط" }).click();
 await tok.waitForURL(/\/series\/[0-9a-f-]{36}$/);

@@ -50,7 +50,9 @@ Bottom navigation (the first item sits on the right, RTL):
 notifications, support, devices). Home: one next step, four tiles (تسهیلات · ضمانت‌نامه · سرمایه‌گذاری · مشاوره), up to
 three requests in progress, help. Routes and screens: doc 09 §4. **Since 2026-12-08 (doc 09 S16):** the investment tile reads
 «جذب سرمایه»; «فرصت‌های سرمایه‌گذاری» (list and offering page, subscribe → approve with OTP) is reached from a home card
-and sits under «دارایی», whose «سرمایه‌گذاری‌ها» tab lists the company's subscriptions.
+and sits under «دارایی», whose «سرمایه‌گذاری‌ها» tab lists the company's units, units being minted, open subscriptions and
+payouts received. A project company's repayments (due, repaid, remaining, pay from the wallet with OTP) sit on «پرونده و
+تأمین مالی جمعی», and home shows a next step from 30 days before maturity.
 
 Desktop (≥ 1024 px): the bottom nav becomes a right-side rail; content sits in 2 columns (main + context panel).
 

@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Chip, CopyField, Empty, KV, Select, Status, Tabs, TextInput, fa, jdatetime, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Chip, CopyField, Empty, KV, Select, Status, Tabs, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
-import { SUB_FA, ratePct, type Subscription } from "@/lib/opportunities";
+import { SERIES_FA, SUB_FA, ratePct, type Portfolio, type Subscription } from "@/lib/opportunities";
 
 interface Balances { available: string; reserved_total: string; withdrawal_hold: string; total: string }
 interface Instructions { payment_id: string; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
@@ -129,29 +129,46 @@ export default function WalletPage() {
   );
 }
 
-/** doc 09 S16: a company may receive services and invest; its subscriptions (and later its holdings) show here. */
+/** doc 09 S16, S20: a company may receive services and invest; its holdings, subscriptions and payouts show here. */
 function Investments({ orgId }: { orgId: string | null }) {
   const api = useApi();
   const subs = useQuery(orgId && `subs:${orgId}`, () => api.get<Subscription[]>("/subscriptions"));
-  const live = subs.data?.filter((x) => x.status !== "cancelled") ?? [];
-  const reserved = live.filter((x) => x.status === "reserved" || x.status === "allocated").reduce((a, x) => a + BigInt(x.amount), 0n);
+  const pf = useQuery(orgId && `portfolio:${orgId}`, () => api.get<Portfolio>("/portfolio"));
+  const open = subs.data?.filter((x) => x.status === "pending_approval" || x.status === "reserved") ?? [];
+  const holdings = pf.data?.holdings.filter((h) => h.units !== "0") ?? [];
+  const reserved = open.filter((x) => x.status === "reserved").reduce((a, x) => a + BigInt(x.amount), 0n);
+  const empty = subs.data && pf.data && !open.length && !holdings.length && !pf.data.minting.length && !pf.data.payouts.length;
   return (
     <Card title="سرمایه‌گذاری‌های شما" action={<Link className="v2-link" href="/opportunities">فرصت‌ها</Link>}>
-      <ErrorBanner error={subs.error} />
-      {subs.data && live.length === 0 ? (
+      <ErrorBanner error={subs.error ?? pf.error} />
+      {empty ? (
         <Empty title="هنوز در طرحی سرمایه‌گذاری نکرده‌اید" action={<Link className="btn btn-primary" href="/opportunities">مشاهده‌ی فرصت‌ها</Link>}>طرح‌هایی که صندوق برای تأمین مالی جمعی منتشر می‌کند در «فرصت‌های سرمایه‌گذاری» است.</Empty>
       ) : (
-        <>
-          {reserved > 0n && <p className="t-small">جمع مبلغ رزروشده: <b>{toman(reserved)}</b></p>}
-          <div className="v2-list">
-            {live.map((x) => (
+        <div className="stack">
+          {holdings.length > 0 && (<div>
+            <div className="t-small t-muted">واحدهای شما</div>
+            <div className="v2-list">{holdings.map((h) => (
+              <Link key={h.series_code} className="v2-item" href={`/opportunities/${h.series_code}`}>
+                <span className="grow"><span className="v2-item-t">{h.title}</span><span className="v2-item-s">{fa(h.units)} واحد · سود {ratePct(h.investor_rate)} · سررسید {jdate(h.maturity_date)}{h.expected_payout ? ` · دریافتی در سررسید ${toman(h.expected_payout)}` : ""}</span></span>
+                <Chip tone={SERIES_FA[h.status]?.[1] as any}>{SERIES_FA[h.status]?.[0] ?? h.status}</Chip>
+              </Link>
+            ))}</div>
+          </div>)}
+          {pf.data?.minting.map((m) => <Banner key={m.series_code} tone="info">{fa(m.units)} واحد از {m.series_code} در حال صدور روی زنجیره است.</Banner>)}
+          {open.length > 0 && (<div>
+            <div className="t-small t-muted">پذیره‌نویسی‌های باز{reserved > 0n ? ` — جمع مبلغ رزروشده: ${toman(reserved)}` : ""}</div>
+            <div className="v2-list">{open.map((x) => (
               <Link key={x.id} className="v2-item" href={`/opportunities/${x.series_code}`}>
                 <span className="grow"><span className="v2-item-t">{x.title}</span><span className="v2-item-s">{fa(x.units)} واحد · {toman(x.amount)} · سود {ratePct(x.investor_rate)}</span></span>
                 <Chip tone={SUB_FA[x.status]?.[1] as any}>{SUB_FA[x.status]?.[0] ?? x.status}</Chip>
               </Link>
-            ))}
-          </div>
-        </>
+            ))}</div>
+          </div>)}
+          {pf.data && pf.data.payouts.length > 0 && (<div>
+            <div className="t-small t-muted">پرداخت‌های دریافتی</div>
+            <ul className="list">{pf.data.payouts.map((p, i) => <li key={i}><span className="grow">{p.series_code} — {p.kind === "maturity" ? "سررسید" : "پرداخت از وصولی"}<br /><span className="t-small t-muted">{jdate(p.at)} · {fa(p.units)} واحد</span></span><b>{toman(p.amount)}</b></li>)}</ul>
+          </div>)}
+        </div>
       )}
     </Card>
   );

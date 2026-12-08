@@ -6,6 +6,7 @@ import { Button, Card, Empty, Status, jdate, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import type { Case } from "@/lib/case";
+import { Obligations } from "@/components/Obligations";
 
 interface App { id: string; application_no: string; status: string; requested_amount: string; created_at: string; submitted_at: string | null }
 
@@ -22,6 +23,7 @@ export default function FinancingPage() {
     <Shell title="پرونده و تأمین مالی جمعی">
       <div className="stack">
         <ErrorBanner error={cs.error ?? apps.error} />
+        <Obligations />
         <Card title="پرونده‌ی اعتباری" action={cs.data ? <Status kind="case" value={cs.data.state} /> : null}>
           {cs.data === null ? (
             <Empty title="پرونده‌ای ندارید" action={<Link href="/services"><Button>مشاهده‌ی خدمات</Button></Link>}>پرونده‌ی اعتباری با امضای نخستین نامه‌ی درخواست خدمت، یا با انتخاب طرح شما برای اعتبارسنجی، باز می‌شود.</Empty>

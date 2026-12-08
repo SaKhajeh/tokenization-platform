@@ -8,11 +8,12 @@ import { useStaff } from "@/lib/me";
 interface TB { balanced: boolean; signed_sum: string; cached_vs_lines_mismatches: number; accounts: { id: string; owner_type: string; owner_id: string | null; kind: string; balance: string }[] }
 interface Tx { id: string; purpose: string; ref_type: string; status: string; tx_hash: string | null; attempts: number; last_error: string | null; next_attempt_at: string | null; created_at: string }
 interface AuditRow { id: string; at: string; actor_type: string; action: string; entity_type: string; entity_id: string; org_id: string | null }
-const KIND_FA: Record<string, string> = { org_available: "موجودی قابل استفاده", org_reserved: "رزرو", org_withdrawal_hold: "در حال برداشت", collection_bank: "حساب جمع‌آوری", suspense: "در انتظار بررسی", fund_revenue_services: "درآمد خدمات صندوق", platform_revenue_services: "درآمد خدمات پلتفرم", vat_payable: "مالیات بر ارزش افزوده", fund_revenue_spread: "درآمد فاصله‌ی نرخ" };
-const PURPOSE_FA: Record<string, string> = { register_identity: "ثبت شناسه‌ی دیجیتال", revoke_identity: "غیرفعال‌سازی شناسه", reinstate_identity: "فعال‌سازی دوباره‌ی شناسه", update_identity: "به‌روزرسانی شناسه" };
+const KIND_FA: Record<string, string> = { org_available: "موجودی قابل استفاده", org_reserved: "رزرو", org_withdrawal_hold: "در حال برداشت", collection_bank: "حساب جمع‌آوری", suspense: "در انتظار بررسی", fund_revenue_services: "درآمد خدمات صندوق", platform_revenue_services: "درآمد خدمات پلتفرم", vat_payable: "مالیات بر ارزش افزوده", fund_revenue_spread: "درآمد فاصله‌ی نرخ", series_escrow: "وجوه جمع‌شده‌ی اوراق (پرداخت‌نشده به شرکت)", series_repayment: "بازپرداخت اوراق (پرداخت‌نشده به دارندگان)" };
+const PURPOSE_FA: Record<string, string> = { register_identity: "ثبت شناسه‌ی دیجیتال", revoke_identity: "غیرفعال‌سازی شناسه", reinstate_identity: "فعال‌سازی دوباره‌ی شناسه", update_identity: "به‌روزرسانی شناسه", create_series: "ایجاد توکن اوراق", mint_batch: "صدور واحدها", burn_batch: "ابطال واحدها" };
 const TX_FA: Record<string, [string, string]> = { queued: ["در صف", "neutral"], submitted: ["ارسال شده", "info"], confirmed: ["تأیید شده", "success"], failed: ["ناموفق", "danger"] };
 const JOBS: [string, string][] = [["sms", "ارسال پیامک‌های صف"], ["invitations", "ارسال کد دعوت‌ها"], ["kyb-expiry", "یادآوری و انقضای احراز هویت"], ["application-expiry", "انقضای درخواست‌های بدون فعالیت"],
-  ["ticket-escalation", "ارجاع تیکت‌های بی‌پاسخ"], ["visit-reminders", "یادآوری بازدیدها"], ["case-housekeeping", "انقضای حدها و بستن پرونده‌های بی‌فعالیت"]];
+  ["ticket-escalation", "ارجاع تیکت‌های بی‌پاسخ"], ["visit-reminders", "یادآوری بازدیدها"], ["case-housekeeping", "انقضای حدها و بستن پرونده‌های بی‌فعالیت"],
+  ["series-close", "بستن پذیره‌نویسی‌های پایان‌یافته"], ["disbursements", "پیگیری پرداخت‌ها به شرکت‌های طرح"], ["series-maturity", "یادآوری بازپرداخت و سررسید اوراق"]];
 
 /** Operations (finance, super admin, auditor): ledger trial balance, blockchain outbox, background jobs, audit log. */
 export default function Ops() {
@@ -50,7 +51,7 @@ export default function Ops() {
                 <div className="table-wrap"><table className="table">
                   <thead><tr><th>حساب</th><th>مالک</th><th>مانده</th></tr></thead>
                   <tbody>{tb.data.accounts.filter((a) => a.balance !== "0").map((a) => (
-                    <tr key={a.id}><td>{KIND_FA[a.kind] ?? a.kind}</td><td>{a.owner_type === "platform" ? "صندوق/پلتفرم" : "سازمان"}</td><td className="num">{toman(a.balance)}</td></tr>
+                    <tr key={a.id}><td>{KIND_FA[a.kind] ?? a.kind}</td><td>{a.owner_type === "platform" ? "صندوق/پلتفرم" : a.owner_type === "series" ? "اوراق" : "سازمان"}</td><td className="num">{toman(a.balance)}</td></tr>
                   ))}</tbody>
                 </table></div>
               ) : <Empty title="هنوز ثبتی در دفتر کل نیست" />}

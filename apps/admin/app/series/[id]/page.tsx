@@ -7,6 +7,7 @@ import { Banner, Button, Card, KV, Progress, Status, TextArea, fa, jdate, jdatet
 import { Shell } from "@/components/Shell";
 import { SeriesTermsForm, type SeriesBody, type Terms } from "@/components/SeriesTermsForm";
 import { useStaff } from "@/lib/me";
+import { IssuancePanel, type Issuance } from "@/components/IssuancePanel";
 
 interface Detail {
   id: string; series_code: string; application_id: string; application_no: string; application_status: string; requested_amount: string; legal_name: string; status: string;
@@ -14,6 +15,7 @@ interface Detail {
   close_result: { action: string; reason?: string; issued_units?: string; fully_funded?: boolean } | null; cancel_reason: string | null; raised_amount: string;
   subscriptions: { id: string; legal_name: string; units: string; amount: string; status: string; reserved_at: string | null }[];
   events: { from_status: string | null; to_status: string; note: string | null; at: string }[];
+  issuance: Issuance;
 }
 const pct = (d: string) => `${fa(Math.round(Number(d) * 1e4) / 100)}٪`;
 const REASON_FA: Record<string, string> = { below_target: "کمتر از مبلغ هدف (همه یا هیچ)", below_minimum: "کمتر از حداقل مبلغ انتشار", nothing_raised: "مبلغی جمع نشد" };
@@ -67,6 +69,7 @@ export default function SeriesPage() {
               <Card title="تاریخچه"><ul className="list">{[...s.events].reverse().map((e, i) => <li key={i}><span className="row"><Status kind="series" value={e.to_status} />{e.note && <span className="t-small t-muted">{e.note}</span>}</span><span className="t-small t-muted">{jdatetime(e.at)}</span></li>)}</ul></Card>
             </div>
             <div className="stack">
+              <IssuancePanel seriesId={s.id} status={s.status} closeResult={s.close_result} iss={s.issuance} reload={q.reload} />
               {officer && s.status === "draft" && (
                 <Card highlight title="ویرایش شرایط">
                   <SeriesTermsForm initial={s} requested={s.requested_amount} busy={save.busy} submitLabel="ذخیره" onSubmit={(b) => save.run(b)} />

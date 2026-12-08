@@ -22,3 +22,13 @@ export const SUB_FA: Record<string, [string, string]> = {
 };
 /** "0.24" → «۲۴٪» */
 export const ratePct = (r: string | undefined) => (r ? `${(Number(r) * 100).toLocaleString("fa-IR", { maximumFractionDigits: 2 })}٪` : "—");
+
+/** doc 09 S17–S20 */
+export interface Obligation { series_code: string; title: string; status: string; issue_date: string | null; maturity_date: string | null; issued_amount: string; due: string; repaid: string; remaining: string; applicant_rate: string; disbursement: { status: string; amount: string; completed_at: string | null } | null }
+export interface Portfolio {
+  holdings: { series_code: string; title: string; status: string; units: string; maturity_date: string | null; investor_rate: string; expected_payout: string | null }[];
+  minting: { series_code: string; units: string }[];
+  payouts: { series_code: string; kind: string; units: string; amount: string; at: string }[];
+}
+export const DISB_FA: Record<string, [string, string]> = { prepared: ["در حال آماده‌سازی", "info"], approved: ["تأیید شد", "info"], sent: ["ارسال به بانک", "warning"], completed: ["واریز شد", "success"], failed: ["ناموفق", "danger"], cancelled: ["لغو", "neutral"] };
+Object.assign(SERIES_FA, { issued: ["در حال صدور واحدها", "info"], active: ["فعال", "success"], matured: ["سررسید شد", "warning"], paid_out: ["تسویه شد", "success"], defaulted: ["نکول", "danger"] });
