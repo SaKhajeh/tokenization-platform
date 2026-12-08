@@ -11,7 +11,7 @@ interface W { id: string; legal_name: string; destination_iban: string; amount: 
 export default function Withdrawals() {
   const api = useApi();
   const stepUp = useStepUp();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const [status, setStatus] = useState("org_approved");
   const q = useQuery(`wd:${status}`, () => api.get<W[]>(`/admin/withdrawals?status=${status}`));
   const act = useAction(async (_k, w: W, action: "queue" | "fund-approve" | "send" | "reject") => {
@@ -38,10 +38,10 @@ export default function Withdrawals() {
                   <td>{jdatetime(w.created_at)}</td>
                   <td><Status kind="withdrawal" value={w.status} />{w.fail_reason && <div className="t-small field-error">{w.fail_reason}</div>}</td>
                   <td><div className="row">
-                    {w.status === "org_approved" && has("finance_officer") && <Button size="sm" onClick={() => act.run(w, "queue")}>بررسی و صف</Button>}
-                    {w.status === "finance_queued" && w.needs_fund_approval && has("fund_manager") && <Button size="sm" onClick={() => act.run(w, "fund-approve")}>تأیید مدیر</Button>}
-                    {(w.status === "internal_approved" || (w.status === "finance_queued" && !w.needs_fund_approval)) && has("finance_officer") && <Button size="sm" onClick={() => act.run(w, "send")}>ارسال</Button>}
-                    {["org_approved", "finance_queued"].includes(w.status) && has("finance_officer", "compliance_officer") && <Button size="sm" variant="ghost" onClick={() => act.run(w, "reject")}>رد</Button>}
+                    {w.status === "org_approved" && can("money.withdraw") && <Button size="sm" onClick={() => act.run(w, "queue")}>بررسی و صف</Button>}
+                    {w.status === "finance_queued" && w.needs_fund_approval && can("money.withdrawApprove") && <Button size="sm" onClick={() => act.run(w, "fund-approve")}>تأیید مدیر</Button>}
+                    {(w.status === "internal_approved" || (w.status === "finance_queued" && !w.needs_fund_approval)) && can("money.withdraw") && <Button size="sm" onClick={() => act.run(w, "send")}>ارسال</Button>}
+                    {["org_approved", "finance_queued"].includes(w.status) && can("money.withdraw") && <Button size="sm" variant="ghost" onClick={() => act.run(w, "reject")}>رد</Button>}
                   </div></td>
                 </tr>
               ))}</tbody>

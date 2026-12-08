@@ -5,7 +5,7 @@ import { useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Card, Chip, Empty, Tabs, jdate, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
-import { REQUEST_FA, SERVICE_FA, STAGE_ROLES, type ServiceKind } from "@/lib/services";
+import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type ServiceKind } from "@/lib/services";
 
 interface Row { id: string; request_no: string | null; service: ServiceKind; status: string; amount_rials: string | null; legal_name: string; updated_at: string }
 const REVIEW = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov"];
@@ -14,10 +14,10 @@ const AFTER = ["commitments", "contract"];
 /** Service requests (doc 09 S21–S24): my stage first, then every stage, then the company's side and the closed ones. */
 export default function ServiceRequests() {
   const api = useApi();
-  const { has } = useStaff();
+  const { can } = useStaff();
   const [tab, setTab] = useState<"mine" | "review" | "after" | "company" | "closed">("mine");
   const q = useQuery("service-requests", () => api.get<Row[]>("/admin/service-requests"));
-  const pick = (r: Row) => tab === "mine" ? (STAGE_ROLES[r.status] ?? []).some((x) => has(x))
+  const pick = (r: Row) => tab === "mine" ? !!STAGE_CAP[r.status] && can(STAGE_CAP[r.status])
     : tab === "review" ? REVIEW.includes(r.status) : tab === "after" ? AFTER.includes(r.status)
     : tab === "company" ? ["limit", "limit_short", "worksheet", "returned"].includes(r.status) : ["completed", "rejected", "cancelled"].includes(r.status);
   const rows = q.data?.filter(pick) ?? [];

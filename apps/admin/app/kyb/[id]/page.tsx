@@ -21,7 +21,7 @@ const FLAG_FA: Record<string, string> = {
 /** S-02 review: registry record next to the declared details; Jibit risk flags; decision with reason (FR-KYB-4). */
 export default function KybReview() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const { id } = useParams<{ id: string }>();
   const q = useQuery(`kyb:${id}`, () => api.get<Kyb>(`/admin/kyb/${id}`));
   const [reason, setReason] = useState("");
@@ -64,7 +64,7 @@ export default function KybReview() {
               ]} />
             </Card>
           </div>
-          {k.status === "in_review" && has("compliance_officer") ? (
+          {k.status === "in_review" && can("kyb.decide") ? (
             <Card title="تصمیم">
               <div className="stack">
                 <TextArea label="توضیح (برای رد یا درخواست اطلاعات الزامی است؛ برای متقاضی نمایش داده می‌شود)" value={reason} onValue={setReason} rows={3} />

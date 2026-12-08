@@ -8,6 +8,7 @@ import { FACILITY_ROUTES, RATE_KIND, SERVICES, SERVICE_FA, bnToRials, rialsToBn,
 
 interface Rules { version: number; band1: string; band2: string; midExcluded: FacilityRoute[]; caps: Partial<Record<FacilityRoute, { free: string; max: string }>>; visitReuseMonths?: number }
 interface RatesH { current: { version: number; bps: Record<ServiceKind, number> }; history: { version: number; bps: Record<ServiceKind, number>; note: string | null; created_at: string; by: string | null }[] }
+interface Change { id: string; kind: "service_rules" | "service_rates"; payload: any; note: string | null; status: string; proposed_by: string; proposed_by_name: string | null; proposed_at: string }
 interface RulesH { current: Rules; history: { version: number; rules: Rules; note: string | null; created_at: string; by: string | null }[] }
 const KIND_FA = { fee: "کارمزد", profit: "نرخ سود", annual_fee: "کارمزد سالانه" } as const;
 const pctOf = (bps: number) => String(bps / 100);
@@ -31,9 +32,10 @@ export default function ServiceRules() {
 
 function RulesTab() {
   const api = useApi();
-  const { has } = useStaff();
-  const can = has("credit_manager", "analyst");
+  const { can: cap } = useStaff();
+  const can = cap("param.rules");
   const q = useQuery("service-rules-h", () => api.get<RulesH>("/admin/service-rules/history"));
+  const pend = useQuery("param-changes", () => api.get<Change[]>("/admin/param-changes"));
   const [f, setF] = useState<{ b1: string; b2: string; mid: FacilityRoute[]; caps: Record<string, { free: string; max: string }>; months: string; note: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => {
@@ -42,16 +44,17 @@ function RulesTab() {
       caps: Object.fromEntries(Object.entries(r.caps).map(([k, c]) => [k, { free: rialsToBn(c!.free), max: rialsToBn(c!.max) }])) });
   }, [q.data]);
   const save = useAction(async () => {
-    await api.put("/admin/service-rules", {
+    const r = await api.put<{ pending?: boolean }>("/admin/service-rules", {
       band1: bnToRials(f!.b1), band2: bnToRials(f!.b2), midExcluded: f!.mid, visitReuseMonths: Number(f!.months) || 0, note: f!.note.trim() || null,
       caps: Object.fromEntries(Object.entries(f!.caps).filter(([, c]) => c.free && c.max).map(([k, c]) => [k, { free: bnToRials(c.free), max: bnToRials(c.max) }])),
     });
-    q.reload(); setToast("قواعد تازه ثبت شد");
+    q.reload(); setToast(r.pending ? "پیشنهاد ثبت شد؛ همکار دیگری باید آن را تأیید کند" : "قواعد تازه ثبت شد"); pend.reload();
   });
   if (!f) return <ErrorBanner error={q.error} />;
   const inp = (label: string, v: string, on: (v: string) => void) => <input className="input input-ltr" aria-label={label} value={v} disabled={!can} inputMode="decimal" onChange={(e) => on(e.target.value)} />;
   return (
     <div className="stack">
+      <Pending kind="service_rules" list={pend.data} reload={() => { pend.reload(); q.reload(); }} describe={(p: any) => `مرزها ${tomanShort(p.band1)} و ${tomanShort(p.band2)}؛ بدون ${(p.midExcluded ?? []).map((k: FacilityRoute) => SERVICE_FA[k]).join("، ") || "—"} میان دو مرز`} />
       <p className="t-small t-muted">طبق دستورالعمل صندوق نوآوری و شکوفایی. ارقام به میلیارد تومان است. هر تغییر نسخه‌ی تازه‌ای می‌سازد و فوراً در صفحه‌های شرکت و کنترل درخواست‌ها اعمال می‌شود.{can ? "" : " ویرایش با کارشناس ارزیابی یا مدیر اعتبارات است."}</p>
       <Card title={`بر اساس فروش سالانه — نسخه‌ی ${fa(q.data!.current.version)}`}>
         <div className="fieldset-grid">
@@ -90,22 +93,24 @@ function RulesTab() {
 function RatesTab() {
   const api = useApi();
   const stepUp = useStepUp();
-  const { has } = useStaff();
-  const can = has("fund_manager");
+  const { can: cap } = useStaff();
+  const can = cap("param.rates");
   const q = useQuery("service-rates", () => api.get<RatesH>("/admin/service-rates"));
+  const pend = useQuery("param-changes", () => api.get<Change[]>("/admin/param-changes"));
   const [f, setF] = useState<Record<string, string> | null>(null);
   const [note, setNote] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   useEffect(() => { if (q.data) setF(Object.fromEntries(SERVICES.map((s) => [s, pctOf(q.data!.current.bps[s] ?? 0)]))); }, [q.data]);
   const save = useAction(async () => {
     const body = { bps: Object.fromEntries(SERVICES.map((s) => [s, bpsOf(f![s])])), note: note.trim() || null };
-    await stepUp("PUT", "/admin/service-rates", body, { title: "ثبت نرخ‌های تازه" });
-    setNote(""); q.reload(); setToast("نرخ‌های تازه ثبت شد");
+    const r = await stepUp<{ pending?: boolean }>("PUT", "/admin/service-rates", body, { title: "ثبت نرخ‌های تازه" });
+    setNote(""); q.reload(); pend.reload(); setToast(r?.pending ? "پیشنهاد ثبت شد؛ همکار دیگری باید آن را تأیید کند" : "نرخ‌های تازه ثبت شد");
   });
   if (!f) return <ErrorBanner error={q.error} />;
   const bad = SERVICES.some((s) => !(bpsOf(f[s]) >= 0 && bpsOf(f[s]) <= 10000));
   return (
     <div className="stack">
+      <Pending kind="service_rates" list={pend.data} reload={() => { pend.reload(); q.reload(); }} describe={(p: any) => SERVICES.map((x) => `${SERVICE_FA[x]} ${fa(p.bps[x] / 100)}٪`).join("، ")} />
       <p className="t-small t-muted">فقط مدیرعامل صندوق تعیین می‌کند (با رمز یکبارمصرف). نرخ هر خدمت در صفحه‌ی همان خدمت به شرکت نمایش داده می‌شود. کارمزد ارزیابی پرونده در «تعرفه و روش محاسبه» است.</p>
       <Card title={`نرخ‌ها — نسخه‌ی ${fa(q.data!.current.version)}`}>
         <table className="table rules-table">
@@ -135,6 +140,26 @@ function History({ rows }: { rows: { version: number; note: string | null; creat
       <ul className="list">{rows.map((h) => (
         <li key={h.version}><span>نسخه‌ی {fa(h.version)}</span><span className="grow t-small">{h.text}{h.note ? ` — ${h.note}` : ""}</span><span className="t-small t-muted">{h.by ?? ""} {jdatetime(h.created_at)}</span></li>
       ))}</ul>
+    </Card>
+  );
+}
+
+/** A proposed change waiting for a second approver (doc 09 S29, "param2"): another owner approves or rejects it with OTP. */
+function Pending({ kind, list, reload, describe }: { kind: Change["kind"]; list: Change[] | undefined; reload: () => void; describe: (p: any) => string }) {
+  const stepUp = useStepUp();
+  const { me } = useStaff();
+  const c = list?.find((x) => x.kind === kind && x.status === "pending");
+  const decide = useAction(async (idem, approve: boolean) => { await stepUp("POST", `/admin/param-changes/${c!.id}/decision`, { approve }, { idem, title: approve ? "تأیید تغییر" : "رد تغییر" }); reload(); });
+  if (!c) return null;
+  const mine = c.proposed_by === me?.id;
+  return (
+    <Card title="تغییر در انتظار تأیید کارمند دوم" highlight>
+      <p>{describe(c.payload)}{c.note ? ` — ${c.note}` : ""}</p>
+      <p className="t-small t-muted">پیشنهاد {c.proposed_by_name ?? ""} در {jdatetime(c.proposed_at)}</p>
+      <ErrorBanner error={decide.error} />
+      {mine ? <p className="t-small t-muted">پیشنهاد شماست؛ همکار دیگری که مالک این پارامتر است باید آن را تأیید کند.</p> : (
+        <div className="row"><Button busy={decide.busy} onClick={() => decide.run(true)}>تأیید و اعمال</Button><Button variant="outline" busy={decide.busy} onClick={() => decide.run(false)}>رد</Button></div>
+      )}
     </Card>
   );
 }

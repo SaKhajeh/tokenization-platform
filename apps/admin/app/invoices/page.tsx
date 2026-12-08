@@ -12,7 +12,7 @@ const POINT_FA: Record<string, string> = { case_submission: "کارمزد ارز
 export default function Invoices() {
   const api = useApi();
   const stepUp = useStepUp();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const [status, setStatus] = useState("issued");
   const q = useQuery(`inv:${status}`, () => api.get<Inv[]>(`/admin/invoices?status=${status}`));
   const [reason, setReason] = useState<Record<string, string>>({});
@@ -38,7 +38,7 @@ export default function Invoices() {
                   <td>{i.policy_version?.toLocaleString("fa-IR") ?? "—"}</td>
                   <td>{jdatetime(i.issued_at)}</td>
                   <td><Status kind="invoice" value={i.status} />{i.closed_reason && <div className="t-small t-muted">{i.closed_reason}</div>}</td>
-                  {status === "issued" && has("fund_manager") && (
+                  {status === "issued" && can("fees.waive") && (
                     <td><div className="row">
                       <input className="input" style={{ minHeight: 36, width: 180 }} placeholder="دلیل" aria-label="دلیل بخشودن" value={reason[i.id] ?? ""} onChange={(e) => setReason({ ...reason, [i.id]: e.target.value })} />
                       <Button size="sm" disabled={(reason[i.id] ?? "").trim().length < 5} onClick={() => waive.run(i)}>بخشودن</Button>

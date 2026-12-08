@@ -24,7 +24,7 @@ const REASON_FA: Record<string, string> = { below_target: "کمتر از مبل�
 export default function SeriesPage() {
   const api = useApi();
   const { id } = useParams<{ id: string }>();
-  const { me, has } = useStaff();
+  const { me, has, can } = useStaff();
   const q = useQuery(`series:${id}`, () => api.get<Detail>(`/admin/series/${id}`));
   const [note, setNote] = useState("");
   const save = useAction(async (_k, b: SeriesBody) => { await api.patch(`/admin/series/${id}`, b); q.reload(); });
@@ -33,7 +33,7 @@ export default function SeriesPage() {
     setNote(""); q.reload();
   });
   const s = q.data;
-  const officer = has("tokenisation_officer"), fm = has("fund_manager");
+  const officer = can("series.prepare"), fm = can("series.publish");
   const self = s && (s.prepared_by === me?.id || s.submitted_by === me?.id);
   return (
     <Shell title={s ? <h1 className="t-h1">فرصت <span className="ltr">{s.series_code}</span></h1> : "فرصت"} action={s ? <Status kind="series" value={s.status} /> : null}>

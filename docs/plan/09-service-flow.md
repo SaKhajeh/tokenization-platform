@@ -138,7 +138,7 @@ Staff administration (S29): `GET me/access` (capabilities, own roles, whom I sub
 | 4b | Consultation: booking on the Solar Hijri calendar, the fund's confirmation, holidays (S27) | **done** (2026-12-08) |
 | 4c | VP letters (Vice Presidency for Science and Technology) and improver tasks (S28) | **done** (2026-12-08) |
 | 5a | Staff administration API (S29): matrix over every staff route, custom roles, suspension, substitutes, chains and escalation, separation-of-duty settings, second approver for parameters | **done** (2026-12-08) |
-| 5b | Staff administration screens; the staff app's menu and buttons from the capabilities | |
+| 5b | Staff administration screens; the staff app's menu and buttons from the capabilities (S29) | **done** (2026-12-08) |
 | 6 | Browser walk-through and documents | |
 
 ### Company app (phase 2)
@@ -169,6 +169,7 @@ for the approver is a next step.
 | `/inquiries`, `/inquiries/[id]` | Ghazal inquiries by state; one inquiry: the company's request, Ghazal recorded by hand, the routes to open with ceilings (billion toman, prefilled from the rules; routes the rules exclude are locked) and the message, or decline | analyst, credit manager (fund manager, auditor read) |
 | `/service-requests`, `/service-requests/[id]` | Requests: «کار من», in review, commitments and contract, with the company, closed; one request: letter and worksheet, the limit, the stage's action, items to fix, each stage's result, history | by stage (analyst · technical expert · credit manager · fund manager) |
 | `/vp-letters`, `/vp-letters/[id]` | VP letters: what needs the fund, in progress, all, register a new one; one letter: the letter, the path, the short case and the improver to approve or return, the rejection notice, cancel | analyst, credit manager (fund manager, compliance, auditor read) |
+| `/access` | Staff administration (S29): staff with several roles, add by mobile, suspend; the permission matrix with custom roles (changed cells marked); substitutes with the delegation letter; chains (role and deadline per step, back to default); parameters with their owners; separation-of-duty rules. The menu and the pages' buttons follow the person's capabilities; a substitute sees whom they stand in for; an escalated task is marked on the dashboard; a rules or rates change waiting for a second approver shows on «قواعد و نرخ خدمات» | super admin, fund manager |
 | `/consultations` | Consultations waiting, upcoming, past; confirm (you become the consultant), cancel with a reason, held or missed; holidays (add, rename, delete; bookings on a new holiday are shown) | experts; holidays: super admin, fund manager, credit manager |
 | `/service-rules` | Rules (bands, excluded routes, caps, visit reuse months) and rates (per service, with OTP), each with its history | rules: analyst, credit manager; rates: fund manager |
 

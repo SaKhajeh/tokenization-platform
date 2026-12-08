@@ -24,7 +24,7 @@ const three = (x: string) => /^(0\.\d{1,3}|1(\.0{1,3})?)$/.test(latin(x)) && Num
 /** S-11: screening (checklist, return items) and the limit check against the company's credit limit (doc 07 §9). */
 export default function ApplicationReview() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const { id } = useParams<{ id: string }>();
   const q = useQuery(`app:${id}`, () => api.get<AppDetail>(`/admin/applications/${id}`));
   const a = q.data;
@@ -61,7 +61,7 @@ export default function ApplicationReview() {
     const r = await api.post(`/admin/applications/${id}/limit-check`, { ra: Number(latin(rr.ra)), re: Number(latin(rr.re)), reason: rr.reason.trim() });
     setResult(r); q.reload(); lim.reload();
   });
-  const analyst = has("analyst");
+  const analyst = can("apps.review");
   // project ceiling for the request's service and collateral (as the server computes it, D-C40)
   const preview = (() => {
     if (!lim.data || !a || !three(rr.ra) || !three(rr.re)) return null;
@@ -138,7 +138,7 @@ export default function ApplicationReview() {
                 </Card>
               )}
               {result && (result.fits ? <Banner tone="success">در سقف است؛ درخواست به بررسی دقیق رفت.</Banner> : <Banner tone="warning">بیش از سقف طرح ({toman(result.project_ceiling)}) به اندازه‌ی {toman(result.shortfall)}. درخواست در همین مرحله می‌ماند.</Banner>)}
-              {has("fund_manager") && a.status === "due_diligence" && (
+              {can("apps.committee") && a.status === "due_diligence" && (
                 <Card highlight title="تصمیم کمیته">
                   <div className="stack">
                     <p className="t-small t-muted">تصویب، مبلغ را دوباره با حد اعتباری شرکت می‌سنجد و از حد کسر می‌کند؛ سپس کارشناس توکن‌سازی شرایط انتشار را تهیه می‌کند.</p>
@@ -151,7 +151,7 @@ export default function ApplicationReview() {
                   </div>
                 </Card>
               )}
-              {has("tokenisation_officer") && ["approved", "approved_with_conditions"].includes(a.status) && (
+              {can("series.prepare") && ["approved", "approved_with_conditions"].includes(a.status) && (
                 <Card highlight title="تهیه‌ی شرایط انتشار">
                   <ErrorBanner error={prepare.error} />
                   <SeriesTermsForm requested={a.requested_amount} initial={{ title: a.initiative.title, summary: a.initiative.description, terms: undefined as any }} busy={prepare.busy} submitLabel="ثبت پیش‌نویس شرایط" onSubmit={(b) => prepare.run(b)} />

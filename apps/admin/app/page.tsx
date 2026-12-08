@@ -5,11 +5,13 @@ import { Card, Empty, Status, jdate, jdatetime } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 
-interface Task { id: string; title: string; linked_type: string | null; linked_id: string | null; assignee_role: string | null; priority: string; status: string; due_date: string | null; created_at: string }
+interface Task { id: string; title: string; linked_type: string | null; linked_id: string | null; assignee_role: string | null; priority: string; status: string; due_date: string | null; created_at: string; escalated_at?: string | null }
 interface Note { id: string; body: string; case_id?: string; case_no?: string; created_at: string; [k: string]: any }
 
 const LINK: Record<string, (id: string) => string> = {
   kyb_case: (id) => `/kyb/${id}`, case: (id) => `/cases/${id}`, application: (id) => `/applications/${id}`, withdrawal: () => "/withdrawals", bank_account: () => "/bank",
+  service_request: (id) => `/service-requests/${id}`, service_inquiry: (id) => `/inquiries/${id}`, vp_letter: (id) => `/vp-letters/${id}`, consultation: () => "/consultations",
+  investment_request: () => "/investments", series: (id) => `/series/${id}`,
 };
 
 /** S-01: the staff member's queue (tasks for their roles) and internal notes addressed to them. */
@@ -37,7 +39,7 @@ export default function Dashboard() {
                 return (
                   <tr key={t.id}>
                     <td>{href ? <Link href={href}>{t.title}</Link> : t.title}</td>
-                    <td>{t.priority === "p0" ? <span className="chip chip-danger">فوری</span> : t.priority === "p1" ? <span className="chip chip-warning">بالا</span> : <span className="chip chip-neutral">عادی</span>}</td>
+                    <td>{t.priority === "p0" ? <span className="chip chip-danger">فوری</span> : t.priority === "p1" ? <span className="chip chip-warning">بالا</span> : <span className="chip chip-neutral">عادی</span>}{t.escalated_at ? <span className="chip chip-danger" style={{ marginInlineStart: 4 }}>ارجاع پس از مهلت</span> : null}</td>
                     <td style={t.due_date && new Date(t.due_date) < new Date() ? { color: "var(--danger-700)" } : undefined}>{jdate(t.due_date)}</td>
                     <td><Status kind="task" value={t.status} /></td>
                   </tr>

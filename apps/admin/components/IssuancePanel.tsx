@@ -25,12 +25,12 @@ const WF: Record<string, string> = { fund_first: "اول سهم صندوق", inv
  */
 export function IssuancePanel({ seriesId, status, closeResult, iss, reload }: { seriesId: string; status: string; closeResult: { action: string } | null; iss: Issuance; reload: () => void }) {
   const api = useApi();
-  const { me, has } = useStaff();
+  const { me, has, can } = useStaff();
   const [acct, setAcct] = useState(iss.applicant_accounts[0]?.id ?? "");
   const [reason, setReason] = useState("");
   const [final, setFinal] = useState(false);
   const act = useAction(async (idem, path: string, body: object = {}) => { await api.post(path, body, { idem }); setReason(""); reload(); });
-  const fm = has("fund_manager"), fin = has("finance_officer");
+  const fm = can("payout.approve", "series.publish"), fin = can("payout.prepare");
   const live = iss.disbursements.find((d) => ["prepared", "approved", "sent", "completed"].includes(d.status));
   const openRun = iss.payout_runs.find((r) => r.status === "prepared");
   const short = iss.due ? BigInt(iss.due) - BigInt(iss.repaid) : 0n;

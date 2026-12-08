@@ -55,3 +55,7 @@
 .stage-actions .row { flex-wrap: wrap; }
 .pills { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 6px 0; }
 .fieldset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px 16px; align-items: start; }
+.table.perm td, .table.perm th { text-align: center; white-space: nowrap; font-size: 13px; }
+.table.perm td:first-child, .table.perm th:first-child { text-align: start; white-space: normal; min-width: 220px; }
+.table.perm td.changed { background: #fff6d6; }
+.stack-sm { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }

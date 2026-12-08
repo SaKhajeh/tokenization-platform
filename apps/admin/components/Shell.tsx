@@ -6,31 +6,33 @@ import { useApi } from "@tp/client/react";
 import { Banner, Button, STAFF_ROLE_FA } from "@tp/ui";
 import { useStaff } from "@/lib/me";
 
-type Item = [href: string, label: string, roles: string[]];
+type Item = [href: string, label: string, caps: string[]];
+/** The menu follows the permission matrix (doc 09 S29): an item shows when the person holds one of its capabilities. */
 const NAV: [string | null, Item[]][] = [
   [null, [["/", "داشبورد", []]]],
   ["صف‌ها", [
-    ["/kyb", "احراز هویت سازمان‌ها", ["compliance_officer", "super_admin", "auditor"]],
-    ["/bank", "حساب‌های بانکی", ["compliance_officer", "super_admin", "auditor"]],
-    ["/withdrawals", "برداشت‌ها", ["finance_officer", "fund_manager", "compliance_officer", "super_admin", "auditor"]],
-    ["/deposits", "واریزهای در انتظار", ["compliance_officer", "finance_officer", "super_admin", "auditor"]],
-    ["/tickets", "تیکت‌ها", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "finance_officer", "tokenisation_officer", "super_admin", "auditor"]],
+    ["/kyb", "احراز هویت سازمان‌ها", ["kyb.decide"]],
+    ["/bank", "حساب‌های بانکی", ["kyb.decide"]],
+    ["/withdrawals", "برداشت‌ها", ["money.view"]],
+    ["/deposits", "واریزهای در انتظار", ["money.deposits"]],
+    ["/tickets", "تیکت‌ها", ["tickets"]],
   ]],
   ["اعتبارسنجی", [
-    ["/cases", "پرونده‌های اعتباری", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "auditor", "super_admin"]],
-    ["/applications", "درخواست‌های تأمین مالی جمعی", ["analyst", "fund_manager", "tokenisation_officer", "auditor", "super_admin"]],
+    ["/cases", "پرونده‌های اعتباری", ["cases.view"]],
+    ["/applications", "درخواست‌های تأمین مالی جمعی", ["apps.view"]],
   ]],
   ["خدمات", [
-    ["/inquiries", "استعلام غزال", ["analyst", "credit_manager", "fund_manager", "auditor"]],
-    ["/service-requests", "درخواست‌های خدمات", ["analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor"]],
-    ["/vp-letters", "معرفی‌نامه‌های معاونت", ["analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor"]],
-    ["/consultations", "مشاوره و تقویم", ["analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer", "super_admin", "auditor"]],
-    ["/service-rules", "قواعد و نرخ خدمات", ["analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor"]],
+    ["/inquiries", "استعلام غزال", ["inq.view"]],
+    ["/service-requests", "درخواست‌های خدمات", ["sr.view"]],
+    ["/vp-letters", "معرفی‌نامه‌های معاونت", ["vp.view"]],
+    ["/consultations", "مشاوره و تقویم", ["consult.view", "param.calendar"]],
+    ["/service-rules", "قواعد و نرخ خدمات", ["param.rules", "param.rates", "param.view"]],
   ]],
-  ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["tokenisation_officer", "fund_manager", "credit_manager", "auditor"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["tokenisation_officer", "fund_manager", "compliance_officer", "finance_officer", "auditor"]]]],
-  ["مالی", [["/invoices", "صورتحساب‌ها", ["fund_manager", "finance_officer", "auditor", "super_admin"]]]],
-  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["fund_manager", "analyst", "finance_officer", "auditor", "super_admin"]],
-    ["/ops", "عملیات و ممیزی", ["finance_officer", "tokenisation_officer", "auditor", "super_admin"]]]],
+  ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["inv.view"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["series.view"]]]],
+  ["مالی", [["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
+  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]],
+    ["/ops", "عملیات و ممیزی", ["chain.ops", "money.view", "jobs.run"]],
+    ["/access", "کاربران، نقش‌ها و زنجیره‌ها", ["admin.users"]]]],
 ];
 
 /** Staff layout: sign-in gate, staff-only gate, role-filtered sidebar. */
@@ -38,7 +40,7 @@ export function Shell({ title, action, children }: { title?: ReactNode; action?:
   const api = useApi();
   const router = useRouter();
   const path = usePathname();
-  const { me, loading, has } = useStaff();
+  const { me, access, loading, can } = useStaff();
   useEffect(() => { if (!api.signedIn) router.replace(`/login?next=${encodeURIComponent(path)}`); }, [api.signedIn, router, path]);
   if (!api.signedIn || loading || !me) return <div className="auth"><span style={{ color: "#fff" }}>در حال بارگذاری…</span></div>;
   if (!me.staff_roles.length) return (
@@ -53,7 +55,7 @@ export function Shell({ title, action, children }: { title?: ReactNode; action?:
       <aside className="side" aria-label="منوی پنل">
         <div className="brand">پنل صندوق پژوهش و فناوری</div>
         {NAV.map(([group, items]) => {
-          const visible = items.filter(([, , roles]) => !roles.length || has(...roles));
+          const visible = items.filter(([, , caps]) => !caps.length || can(...caps));
           if (!visible.length) return null;
           return (
             <div key={group ?? "root"}>
@@ -64,7 +66,8 @@ export function Shell({ title, action, children }: { title?: ReactNode; action?:
         })}
         <div className="who">
           <div style={{ color: "#fff" }}>{me.full_name ?? <span className="ltr">{me.mobile}</span>}</div>
-          <div>{me.staff_roles.map((r) => STAFF_ROLE_FA[r] ?? r).join("، ")}</div>
+          <div>{(access?.own_roles ?? me.staff_roles).map((r) => STAFF_ROLE_FA[r] ?? r).join("، ")}</div>
+          {!!access?.acting_for.length && <div style={{ color: "#ffd88a" }}>جانشین: {access.acting_for.map((a) => a.roles.map((r) => STAFF_ROLE_FA[r] ?? r).join("، ")).join(" · ")}</div>}
           <button className="btn btn-ghost btn-sm" style={{ color: "#dbe5fb", paddingInline: 0 }} onClick={async () => { await api.logout(); router.replace("/login"); }}>خروج</button>
         </div>
       </aside>

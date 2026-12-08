@@ -8,7 +8,7 @@ import { BUYER_FA, DOC_FA, FIELD_FA, PREDEFENSE, type BuyerState, type Worksheet
 import { Shell } from "@/components/Shell";
 import { WorksheetView } from "@/components/WorksheetView";
 import { useStaff } from "@/lib/me";
-import { REQUEST_FA, SERVICE_FA, STAGE_ROLES, type FacilityRoute, type ServiceKind } from "@/lib/services";
+import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type FacilityRoute, type ServiceKind } from "@/lib/services";
 
 interface Detail {
   id: string; request_no: string | null; service: ServiceKind; status: string; worksheet: Worksheet; amount: string; letter_amount: string | null; subject: string | null;
@@ -51,7 +51,7 @@ function Issues({ w, value, onValue }: { w: Worksheet; value: Issue[]; onValue: 
 export default function ServiceRequest() {
   const api = useApi();
   const { id } = useParams<{ id: string }>();
-  const { has } = useStaff();
+  const { can } = useStaff();
   const q = useQuery(`sr:${id}`, () => api.get<Detail>(`/admin/service-requests/${id}`));
   const [toast, setToast] = useState<string | null>(null);
   const [f, setF] = useState({ outcome: "pass", note: "", ra: "", re: "", reason: "", reuse: true, visit_date: today(), findings: "", meeting_on: today(), decision: "approve", approved: "", coll: [] as string[], collOther: "", commitments: "", conditions: "", innovOk: "yes", letter_no: "", rejectReason: "" });
@@ -66,7 +66,7 @@ export default function ServiceRequest() {
   const d = q.data;
   if (!d) return <Shell title="درخواست خدمت"><ErrorBanner error={q.error} /></Shell>;
   const st = d.status === "submitted" ? "screening" : d.status;
-  const mine = (STAGE_ROLES[d.status] ?? []).some((r) => has(r));
+  const mine = !!STAGE_CAP[d.status] && can(STAGE_CAP[d.status]);
   const pre = d.service !== "guarantee" && PREDEFENSE[d.service as FacilityRoute];
   const lim = d.limit_staff;
   const rv = d.review ?? {};

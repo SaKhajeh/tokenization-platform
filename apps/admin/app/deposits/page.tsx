@@ -17,7 +17,7 @@ const REASON_FA: Record<string, string> = {
  */
 export default function HeldDeposits() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const [f, setF] = useState("suspense");
   const q = useQuery(`lines:${f}`, () => api.get<Line[]>(`/admin/deposits/lines?status=${f}`));
   const [why, setWhy] = useState<Record<string, string>>({});
@@ -40,7 +40,7 @@ export default function HeldDeposits() {
                   <span className="t-small t-muted">پیگیری جیبیت <span className="ltr">{l.jibit_reference_number}</span> — {jdatetime(l.bank_timestamp)}</span>
                   {l.decision_reason && <span className="t-small" style={{ color: "var(--warning-700)" }}>{REASON_FA[l.decision_reason] ?? (l.decision_reason.startsWith("kyt_") ? `استعلام جیبیت هویت واریزکننده را تأیید نکرد (${l.kyt_status})` : l.decision_reason)}</span>}
                 </div>
-                {l.status === "suspense" && has("compliance_officer") ? (
+                {l.status === "suspense" && can("money.deposits") ? (
                   <div className="stack-sm" style={{ minWidth: 280 }}>
                     <TextInput label="دلیل تصمیم" value={why[l.id] ?? ""} onValue={(v) => setWhy({ ...why, [l.id]: v })} />
                     <div className="row">

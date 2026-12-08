@@ -17,8 +17,8 @@ const TONE: Record<VpStatus, "info" | "warning" | "success" | "danger" | "neutra
 export default function VpLetters() {
   const api = useApi();
   const router = useRouter();
-  const { has } = useStaff();
-  const can = has("analyst", "credit_manager");
+  const { has, can: cap } = useStaff();
+  const can = cap("vp.letters");
   const [tab, setTab] = useState<"todo" | "live" | "all" | "new">("todo");
   const q = useQuery("vp-letters", () => api.get<Row[]>("/admin/vp-letters"));
   const [f, setF] = useState({ national_id: "", letter_no: "", letter_date: "", service: "growth", amount: "", mode: "limit", improver: false, improver_note: "", doc: "", docName: "" });

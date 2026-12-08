@@ -14,6 +14,7 @@ Same design system and client as `apps/web`; sessions are separate. `/api/v1/*` 
 | `/inquiries`, `/inquiries/[id]` | Ghazal inquiries: record Ghazal by hand, open routes with ceilings or decline (doc 09 S2) | analyst, credit manager |
 | `/service-requests`, `/service-requests/[id]` | Service requests and the worksheet review: screening, limit check, visit, pre-defense, committee, Innovation Fund, contract (doc 09 S21–S26) | by stage |
 | `/vp-letters`, `/vp-letters/[id]` | VP letters: register, short case, improver, rejection notice (doc 09 S28) | analyst, credit manager |
+| `/access` | Staff administration: staff, roles, permission matrix, substitutes, chains, parameters, separation of duties (doc 09 S29) | super admin, fund manager |
 | `/consultations` | Consultations (confirm, cancel, held or missed) and holidays (doc 09 S27) | experts; holidays: super admin, fund manager, credit manager |
 | `/service-rules` | Service rules and rates, with history (doc 09 S4, S25) | analyst, credit manager; rates: fund manager |
 | `/investments` | Investment requests: more documents, credit scoring, crowdfunding (fund manager only) or reject (doc 09 S13) | tokenisation officer, fund manager |

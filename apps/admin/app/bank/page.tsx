@@ -10,7 +10,7 @@ interface Pending { id: string; iban: string; bank_name: string | null; owner_na
 /** S-03: IBANs whose owner did not match the company automatically — never auto-verified (FR-BANK-2). */
 export default function BankExceptions() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const q = useQuery("bank-pending", () => api.get<Pending[]>("/admin/bank-accounts/pending"));
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const review = useAction(async (_k, id: string, approved: boolean) => { await api.post(`/admin/bank-accounts/${id}/review`, { approved, reason: reasons[id].trim() }); q.reload(); });
@@ -26,7 +26,7 @@ export default function BankExceptions() {
                 <span className="ltr">{a.iban}</span>
                 <span className="t-small t-muted">صاحب حساب طبق بانک: {(a.owner_names ?? []).join("، ") || "—"} — {a.bank_name ?? ""} — {jdatetime(a.created_at)}</span>
               </div>
-              {has("compliance_officer") && (
+              {can("kyb.decide") && (
                 <div className="stack-sm" style={{ minWidth: 260 }}>
                   <TextInput label="دلیل تصمیم" value={reasons[a.id] ?? ""} onValue={(v) => setReasons({ ...reasons, [a.id]: v })} />
                   <div className="row">

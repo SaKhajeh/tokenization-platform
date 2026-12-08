@@ -23,8 +23,8 @@ const KIND = Object.fromEntries(IMPROVER_KINDS);
 export default function VpLetter() {
   const api = useApi();
   const { id } = useParams<{ id: string }>();
-  const { has } = useStaff();
-  const can = has("analyst", "credit_manager");
+  const { has, can: cap } = useStaff();
+  const can = cap("vp.letters");
   const q = useQuery(`vp:${id}`, () => api.get<Detail>(`/admin/vp-letters/${id}`));
   const [note, setNote] = useState("");
   const [impNote, setImpNote] = useState("");
@@ -97,7 +97,7 @@ export default function VpLetter() {
               <Check checked={nn.sent} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, sent: v })}>رد درخواست را از طریق «سامانه‌ی خدمت» به معاونت علمی و فناوری اعلام کردم</Check>
               <TextInput label="شماره‌ی نامه در سامانه‌ی خدمت" value={nn.ref} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, ref: v })} />
               <ErrorBanner error={post.error} />
-              {d.notice.closed_at ? <Chip tone="success">انجام شد — {jdatetime(d.notice.closed_at)}</Chip> : has("analyst", "credit_manager", "fund_manager") && (
+              {d.notice.closed_at ? <Chip tone="success">انجام شد — {jdatetime(d.notice.closed_at)}</Chip> : cap("vp.notice") && (
                 <div className="row">
                   <Button busy={post.busy} disabled={!(nn.signed && nn.sent && nn.ref.trim())} onClick={() => post.run("notice", { signed: nn.signed, sent: nn.sent, ref: nn.ref.trim() }, "وظیفه بسته شد")}>بستن وظیفه</Button>
                   <Button variant="ghost" busy={post.busy} onClick={() => post.run("notice", { signed: nn.signed, sent: nn.sent, ref: nn.ref.trim() || null }, "ذخیره شد")}>ذخیره</Button>

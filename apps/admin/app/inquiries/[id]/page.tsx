@@ -23,10 +23,10 @@ const DEFAULT_MSG = "اطلاعات شرکت در سامانه‌ی غزال ب�
 export default function Inquiry() {
   const api = useApi();
   const { id } = useParams<{ id: string }>();
-  const { has } = useStaff();
+  const { has, can: cap } = useStaff();
   const q = useQuery(`inquiry:${id}`, () => api.get<Detail>(`/admin/service-inquiries/${id}`));
   const d = q.data;
-  const can = has("analyst", "credit_manager") && d?.status === "submitted";
+  const can = cap("inq.ghazal") && d?.status === "submitted";
   const [g, setG] = useState({ kb: KB_OPTS[1][0], kb_valid_to: "", products: "", stage: STAGE_OPTS[2][0], sales: "", remarks: "" });
   const [op, setOp] = useState<Record<string, { on: boolean; bn: string; note: string }>>({});
   const [msg, setMsg] = useState(DEFAULT_MSG);

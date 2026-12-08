@@ -15,7 +15,7 @@ const STAGE: Record<string, string> = { idea: "ایده", prototype: "نمونه
  */
 export default function Investments() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const [tab, setTab] = useState<"open" | "all">("open");
   const q = useQuery("investments", () => api.get<Inv[]>("/admin/investment-requests"));
   const [sel, setSel] = useState<string | null>(null);
@@ -24,7 +24,7 @@ export default function Investments() {
   const decide = useAction(async (idem) => { await api.post(`/admin/investment-requests/${sel}/decision`, { decision: dec, note: note.trim() }, { idem }); setNote(""); setSel(null); q.reload(); });
   const rows = q.data?.filter((x) => tab === "all" || x.status === "submitted") ?? [];
   const cur = q.data?.find((x) => x.id === sel);
-  const opts: [string, string][] = [["more_docs", "مدارک بیشتر"], ["scoring", "ارجاع به اعتبارسنجی"], ...(has("fund_manager") ? [["crowdfunding", "انتخاب برای تأمین مالی جمعی"] as [string, string]] : []), ["rejected", "رد"]];
+  const opts: [string, string][] = [["more_docs", "مدارک بیشتر"], ["scoring", "ارجاع به اعتبارسنجی"], ...(has("fund_manager") && can("inv.decide") ? [["crowdfunding", "انتخاب برای تأمین مالی جمعی"] as [string, string]] : []), ["rejected", "رد"]];
   return (
     <Shell title="درخواست‌های سرمایه‌گذاری">
       <div className="stack">

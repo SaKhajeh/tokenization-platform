@@ -19,7 +19,7 @@ const when = (r: { date: string; slot: ConsultSlot }) => `${WEEKDAY_FA[persianWe
 /** Consultations (doc 09 S27): confirm a requested slot (you become the consultant), cancel with a reason, record the meeting; the holidays. */
 export default function Consultations() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can: cap } = useStaff();
   const [tab, setTab] = useState<"requested" | "confirmed" | "past" | "holidays">("requested");
   const q = useQuery(tab === "holidays" ? null : "consultations", () => api.get<Row[]>("/admin/consultations"));
   const [sel, setSel] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export default function Consultations() {
     await api.post(`/admin/consultations/${id}/${path}`, body, { idem });
     setSel(null); setText(""); q.reload(); setToast("ثبت شد");
   });
-  const can = has("analyst", "technical_expert", "credit_manager", "fund_manager", "tokenisation_officer");
+  const canAct = cap("consult.act");
   const rows = (q.data ?? []).filter((r) => tab === "past" ? !["requested", "confirmed"].includes(r.status) : r.status === tab);
   return (
     <Shell title="مشاوره و تقویم">
@@ -49,7 +49,7 @@ export default function Consultations() {
                   {r.note && <div className="t-small">«{r.note}»</div>}
                   {(r.staff_note || r.outcome_note || r.cancel_reason) && <div className="t-small t-muted">{r.cancel_reason ?? r.outcome_note ?? r.staff_note}</div>}
                 </div>
-                {can && ["requested", "confirmed"].includes(r.status) && sel !== r.id && <Button size="sm" variant="outline" onClick={() => { setSel(r.id); setText(""); }}>اقدام</Button>}
+                {canAct && ["requested", "confirmed"].includes(r.status) && sel !== r.id && <Button size="sm" variant="outline" onClick={() => { setSel(r.id); setText(""); }}>اقدام</Button>}
               </div>
               {sel === r.id && (
                 <div className="stack" style={{ marginTop: 10 }}>
@@ -76,8 +76,8 @@ export default function Consultations() {
 
 function Holidays() {
   const api = useApi();
-  const { has } = useStaff();
-  const can = has("super_admin", "fund_manager", "credit_manager");
+  const { can: cap } = useStaff();
+  const canEdit = cap("param.calendar");
   const q = useQuery("holidays", () => api.get<{ date: string; title: string }[]>("/admin/holidays"));
   const [f, setF] = useState({ date: "", title: "" });
   const [affected, setAffected] = useState<{ consult_no: string; legal_name: string }[] | null>(null);
@@ -93,10 +93,10 @@ function Holidays() {
       {affected && affected.length > 0 && <Banner tone="warning">در این روز قرار مشاوره ثبت شده است: {affected.map((a) => `${a.consult_no} (${a.legal_name})`).join("، ")}. این قرارها را با شرکت جابه‌جا یا لغو کنید.</Banner>}
       <Card title="تعطیلات رسمی">
         <ul className="list">{(q.data ?? []).map((h) => (
-          <li key={h.date}><span>{WEEKDAY_FA[persianWeekday(h.date)]} {jdate(h.date)}</span><span className="grow">{h.title}</span>{can && <Button size="sm" variant="ghost" onClick={() => del.run(h.date)}>حذف</Button>}</li>
+          <li key={h.date}><span>{WEEKDAY_FA[persianWeekday(h.date)]} {jdate(h.date)}</span><span className="grow">{h.title}</span>{canEdit && <Button size="sm" variant="ghost" onClick={() => del.run(h.date)}>حذف</Button>}</li>
         ))}</ul>
       </Card>
-      {can && (
+      {canEdit && (
         <Card title="افزودن یا جابه‌جایی">
           <div className="fieldset-grid">
             <JalaliDateInput label="روز" value={f.date} onValue={(v) => setF({ ...f, date: v })} />

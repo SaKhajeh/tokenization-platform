@@ -19,7 +19,7 @@ const toR = (t: string) => (BigInt(latin(t).replace(/\D/g, "") || "0") * 10n).to
 export default function Config() {
   const api = useApi();
   const stepUp = useStepUp();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const [tab, setTab] = useState<"tariff" | "policy" | "method" | "templates">("tariff");
   const t = useQuery("tariffs", () => api.get<{ current: Tariff | null; history: Tariff[] }>("/admin/tariffs"));
   const p = useQuery(tab === "policy" ? "policy" : null, () => api.get<Policy>("/admin/pricing/policy"));
@@ -44,7 +44,7 @@ export default function Config() {
     <Shell title="تنظیمات صندوق">
       <div className="stack">
         <Tabs tabs={[["tariff", "تعرفه‌ی کارمزد"], ["policy", "سیاست نرخ"], ["method", "روش محاسبه‌ی حد"], ["templates", "قالب مدارک"]]} value={tab} onChange={setTab} />
-        {tab === "templates" && <Templates canEdit={has("fund_manager", "credit_manager", "super_admin")} />}
+        {tab === "templates" && <Templates canEdit={can("param.tariff")} />}
         {tab === "tariff" && (
           <div className="grid-2" style={{ alignItems: "start" }}>
             <Card title={t.data?.current ? `تعرفه‌ی جاری — نسخه‌ی ${fa(t.data.current.version)}` : "تعرفه‌ای ثبت نشده است"}>
@@ -55,7 +55,7 @@ export default function Config() {
                 ["اعمال از", jdate(t.data.current.effective_from)], ["ثبت", jdatetime(t.data.current.created_at)],
               ]} />}
             </Card>
-            {has("fund_manager") && (
+            {can("param.tariff") && (
               <Card title="نسخه‌ی جدید">
                 <div className="stack">
                   <JalaliDateInput label="اعمال از" value={f.effective_from} onValue={(v) => setF({ ...f, effective_from: v })} />
@@ -86,8 +86,8 @@ export default function Config() {
             ]} />}
           </Card>
         )}
-        {tab === "policy" && has("fund_manager") && !p.error && <PolicyEditor policy={p.data ?? null} onSaved={() => { p.reload(); setToast("سیاست نرخ جدید ثبت شد"); }} />}
-        {tab === "method" && m.data && has("fund_manager") && <MethodEditor method={m.data as any} onSaved={() => { m.reload(); setToast("نسخه‌ی جدید روش محاسبه منتشر شد"); }} />}
+        {tab === "policy" && can("param.method") && !p.error && <PolicyEditor policy={p.data ?? null} onSaved={() => { p.reload(); setToast("سیاست نرخ جدید ثبت شد"); }} />}
+        {tab === "method" && m.data && can("param.method") && <MethodEditor method={m.data as any} onSaved={() => { m.reload(); setToast("نسخه‌ی جدید روش محاسبه منتشر شد"); }} />}
         {tab === "method" && m.data && (
           <div className="stack">
             <Card title={`روش محاسبه — نسخه‌ی ${fa(m.data.version)}`}>

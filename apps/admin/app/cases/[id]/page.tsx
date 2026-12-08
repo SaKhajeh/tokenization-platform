@@ -23,15 +23,15 @@ type Tab = "summary" | "documents" | "form" | "financials" | "inquiries" | "visi
 /** The credit-case workspace (S-16 … S-19). */
 export default function CaseWorkspace() {
   const api = useApi();
-  const { me, has } = useStaff();
+  const { me, has, can } = useStaff();
   const { id } = useParams<{ id: string }>();
   const q = useQuery(`case:${id}`, () => api.get<StaffCase>(`/admin/cases/${id}`));
   const [tab, setTab] = useState<Tab>("summary");
   const act = useAction(async (_k, path: string) => { await api.post(`/admin/cases/${id}/${path}`); q.reload(); });
-  const analysts = useQuery(has("credit_manager") ? "staff:analyst" : null, () => api.get<{ id: string; full_name: string | null; mobile: string | null; roles: string[] }[]>("/admin/staff?role=analyst"));
+  const analysts = useQuery(can("cases.assign") ? "staff:analyst" : null, () => api.get<{ id: string; full_name: string | null; mobile: string | null; roles: string[] }[]>("/admin/staff?role=analyst"));
   const assign = useAction(async (_k, analystId: string) => { await api.post(`/admin/cases/${id}/assign`, { analyst_id: analystId }); q.reload(); });
   const c = q.data;
-  const analyst = has("analyst");
+  const analyst = can("cases.docs");
   const open = c ? c.items.filter((i) => i.state === "in_review").length + c.sections.filter((s) => s.state === "in_review").length : 0;
   const toFix = c ? c.items.filter((i) => ["needs_fix", "rejected", "requested"].includes(i.state)).length + c.sections.filter((s) => ["needs_fix", "rejected"].includes(s.state)).length : 0;
 
@@ -51,7 +51,7 @@ export default function CaseWorkspace() {
               <Button busy={act.busy} disabled={open > 0 || toFix > 0} onClick={() => act.run("documents-complete")}>مدارک کامل است</Button>
             </div>
           )}
-          {has("credit_manager") && (
+          {can("cases.assign") && (
             <div className="row" style={{ alignItems: "flex-end" }}>
               <div style={{ minWidth: 280 }}>
                 <Select label="کارشناس مسئول پرونده" value={c.assigned_analyst ?? ""} onValue={(v) => assign.run(v)} placeholder="واگذار نشده"
@@ -61,14 +61,14 @@ export default function CaseWorkspace() {
             </div>
           )}
           <Tabs<Tab> tabs={[["summary", "خلاصه"], ["documents", "مدارک"], ["form", "فرم اطلاعات"], ["financials", "ارقام مالی"], ["inquiries", "استعلام‌ها"], ["visit", "بازدید"], ["scoring", "محاسبه و تأیید حد"]]} value={tab} onChange={setTab} />
-          {tab === "summary" && <div className="stack"><Summary c={c} /><Exemptions orgId={c.org_id} canEdit={has("fund_manager")} />
-            {c.state === "limit_issued" && <Usages orgId={c.org_id} canWrite={analyst} canRelease={has("analyst", "fund_manager")} />}</div>}
-          {tab === "documents" && <Documents c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} canOriginal={has("technical_expert", "analyst")} />}
+          {tab === "summary" && <div className="stack"><Summary c={c} /><Exemptions orgId={c.org_id} canEdit={can("cases.adjust")} />
+            {c.state === "limit_issued" && <Usages orgId={c.org_id} canWrite={can("cases.score")} canRelease={can("cases.score")} />}</div>}
+          {tab === "documents" && <Documents c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} canOriginal={can("cases.docs", "cases.visitReport") || has("technical_expert", "analyst")} />}
           {tab === "form" && <Sections c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} />}
           {tab === "financials" && <Financials c={c} reload={q.reload} canEdit={analyst} />}
           {tab === "inquiries" && <Inquiries c={c} canWrite={analyst} />}
           {tab === "visit" && <VisitPanel c={c} reload={q.reload} canPropose={analyst && ["documents_complete", "document_review", "scoring"].includes(c.state)} canReport={has("technical_expert", "analyst")} />}
-          {tab === "scoring" && me && <Scoring c={c} reload={q.reload} meId={me.id} isAnalyst={analyst} isFundManager={has("fund_manager", "credit_manager")} canAdjust={has("fund_manager")} isCompliance={has("compliance_officer")} isCeo={has("fund_manager")} />}
+          {tab === "scoring" && me && <Scoring c={c} reload={q.reload} meId={me.id} isAnalyst={can("cases.score")} isFundManager={can("cases.decide") || has("credit_manager")} canAdjust={has("fund_manager")} isCompliance={has("compliance_officer")} isCeo={has("fund_manager")} />}
         </>)}
       </div>
     </Shell>

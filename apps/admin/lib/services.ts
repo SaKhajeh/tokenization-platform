@@ -8,10 +8,10 @@ export const REQUEST_FA: Record<string, [string, "neutral" | "info" | "warning" 
   visit: ["بازدید", "warning"], predefense: ["پیش‌دفاع", "warning"], committee: ["کمیته", "warning"], innov: ["تأییدیه‌ی صندوق نوآوری", "warning"],
   commitments: ["امضای تعهدات (شرکت)", "info"], contract: ["قرارداد — پیگیری حضوری", "info"], completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
 };
-/** Who acts at each stage (the screen shows the action only to them). */
-export const STAGE_ROLES: Record<string, string[]> = {
-  submitted: ["analyst"], screening: ["analyst"], limitcheck: ["analyst"], visit: ["analyst", "technical_expert"], predefense: ["analyst", "credit_manager"],
-  committee: ["fund_manager"], innov: ["credit_manager", "fund_manager"], contract: ["credit_manager", "fund_manager"],
+/** The capability that acts at each stage (the permission matrix decides who holds it, doc 09 S29). */
+export const STAGE_CAP: Record<string, string> = {
+  submitted: "sr.review", screening: "sr.review", limitcheck: "sr.review", visit: "sr.review", predefense: "sr.review",
+  committee: "sr.committee", innov: "sr.contract", contract: "sr.contract",
 };
 export const INQUIRY_FA: Record<string, [string, "neutral" | "info" | "warning" | "danger" | "success"]> = {
   submitted: ["در انتظار بررسی", "warning"], done: ["خدمات باز شد", "success"], declined: ["خدمتی باز نشد", "danger"],

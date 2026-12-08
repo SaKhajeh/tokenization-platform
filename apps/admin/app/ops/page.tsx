@@ -18,11 +18,11 @@ const JOBS: [string, string][] = [["sms", "ارسال پیامک‌های صف"]
 /** Operations (finance, super admin, auditor): ledger trial balance, blockchain outbox, background jobs, audit log. */
 export default function Ops() {
   const api = useApi();
-  const { has } = useStaff();
+  const { has, can } = useStaff();
   const tabs: [string, string][] = [
-    ...(has("finance_officer", "auditor", "super_admin") ? [["tb", "تراز دفتر کل"] as [string, string]] : []),
-    ...(has("tokenisation_officer", "super_admin", "auditor") ? [["chain", "تراکنش‌های زنجیره"] as [string, string]] : []),
-    ...(has("super_admin") ? [["jobs", "کارهای زمان‌بندی‌شده"] as [string, string]] : []),
+    ...(can("money.view") ? [["tb", "تراز دفتر کل"] as [string, string]] : []),
+    ...(can("chain.ops") ? [["chain", "تراکنش‌های زنجیره"] as [string, string]] : []),
+    ...(can("jobs.run") ? [["jobs", "کارهای زمان‌بندی‌شده"] as [string, string]] : []),
     ...(has("auditor", "super_admin") ? [["audit", "سابقه‌ی ممیزی"] as [string, string]] : []),
   ];
   const [tab, setTab] = useState(tabs[0]?.[0] ?? "tb");
@@ -60,7 +60,7 @@ export default function Ops() {
         </>)}
 
         {tab === "chain" && (
-          <Card action={has("tokenisation_officer", "super_admin") ? <Button size="sm" variant="secondary" busy={process.busy} onClick={() => process.run()}>پردازش صف اکنون</Button> : null}
+          <Card action={can("chain.ops") ? <Button size="sm" variant="secondary" busy={process.busy} onClick={() => process.run()}>پردازش صف اکنون</Button> : null}
             title={<Tabs tabs={[["", "همه"], ["queued", "در صف"], ["submitted", "ارسال شده"], ["failed", "ناموفق"], ["confirmed", "تأیید شده"]]} value={txStatus} onChange={setTxStatus} />}>
             <ErrorBanner error={txs.error ?? retry.error ?? process.error} />
             {txs.data?.length ? (
@@ -69,7 +69,7 @@ export default function Ops() {
                 <tbody>{txs.data.map((x) => (
                   <tr key={x.id}><td>{PURPOSE_FA[x.purpose] ?? x.purpose}</td><td><span className={`chip chip-${TX_FA[x.status]?.[1] ?? "neutral"}`}>{TX_FA[x.status]?.[0] ?? x.status}</span></td>
                     <td>{fa(x.attempts)}</td><td className="ltr t-small">{x.tx_hash ? `${x.tx_hash.slice(0, 12)}…` : "—"}</td><td className="t-small">{x.last_error ?? ""}</td><td>{jdatetime(x.created_at)}</td>
-                    <td>{x.status === "failed" && has("tokenisation_officer", "super_admin") && <Button size="sm" variant="ghost" onClick={() => retry.run(x.id)}>تلاش دوباره</Button>}</td></tr>
+                    <td>{x.status === "failed" && can("chain.ops") && <Button size="sm" variant="ghost" onClick={() => retry.run(x.id)}>تلاش دوباره</Button>}</td></tr>
                 ))}</tbody>
               </table></div>
             ) : txs.data ? <Empty title="تراکنشی نیست" /> : null}
