@@ -1,6 +1,6 @@
 # 09 — Service flow: choosing a service and asking for it (v1.0)
 
-_Status: approved by the product owner on 2026-12-07 (simulator «service-request-simulator-redesign.html»), development started · Owner: Salman Khajeh_
+_Status: approved by the product owner on 2026-12-07 (simulator «service-request-simulator-redesign.html»); built 2026-12-07 → 2026-12-08, phases 1–6 · Owner: Salman Khajeh_
 
 This document describes how a company learns about the fund's services, asks for one, and reaches the credit limit and
 the route's worksheet. It joins the credit case (doc 07) to the services the fund actually offers. The interactive
@@ -141,7 +141,7 @@ Staff administration (S29): `GET me/access` (capabilities, own roles, whom I sub
 | 5a | Staff administration API (S29): matrix over every staff route, custom roles, suspension, substitutes, chains and escalation, separation-of-duty settings, second approver for parameters | **done** (2026-12-08) |
 | 5b | Staff administration screens; the staff app's menu and buttons from the capabilities (S29) | **done** (2026-12-08) |
 | 6a | Browser walk-through: one command on fresh servers, staff pages for every role (S30) | **done** (2026-12-08) |
-| 6b | Documents: the plan brought to its as-built state, an illustrated guide for companies and fund staff | |
+| 6b | Documents: the plan brought to its as-built state, an illustrated guide for companies and fund staff | **done** (2026-12-08) |
 
 ### Company app (phase 2)
 
@@ -189,4 +189,8 @@ fund until `crowdfunding_enabled`.
 
 ## 5. Open points
 
-- Jibit digital signature API (waiting on the ticket).
+- Jibit digital signature API (waiting on the ticket): it replaces the OTP for the letter, the worksheet, the commitments and the VP short case (D5).
+- For the fund to check: the seeded holiday dates (lunar holidays may move a day), the rates' starting values, and whether a consultation hour can take more than one company (today one per hour).
+- Conflict-of-interest declarations (staff who hold a stake in a company): listed as a separation-of-duty rule for the next round.
+- Late-payment penalties and a configurable grace period after maturity (S20).
+- A few checks are still tied to role names rather than the matrix: crowdfunding selection (fund manager), the credit manager carrying every analyst permission; display-only details on the case and application pages.
