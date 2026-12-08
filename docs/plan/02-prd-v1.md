@@ -408,6 +408,10 @@ The reviewer may also end a request with a reason at the limit check or the visi
 
 requested → confirmed → done | no_show ; requested | confirmed → cancelled (the fund with a reason). Bookable: from tomorrow up to 60 days, not Thursday, Friday or an official holiday; one booking per hour and one open booking per company.
 
+### 7.5c VP letter (doc 09 S28)
+
+registered → short_review → registered (approved) | short_returned (→ short_review) ; registered → started ; live → rejected (improver deadline passed) | cancelled. A request from a "specified collateral" letter goes screening → visit (no limit check).
+
 ### 7.6 Withdrawal
 
 requested → org_approved → finance_queued → [internal_approved] → sent → completed | failed ; requested | org_approved → cancelled ; completed → reverted

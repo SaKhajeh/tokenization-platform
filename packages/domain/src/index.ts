@@ -13,3 +13,4 @@ export * from "./offerings.js";
 export * from "./issuance.js";
 export * from "./worksheets.js";
 export * from "./consultation.js";
+export * from "./vp.js";

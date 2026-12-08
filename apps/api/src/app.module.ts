@@ -1,7 +1,8 @@
 import "reflect-metadata";
-import { ConsultationsController, InvestmentsController, ServicesController, WorksheetsController } from "./services.controllers.js";
+import { ConsultationsController, InvestmentsController, VpController, ServicesController, WorksheetsController } from "./services.controllers.js";
 import { WorksheetsService } from "./services/worksheets.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
+import { VpService } from "./services/vp.service.js";
 import { OfferingsController } from "./offerings.controllers.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
@@ -79,7 +80,7 @@ export class AppModule {
         HealthController, AuthController, OrgsController, TasksController, DocumentsController, AuditController,
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
-        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController,
+        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -104,7 +105,7 @@ export class AppModule {
         AuditService,
         ServicesService,
         InvestmentsService,
-        WorksheetsService, ConsultationsService,
+        WorksheetsService, ConsultationsService, VpService,
         OfferingsService,
         IssuanceService,
         AuthService,

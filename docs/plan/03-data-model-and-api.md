@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-08 (VP): letters of the Vice Presidency (migration 024, doc 09 S28)._
+
 _Updated 2026-12-08 (later): consultations and holidays (migration 023, doc 09 S27)._
 
 _Updated 2026-12-08: service rates (migration 022), rules history, the reviewer's worksheet documents and reject at the limit check or visit (doc 09 S25–S26)._
@@ -681,6 +683,10 @@ issue and maturity dates are set at issuance), the terms hash covers the code an
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
 `org_available → org_reserved[series]` (entry `subscription_reserve`, key `subscription-reserve:<id>`), **Release / cancel**
 `org_reserved[series] → org_available` (`subscription_release`). Job `series.close` (every 10 minutes). Endpoints: doc 09 §3.
+
+VP letters (doc 09 S28, migration 024): `vp_letters` — see doc 09 §2; one live letter per national ID and service (partial unique
+index); the letter scan is a platform document (`category = vp_letter`, `issuer_and_fund`); `service_requests.vp_letter_id`. A request
+with a "specified" letter skips the limit check and writes no `limit_usages` row. Job `vp.deadlines` hourly (run-now `vp-deadlines`).
 
 Consultations (doc 09 S27, migration 023): `consultations` (`consult_no`, `org_id`, `booked_by`, `topic`, `mode`, `note`, `date`,
 `slot` 09|10|11|14|15, `status`, `expert_id`, `staff_note`, `outcome_note`, closer, canceller and reason, `reminder_sent_at`) with

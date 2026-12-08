@@ -60,6 +60,12 @@ export class WorksheetsService {
   ) {}
 
   // ------------------------------------------------------------------ helpers
+  /** A request a VP letter introduced (doc 09 S28): its letter number and mode; "specified" skips the limit. */
+  private async vp(q: Queryable, r: any): Promise<{ letter_no: string; mode: "limit" | "specified" } | null> {
+    if (!r.vp_letter_id) return null;
+    return (await q.query(`select letter_no, mode from vp_letters where id = $1`, [r.vp_letter_id])).rows[0] ?? null;
+  }
+
   private async move(q: Queryable, r: any, to: ServiceRequestStatus, actorId: string | null) {
     transition("service_request", SERVICE_REQUEST, r.status as ServiceRequestStatus, to);
     await q.query(`update service_requests set status = $2, updated_at = now() where id = $1`, [r.id, to]);
@@ -107,7 +113,7 @@ export class WorksheetsService {
       id: r.id, request_no: r.request_no, service, status: r.status, worksheet: w, amount: worksheetAmount(service, w).toString(), letter_amount: r.amount_rials === null ? null : String(r.amount_rials),
       missing: worksheetMissing(service, w), cap, limit: lim ? { valid_to: lim.valid_to, ceilings: lim.ceilings, available: lim.available } : null,
       buyer: TWO_PARTY.includes(service as FacilityRoute) ? await this.buyerState(q, r) : null,
-      issues: r.issues ?? [], submitted_at: r.submitted_at, returned_at: r.returned_at,
+      issues: r.issues ?? [], submitted_at: r.submitted_at, returned_at: r.returned_at, vp: await this.vp(q, r),
       outcome: {
         visit: rv.visit ? { date: rv.visit.date ?? null, reused: !!rv.visit.reused } : null,
         predefense: rv.predefense ? { meeting_on: rv.predefense.meeting_on, outcome: rv.predefense.outcome } : null,
@@ -170,11 +176,13 @@ export class WorksheetsService {
       const amount = worksheetAmount(service, w);
       if (r.amount_rials !== null && amount > big(r.amount_rials)) throw err.overLetter(big(r.amount_rials));
       const rules = await this.rules(q);
-      if (service !== "guarantee") {
+      const vp = await this.vp(q, r);
+      // a VP letter sets the service and the amount; the guideline caps do not apply (the fund is the agent)
+      if (service !== "guarantee" && !vp) {
         const c = rules.caps[service as FacilityRoute];
         if (c && capCheck(service as FacilityRoute, amount, rules) === "over") throw err.overCap(c.max);
       }
-      if (!(await this.limits.activeLimit(q, orgId))) throw err.noLimit();
+      if (vp?.mode !== "specified" && !(await this.limits.activeLimit(q, orgId))) throw err.noLimit();
       let buyerOrg: string | null = null;
       if (TWO_PARTY.includes(service as FacilityRoute)) {
         const b = await this.buyerState(q, r);
@@ -256,7 +264,7 @@ export class WorksheetsService {
       await this.record(q, r, "screening", { outcome: input.outcome, note: input.note ?? null, by: req.user!.id });
       if (input.outcome === "return") return this.returnIt(q, req, r, input.issues ?? [], "screening");
       if (input.outcome === "reject") return this.reject(q, req, r, input.note ?? "");
-      await this.move(q, r, "limitcheck", req.user!.id);
+      await this.move(q, r, (await this.vp(q, r))?.mode === "specified" ? "visit" : "limitcheck", req.user!.id);
       return this.staffGetIn(q, r.id);
     });
   }
@@ -359,15 +367,17 @@ export class WorksheetsService {
       if (amount <= 0n || amount > big(r.worksheet_amount)) throw err.approved();
       const lc = r.review?.limitcheck;
       const holder = TWO_PARTY.includes(r.service) ? r.buyer_org_id : r.org_id;
-      const usageId = uuidv7();
-      await q.query(
+      const vp = await this.vp(q, r);
+      // the collateral a VP letter specifies stands instead of a limit: nothing is deducted (doc 09 S28)
+      const usageId = vp?.mode === "specified" ? null : uuidv7();
+      if (usageId) await q.query(
         `insert into limit_usages (id, org_id, source_type, source_id, description, amount_rials, ra, re, created_by) values ($1,$2,'service_request',$3,$4,$5,$6,$7,$8)`,
         [usageId, holder, r.id, `مصوبه‌ی ${r.request_no ?? r.service}`, amount.toString(), lc?.ra ?? 1, lc?.re ?? 1, req.user!.id],
       );
       await q.query(`update service_requests set approved_amount = $2, usage_id = $3 where id = $1`, [id, amount.toString(), usageId]);
       await this.record(q, r, "committee", { decision: "approve", meeting_on: input.meeting_on, approved_amount: amount.toString(), collateral: input.collateral ?? [], commitments: input.commitments ?? [], conditions: input.conditions ?? null, by: req.user!.id });
       const rules = await this.rules(q);
-      const needsInnov = r.service !== "guarantee" && capCheck(r.service as FacilityRoute, amount, rules) === "innovation_approval";
+      const needsInnov = !vp && r.service !== "guarantee" && capCheck(r.service as FacilityRoute, amount, rules) === "innovation_approval";
       await this.move(q, r, needsInnov ? "innov" : "commitments", req.user!.id);
       await closeWorkflowTasks(q, "service_request", id, req.user!.id);
       if (needsInnov) await staffTask(q, { title: `تأییدیه‌ی صندوق نوآوری برای ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "worksheet.innov", dueInHours: 240 });

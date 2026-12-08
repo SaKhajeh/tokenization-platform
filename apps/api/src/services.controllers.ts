@@ -1,7 +1,7 @@
 /** HTTP endpoints for the service flow (doc 09): catalogue, Ghazal inquiry, request letters, service rules, crowdfunding switch. */
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { CONSULT_MODES, CONSULT_SLOTS, CONSULT_TOPICS, FACILITY_ROUTES, INVESTMENT_DECISIONS, INVESTMENT_STAGES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
+import { IMPROVER_KINDS, VP_DOCS, CONSULT_MODES, CONSULT_SLOTS, CONSULT_TOPICS, FACILITY_ROUTES, INVESTMENT_DECISIONS, INVESTMENT_STAGES, OFFERED_COLLATERAL, SERVICES } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -12,6 +12,7 @@ import { ServicesService } from "./services/services.service.js";
 import { InvestmentsService } from "./services/investments.service.js";
 import { WorksheetsService } from "./services/worksheets.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
+import { VpService } from "./services/vp.service.js";
 
 const zId = z.object({ id: zUuid });
 const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
@@ -389,4 +390,129 @@ export class ConsultationsController {
   @Delete("admin/holidays/:date")
   @StaffOnly(...HOLIDAY_ADMIN)
   deleteHoliday(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.deleteHoliday(req, parse(zDay, p).date); }
+}
+
+const VP_STAFF = ["analyst", "credit_manager"] as const;
+const VP_READ = ["analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor"] as const;
+const zNid = z.string().regex(/^\d{11}$/);
+
+/** Letters of the Vice Presidency for Science and Technology (doc 09 S28). */
+@Controller()
+export class VpController {
+  constructor(private readonly svc: VpService) {}
+
+  // ---------------------------------------------------------------- fund
+  @Post("admin/vp-letters/upload-url")
+  @HttpCode(200)
+  @StaffOnly(...VP_STAFF)
+  uploadUrl(@Req() req: AppRequest, @Body() body: unknown) {
+    return this.svc.uploadUrl(req, parse(z.object({ filename: z.string().min(1).max(200), mime: z.string().max(120), size: z.number().int().positive().max(20 * 1024 * 1024) }), body));
+  }
+
+  @Post("admin/vp-letters/upload-complete")
+  @HttpCode(200)
+  @StaffOnly(...VP_STAFF)
+  uploadComplete(@Body() body: unknown) {
+    const b = parse(z.object({ document_id: zUuid, sha256: z.string().regex(/^[0-9a-f]{64}$/) }), body);
+    return this.svc.uploadComplete(b.document_id, b.sha256);
+  }
+
+  @Post("admin/vp-letters")
+  @StaffOnly(...VP_STAFF)
+  @Idempotent()
+  register(@Req() req: AppRequest, @Body() body: unknown) {
+    return this.svc.register(req, parse(z.object({
+      national_id: zNid, letter_no: zText(1, 60), letter_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), service: zService, amount_rials: zRial,
+      mode: z.enum(["limit", "specified"]), improver_required: z.boolean(), improver_note: z.string().trim().max(500).nullish(), letter_document_id: zUuid,
+    }), body));
+  }
+
+  @Get("admin/vp-letters")
+  @StaffOnly(...VP_READ)
+  list() { return this.svc.list(); }
+
+  @Get("admin/vp-letters/:id")
+  @StaffOnly(...VP_READ)
+  get(@Param() p: unknown) { return this.svc.get(parse(zId, p).id); }
+
+  @Post("admin/vp-letters/:id/short")
+  @HttpCode(200)
+  @StaffOnly(...VP_STAFF)
+  @Idempotent()
+  short(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ decision: z.enum(["approve", "return"]), note: z.string().trim().max(2000).nullish() }), body);
+    return this.svc.shortDecision(req, parse(zId, p).id, b.decision, b.note ?? null);
+  }
+
+  @Post("admin/vp-letters/:id/improver")
+  @HttpCode(200)
+  @StaffOnly(...VP_STAFF)
+  @Idempotent()
+  improver(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ decision: z.enum(["accept", "return"]), note: z.string().trim().max(2000).nullish() }), body);
+    return this.svc.improverDecision(req, parse(zId, p).id, b.decision, b.note ?? null);
+  }
+
+  @Post("admin/vp-letters/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly(...VP_STAFF)
+  @Idempotent()
+  cancel(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.cancel(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 1000) }), body).reason); }
+
+  @Post("admin/vp-letters/:id/notice")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager", "fund_manager")
+  @Idempotent()
+  notice(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ signed: z.boolean(), sent: z.boolean(), ref: z.string().trim().max(100).nullish() }), body);
+    return this.svc.notice(req, parse(zId, p).id, { signed: b.signed, sent: b.sent, ref: b.ref ?? null });
+  }
+
+  @Get("admin/vp-letters/:id/files/:docId/:action")
+  @StaffOnly(...VP_READ)
+  staffFile(@Req() req: AppRequest, @Param() p: unknown) {
+    const { id, docId, action } = parse(z.object({ id: zUuid, docId: zUuid, action: z.enum(["view", "download"]) }), p);
+    return this.svc.openFile(req, id, docId, action);
+  }
+
+  // ---------------------------------------------------------------- company
+  @Get("vp-letters")
+  @OrgRoute()
+  mine(@Req() req: AppRequest) { return this.svc.mine(req); }
+
+  @Get("vp-letters/:id/letter/:action")
+  @OrgRoute()
+  letter(@Req() req: AppRequest, @Param() p: unknown) {
+    const { id, action } = parse(z.object({ id: zUuid, action: z.enum(["view", "download"]) }), p);
+    return this.svc.letterFor(req, id, action);
+  }
+
+  @Put("vp-letters/:id/short")
+  @OrgRoute("org_admin", "preparer", "approver")
+  saveShort(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const keys = VP_DOCS.map((d) => d[0]) as [string, ...string[]];
+    return this.svc.saveShort(req, parse(zId, p).id, parse(z.object({ docs: z.record(z.enum(keys), zUuid) }), body).docs);
+  }
+
+  @Post("vp-letters/:id/short/submit")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  submitShort(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.submitShort(req, parse(zId, p).id); }
+
+  @Post("vp-letters/:id/improver")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  submitImprover(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const kinds = IMPROVER_KINDS.map((k) => k[0]) as [string, ...string[]];
+    return this.svc.submitImprover(req, parse(zId, p).id, parse(z.object({ name: zText(2, 200), nid: z.string().regex(/^\d{10,11}$/), kind: z.enum(kinds), document_id: zUuid }), body));
+  }
+
+  @Post("vp-letters/:id/start")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  start(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.start(req, parse(zId, p).id); }
 }

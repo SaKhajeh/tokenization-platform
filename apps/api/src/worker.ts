@@ -12,6 +12,7 @@
  *   disbursements.poll      every 120 s  — track disbursements to project companies at Jibit (doc 09 S18)
  *   series.maturity         every 3600 s — repayment notices T-30/T-7/T-1; active → matured (doc 09 S19)
  *   consultations.remind    every 3600 s — the day before a confirmed consultation (doc 09 S27)
+ *   vp.deadlines            every 3600 s — the improver clock of VP letters; reject after the deadline (doc 09 S28)
  *   kyb.expiry              hourly      — reminders 30/7 days ahead, expiry + on-chain revoke
  *   applications.expiry     hourly      — drafts/returned applications inactive for 60 days
  * Each job holds a DB lease, so running two workers is safe (the second one skips).
@@ -36,6 +37,7 @@ import { LimitsService } from "./cases/limits.service.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
+import { VpService } from "./services/vp.service.js";
 import { OrgsService } from "./orgs/orgs.service.js";
 
 const log = new Logger("worker");
@@ -56,6 +58,7 @@ async function main() {
   const offerings = ctx.get(OfferingsService);
   const issuance = ctx.get(IssuanceService);
   const consultations = ctx.get(ConsultationsService);
+  const vp = ctx.get(VpService);
   const orgs = ctx.get(OrgsService);
 
   let stopping = false;
@@ -88,6 +91,7 @@ async function main() {
   every("disbursements.poll", 120_000, () => issuance.pollDisbursements());
   every("series.maturity", 3_600_000, () => issuance.maturityJob());
   every("consultations.remind", 3_600_000, () => consultations.remind());
+  every("vp.deadlines", 3_600_000, () => vp.deadlines());
 
   const stop = async () => {
     stopping = true;

@@ -77,6 +77,10 @@
     "./consultation": {
       "types": "./dist/consultation.d.ts",
       "default": "./dist/consultation.js"
+    },
+    "./vp": {
+      "types": "./dist/vp.d.ts",
+      "default": "./dist/vp.js"
     }
   }
 }

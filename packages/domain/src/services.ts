@@ -143,7 +143,8 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   limit_short: ["worksheet", "limit", "cancelled"],
   worksheet: ["submitted", "cancelled"],
   submitted: ["screening"],
-  screening: ["returned", "limitcheck", "rejected"],
+  // a VP letter with the collateral specified skips the limit check (doc 09 S28)
+  screening: ["returned", "limitcheck", "visit", "rejected"],
   returned: ["submitted", "cancelled"],
   limitcheck: ["visit", "rejected"],
   // the visit may reuse a recent case visit (D2); routes without a pre-defense go straight to the committee
