@@ -39,7 +39,7 @@ export function Shell({ title, action, children, allowNoOrg }: { title?: ReactNo
   if (!api.signedIn || loading || !me) return <div className="auth"><span style={{ color: "#fff" }}>در حال بارگذاری…</span></div>;
 
   // doc 09 S10: «درخواست‌ها» also covers the service pages, the credit case and the crowdfunding applications
-  const SECTION: Record<string, string[]> = { "/requests": ["/requests", "/services", "/case", "/limit", "/financing", "/applications"], "/more": ["/more", "/account", "/kyb", "/bank", "/tickets"] };
+  const SECTION: Record<string, string[]> = { "/requests": ["/requests", "/services", "/case", "/limit", "/financing", "/applications"], "/wallet": ["/wallet", "/opportunities"], "/more": ["/more", "/account", "/kyb", "/bank", "/tickets"] };
   const active = (href: string) => (href === "/" ? path === "/" : (SECTION[href] ?? [href]).some((p) => path.startsWith(p)));
   return (
     <div className="shell">

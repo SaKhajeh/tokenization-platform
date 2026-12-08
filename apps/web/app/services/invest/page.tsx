@@ -35,10 +35,10 @@ export default function InvestPage() {
   const canAct = ["org_admin", "preparer", "approver"].includes(org?.my_role ?? "");
   const ok = f.title.trim().length >= 3 && f.summary.trim().length >= 30 && f.stage && digits && digits !== "0";
   return (
-    <Shell title="سرمایه‌گذاری">
+    <Shell title="جذب سرمایه">
       <div className="stack">
         <ErrorBanner error={list.error ?? create.error ?? resubmit.error ?? withdraw.error} />
-        <Banner tone="info">طرح خود را معرفی کنید. صندوق پس از بررسی ممکن است مدارک بیشتر بخواهد، شرکت را به اعتبارسنجی بفرستد، یا طرح را برای تأمین مالی جمعی (انتشار توکن) انتخاب کند.</Banner>
+        <Banner tone="info">طرح خود را معرفی کنید. صندوق پس از بررسی ممکن است مدارک بیشتر بخواهد، شرکت را به اعتبارسنجی بفرستد، یا طرح را برای تأمین مالی جمعی (انتشار توکن) انتخاب کند. برای سرمایه‌گذاری در طرح‌های دیگران به <Link href="/opportunities">فرصت‌های سرمایه‌گذاری</Link> بروید.</Banner>
         {list.data?.map((x) => (
           <Card key={x.id} title={`${x.request_no} — ${x.title}`} action={<Chip tone={ST[x.status]?.[1] as any}>{ST[x.status]?.[0] ?? x.status}</Chip>}>
             <KV rows={[["مبلغ", toman(x.amount_rials)], ["مرحله", STAGE_FA.find(([s]) => s === x.stage)?.[1] ?? x.stage], ["ثبت", jdate(x.created_at)], ...(x.decision_note ? [["پیام صندوق", x.decision_note] as [string, string]] : [])]} />

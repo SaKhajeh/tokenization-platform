@@ -3,12 +3,11 @@
  * development-only route), rate policy and scoring method editors, and the operations page. Run after parts 1–7.
  * With SHOTS_DIR set, it also saves phone and desktop screenshots of the screens from parts 7 and 8.
  */
-import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
-import { WEB, ADMIN, DIR, otp, otpCount } from "./lib.mjs";
+import { WEB, ADMIN, DIR, otp, otpCount, browser } from "./lib.mjs";
 const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const SHOTS = process.env.SHOTS_DIR;
-const b = await chromium.launch();
+const b = await browser();
 const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: "fa-IR" };
 const desk = { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1.5, locale: "fa-IR" };
 const snap = async (p, n, full = false) => { if (!SHOTS) return; await p.waitForTimeout(700); await p.screenshot({ path: `${SHOTS}/${n}.png`, fullPage: full }); };

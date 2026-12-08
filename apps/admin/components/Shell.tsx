@@ -18,8 +18,9 @@ const NAV: [string | null, Item[]][] = [
   ]],
   ["اعتبارسنجی", [
     ["/cases", "پرونده‌های اعتباری", ["analyst", "technical_expert", "fund_manager", "compliance_officer", "auditor", "super_admin"]],
-    ["/applications", "درخواست‌های تأمین مالی", ["analyst", "fund_manager", "auditor", "super_admin"]],
+    ["/applications", "درخواست‌های تأمین مالی جمعی", ["analyst", "fund_manager", "tokenisation_officer", "auditor", "super_admin"]],
   ]],
+  ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["tokenisation_officer", "fund_manager", "credit_manager", "auditor"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["tokenisation_officer", "fund_manager", "compliance_officer", "finance_officer", "auditor"]]]],
   ["مالی", [["/invoices", "صورتحساب‌ها", ["fund_manager", "finance_officer", "auditor", "super_admin"]]]],
   ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["fund_manager", "analyst", "finance_officer", "auditor", "super_admin"]],
     ["/ops", "عملیات و ممیزی", ["finance_officer", "tokenisation_officer", "auditor", "super_admin"]]]],

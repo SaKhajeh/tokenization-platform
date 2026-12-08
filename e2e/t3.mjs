@@ -27,9 +27,19 @@ await stepUp(p, M, () => p.getByRole("button", { name: "بررسی و افزود
 await p.locator(".chip", { hasText: "تأیید شده" }).first().waitFor();
 }
 
+// ---- doc 09 S6: the case opens with the first signed request letter (a guarantee needs no Ghazal inquiry)
+await p.goto(`${WEB}/services/guarantee`);
+await p.getByRole("button", { name: "شروع نامه‌ی درخواست" }).click();
+await p.waitForURL(/\/services\/requests\/[0-9a-f-]{36}$/);
+await p.getByLabel("موضوع طرح یا درخواست").fill("ضمانت‌نامه‌ی حسن انجام تعهدات قرارداد فولاد");
+await p.getByLabel("مبلغ درخواستی (تومان)").fill("1000000000");
+await p.locator(".check", { hasText: "چک" }).first().locator("input").check();
+await stepUp(p, M, () => p.getByRole("button", { name: "امضا و ارسال" }).click());
+await p.getByText("در انتظار حد اعتباری").first().waitFor();
+
 // ---- home
 await p.goto(`${WEB}/`);
-await p.getByText("پرونده‌ی اعتباری خود را تکمیل و ارسال کنید.").waitFor();
+await p.getByText("پرونده‌ی اعتباری را تکمیل و ارسال کنید").waitFor();
 await shot(p, "20-home");
 
 // ---- §1 general (pre-filled from registration)
@@ -156,12 +166,9 @@ for (let guard = 0; guard < 60; guard++) {
 }
 await shot(p, "24-documents");
 
-// ---- letter, sign, submit
+// ---- submit (the signed service letter replaced the case's own letter, doc 09 S12)
 await p.goto(`${WEB}/case`);
-await p.getByLabel("متن درخواست (خطاب به صندوق)").fill("درخواست تأمین مالی حدود ۲۰ میلیارد ریال برای خرید تجهیزات خط تولید حسگر.");
-await p.getByRole("button", { name: "ذخیره‌ی متن" }).click();
-await stepUp(p, M, () => p.getByRole("button", { name: "امضا با رمز یکبارمصرف" }).click());
-await p.getByText("امضا شد").waitFor();
+await p.getByText("تعهد می‌کنم").waitFor();
 await shot(p, "25-case-ready");
 const blockers = await p.locator(".banner-warning li").allInnerTexts();
 if (blockers.length) console.log("BLOCKERS", blockers);

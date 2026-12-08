@@ -43,3 +43,4 @@
 .msg.fund { background: var(--primary-100); align-self: flex-start; }
 .msg.internal { background: var(--warning-100); align-self: flex-start; }
 .msg.mine { background: var(--neutral-100); border: 1px solid var(--neutral-300); align-self: flex-end; }
+.linklike { background: none; border: 0; padding: 0; color: var(--primary-700, #1d4ed8); cursor: pointer; font: inherit; text-align: start; }

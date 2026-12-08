@@ -9,6 +9,7 @@ import { IconChevron, IconConsult, IconFacility, IconGuarantee, IconInvest } fro
 import { useMe } from "@/lib/me";
 import type { Case } from "@/lib/case";
 import { REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
+import type { Opportunity, Subscription } from "@/lib/opportunities";
 
 type Tone = "danger" | "warning" | "success" | "info" | "calm";
 interface Next { tone: Tone; kicker: string; title: string; sub?: string; label: string; href: string }
@@ -23,6 +24,8 @@ export default function Home() {
   const k = org?.id ?? null;
   const cat = useQuery(k && `services:${k}`, () => api.get<Catalog>("/services"));
   const reqs = useQuery(k && `sreqs:${k}`, () => api.get<ServiceRequest[]>("/service-requests"));
+  const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
+  const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   if (!org) return <Shell><span /></Shell>;
 
@@ -35,6 +38,7 @@ export default function Home() {
   if (rs.some((x) => x.status === "limit") && c && ["opened", "in_preparation", "under_review"].includes(c.state)) add({ tone: "warning", kicker: "قدم بعدی", title: "پرونده‌ی اعتباری را تکمیل و ارسال کنید", sub: "نامه‌ی درخواست شما منتظر تعیین حد است", label: "تکمیل پرونده", href: "/case" });
   for (const r of rs.filter((x) => x.status === "worksheet")) add({ tone: "success", kicker: "حد اعتباری با درخواست شما می‌خواند", title: "کاربرگ را کامل کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
+  if (["org_admin", "approver"].includes(org.my_role)) for (const x of (subs.data ?? []).filter((x) => x.status === "pending_approval")) add({ tone: "warning", kicker: "منتظر تأیید شما", title: "پذیره‌نویسی را تأیید کنید", sub: x.title, label: "بررسی و تأیید", href: `/opportunities/${x.series_code}` });
   const fresh = !catalog?.inquiry && rs.length === 0;
   const first = nexts[0] ?? (fresh
     ? { tone: "info" as Tone, kicker: "شروع", title: "کدام خدمت مناسب شماست؟", sub: "خدمات صندوق، شرایط و سقف هر یک را ببینید.", label: "مشاهده‌ی خدمات", href: "/services" }
@@ -45,6 +49,7 @@ export default function Home() {
     : catalog.inquiry.status === "submitted" && !facOpen ? ["در انتظار بررسی", "warning"] : [facOpen ? `${fa(facOpen)} خدمت باز` : "خدمتی باز نیست", facOpen ? "success" : "neutral"];
   const g = rs.find((r) => r.service === "guarantee" && r.status !== "cancelled");
   const live = rs.filter((r) => r.status !== "cancelled" && r.status !== "letter").slice(0, 3);
+  const openOpps = opps.data?.filter((o) => o.status === "subscription_open" && !o.own).length ?? 0;
   const firstName = (me?.full_name ?? "").split(" ")[0];
 
   return (
@@ -70,9 +75,14 @@ export default function Home() {
       <div className="v2-tiles">
         <Tile href="/services" icon={<IconFacility />} k="facility" t="تسهیلات" d="منابع مالی برای ساخت، تولید یا قرارداد" s={facState} />
         <Tile href="/services/guarantee" icon={<IconGuarantee />} k="guarantee" t="ضمانت‌نامه" d="برای کارفرما یا مناقصه" s={g ? REQUEST_FA[g.status] as [string, string] : ["بدون استعلام", "neutral"]} />
-        <Tile href="/services/invest" icon={<IconInvest />} k="invest" t="سرمایه‌گذاری" d="شریک یا سرمایه‌گذار برای طرح" s={["برای همه باز", "neutral"]} />
+        <Tile href="/services/invest" icon={<IconInvest />} k="invest" t="جذب سرمایه" d="معرفی طرح برای سرمایه‌گذاری صندوق یا تأمین مالی جمعی" s={["برای همه باز", "neutral"]} />
         <Tile href="/services/consult" icon={<IconConsult />} k="enable" t="مشاوره" d="راهنمایی تخصصی، با رزرو وقت" s={["رزرو وقت", "neutral"]} />
       </div>
+
+      <Link className="card opp-banner" href="/opportunities">
+        <span className="grow"><span className="v2-item-t">فرصت‌های سرمایه‌گذاری</span><span className="v2-item-s">{openOpps ? `${fa(openOpps)} فرصت در حال پذیره‌نویسی` : "طرح‌های برگزیده‌ی صندوق برای تأمین مالی جمعی"}</span></span>
+        <IconChevron />
+      </Link>
 
       {live.length > 0 && (
         <>

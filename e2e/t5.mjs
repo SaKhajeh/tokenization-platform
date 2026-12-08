@@ -1,9 +1,31 @@
 import { ADMIN, WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const b = await browser();
 const ap = await page(b, { width: 1280, height: 900 });
 await login(ap, WEB, M);
+
+// doc 09 S13–S14: crowdfunding starts from an investment request the fund selects
+await ap.goto(`${WEB}/applications/new`);
+await ap.getByText("پس از انتخاب طرح شما توسط صندوق باز می‌شود").waitFor();
+await ap.goto(`${WEB}/services/invest`);
+await ap.getByLabel("نام طرح").fill("توسعه‌ی خط تولید حسگر");
+await ap.getByLabel("شرح طرح").fill("افزودن خط دوم مونتاژ و کالیبراسیون حسگر دما برای صنایع فولاد؛ فروش جاری به سه مشتری صنعتی.");
+await ap.getByLabel("مرحله‌ی طرح").selectOption("sales");
+await ap.getByLabel("سرمایه‌ی مورد نیاز (تومان)").fill("2000000000");
+await ap.getByRole("button", { name: "ارسال" }).click();
+await ap.getByText("در دست بررسی").first().waitFor();
+const fm0 = await page(b, { width: 1440, height: 900 });
+await login(fm0, ADMIN, "09350000002"); // fund manager
+await fm0.goto(`${ADMIN}/investments`);
+await fm0.locator("button.linklike").first().click();
+await fm0.getByLabel("تصمیم").selectOption("crowdfunding");
+await fm0.getByLabel("پیام به شرکت").fill("طرح برای تأمین مالی جمعی انتخاب شد؛ درخواست را ثبت کنید.");
+await shot(fm0, "39-admin-investment-decision");
+await fm0.getByRole("button", { name: "ثبت تصمیم" }).click();
+await fm0.getByText("موردی نیست").waitFor();
+await fm0.close();
+
 await ap.goto(`${WEB}/applications/new`);
 await ap.getByLabel("عنوان طرح").waitFor();
 await ap.getByLabel("عنوان طرح").fill("توسعه‌ی خط تولید حسگر");
@@ -53,5 +75,6 @@ await shot(an, "42-admin-limit-check");
 await an.getByRole("button", { name: "ثبت بررسی حد" }).click();
 await an.getByText("درخواست به بررسی دقیق رفت").waitFor();
 await shot(an, "43-admin-limit-passed");
+writeFileSync(`${DIR}/application.json`, JSON.stringify({ appUrl: an.url() }));
 console.log("T5 OK");
 await b.close();

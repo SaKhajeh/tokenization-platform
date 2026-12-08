@@ -15,7 +15,7 @@ const sections = ["general", "knowledge_based", "locations", "board", "cvs", "wo
 const routes = ["/", "/kyb", "/bank", "/wallet", "/financing", "/case", ...sections.map((s) => `/case/form/${s}`), "/case/financials", "/case/documents",
   "/limit", "/applications/new", "/more", "/notifications", "/onboarding", "/tickets",
   // doc 09 service pages
-  "/requests", "/account", "/services", "/services/guarantee", "/services/contract", "/services/inquiry", "/services/invest", "/services/consult", "/services/faq", "/services/vp"];
+  "/opportunities", "/requests", "/account", "/services", "/services/guarantee", "/services/contract", "/services/inquiry", "/services/invest", "/services/consult", "/services/faq", "/services/vp"];
 const bad = [];
 for (const r of routes) {
   await p.goto(`${WEB}${r}`);

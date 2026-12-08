@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, CopyField, Empty, KV, Select, Status, Tabs, TextInput, jdatetime, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Chip, CopyField, Empty, KV, Select, Status, Tabs, TextInput, fa, jdatetime, latin, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
+import { SUB_FA, ratePct, type Subscription } from "@/lib/opportunities";
 
 interface Balances { available: string; reserved_total: string; withdrawal_hold: string; total: string }
 interface Instructions { payment_id: string; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
@@ -57,12 +58,7 @@ export default function WalletPage() {
         </Card>
         <Tabs tabs={[["deposit", "واریز"], ["withdraw", "برداشت"], ["history", "گردش حساب"], ["investments", "سرمایه‌گذاری‌ها"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={bal.error} />
-        {tab === "investments" && (
-          // doc 09: a company can both receive services and invest; its holdings show here next to the wallet
-          <Card title="سرمایه‌گذاری‌های شما">
-            <Empty title="هنوز در طرحی سرمایه‌گذاری نکرده‌اید">طرح‌های تأمین مالی جمعی که صندوق منتشر می‌کند این‌جا فهرست می‌شوند؛ سهم شما از هر طرح و بازده آن هم همین‌جا دیده می‌شود.</Empty>
-          </Card>
-        )}
+        {tab === "investments" && <Investments orgId={org?.id ?? null} />}
 
         {tab === "deposit" && (
           org?.kyb_status !== "approved" ? <Banner tone="warning">واریز پس از تأیید احراز هویت سازمان ممکن است.</Banner> :
@@ -130,5 +126,33 @@ export default function WalletPage() {
         )}
       </div>
     </Shell>
+  );
+}
+
+/** doc 09 S16: a company may receive services and invest; its subscriptions (and later its holdings) show here. */
+function Investments({ orgId }: { orgId: string | null }) {
+  const api = useApi();
+  const subs = useQuery(orgId && `subs:${orgId}`, () => api.get<Subscription[]>("/subscriptions"));
+  const live = subs.data?.filter((x) => x.status !== "cancelled") ?? [];
+  const reserved = live.filter((x) => x.status === "reserved" || x.status === "allocated").reduce((a, x) => a + BigInt(x.amount), 0n);
+  return (
+    <Card title="سرمایه‌گذاری‌های شما" action={<Link className="v2-link" href="/opportunities">فرصت‌ها</Link>}>
+      <ErrorBanner error={subs.error} />
+      {subs.data && live.length === 0 ? (
+        <Empty title="هنوز در طرحی سرمایه‌گذاری نکرده‌اید" action={<Link className="btn btn-primary" href="/opportunities">مشاهده‌ی فرصت‌ها</Link>}>طرح‌هایی که صندوق برای تأمین مالی جمعی منتشر می‌کند در «فرصت‌های سرمایه‌گذاری» است.</Empty>
+      ) : (
+        <>
+          {reserved > 0n && <p className="t-small">جمع مبلغ رزروشده: <b>{toman(reserved)}</b></p>}
+          <div className="v2-list">
+            {live.map((x) => (
+              <Link key={x.id} className="v2-item" href={`/opportunities/${x.series_code}`}>
+                <span className="grow"><span className="v2-item-t">{x.title}</span><span className="v2-item-s">{fa(x.units)} واحد · {toman(x.amount)} · سود {ratePct(x.investor_rate)}</span></span>
+                <Chip tone={SUB_FA[x.status]?.[1] as any}>{SUB_FA[x.status]?.[0] ?? x.status}</Chip>
+              </Link>
+            ))}
+          </div>
+        </>
+      )}
+    </Card>
   );
 }

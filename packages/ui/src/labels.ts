@@ -67,6 +67,22 @@ export const VOCAB: Record<string, Vocab> = {
     terms_signed: ["قرارداد امضا شد", "success"],
     handed_to_tokenisation: ["توکن‌سازی", "success"],
   },
+  // doc 09 S15–S16: crowdfunding offerings and subscriptions
+  series: {
+    draft: ["پیش‌نویس شرایط", "neutral"],
+    terms_signed: ["منتظر انتشار", "warning"],
+    subscription_open: ["پذیره‌نویسی باز", "success"],
+    subscription_closed: ["پذیره‌نویسی بسته شد", "info"],
+    issued: ["منتشر شد", "success"],
+    cancelled: ["لغو شده", "neutral"],
+  },
+  subscription: {
+    pending_approval: ["منتظر تأیید شرکت", "warning"],
+    reserved: ["رزرو شد", "success"],
+    allocated: ["تخصیص یافت", "success"],
+    released: ["برگشت داده شد", "neutral"],
+    cancelled: ["لغو شده", "neutral"],
+  },
   withdrawal: {
     requested: ["ثبت شد", "info"],
     org_approved: ["تأیید سازمان", "info"],

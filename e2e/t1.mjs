@@ -1,8 +1,8 @@
-import { WEB, browser, page, login, shot, nationalCode, legalId, stepUp, DIR } from "./lib.mjs";
+import { WEB, browser, page, login, shot, nationalCode, legalId, stepUp, DIR, RUN_FILE } from "./lib.mjs";
 const R = String(Date.now()).slice(-4);
 const M = `0912${R}233`.slice(0, 11);
 import { writeFileSync } from "node:fs";
-writeFileSync(`${DIR}/run.json`, JSON.stringify({ M, R }));
+writeFileSync(RUN_FILE, JSON.stringify({ M, R }));
 const b = await browser();
 const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);

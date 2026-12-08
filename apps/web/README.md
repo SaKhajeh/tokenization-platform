@@ -16,6 +16,7 @@ API (`API_URL`, default `http://localhost:3000`).
 | `/services/requests/[id]` | Request letter (amount, offered collateral, preview, OTP signature), state, short-limit options, history |
 | `/services/invest`, `/services/consult`, `/services/vp`, `/services/faq` | Investment requests; consultation; VP letter route; frequent questions |
 | `/requests` | All service requests |
+| `/opportunities`, `/opportunities/[code]` | Investment opportunities: offerings, subscribe, approve with OTP, cancel (doc 09 S16) |
 | `/account` | Company facts (sales, knowledge-based status, province, field, email, how they heard) |
 | `/bank` | Bank accounts: add with OTP, default, remove (A-09) |
 | `/wallet` | «دارایی»: balances, deposit by payment ID, withdrawals (prepare → approve with OTP), statement, investments (A-20 … A-26) |

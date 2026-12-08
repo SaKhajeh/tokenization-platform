@@ -3,9 +3,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, KV, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Check, JalaliDateInput, KV, Select, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
+import { SeriesTermsForm, type SeriesBody } from "@/components/SeriesTermsForm";
+import { useRouter } from "next/navigation";
 
 interface AppDetail {
   id: string; application_no: string; status: string; requested_amount: string; service_type?: string; collateral?: string; investment_type: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number;
@@ -26,7 +28,20 @@ export default function ApplicationReview() {
   const { id } = useParams<{ id: string }>();
   const q = useQuery(`app:${id}`, () => api.get<AppDetail>(`/admin/applications/${id}`));
   const a = q.data;
-  const lim = useQuery(a ? `lim:${a.applicant.id}` : null, () => api.get<StaffLimit>(`/admin/orgs/${a!.applicant.id}/credit-limit`));
+  const router = useRouter();
+  const seeLimit = has("analyst") || has("fund_manager") || has("compliance_officer") || has("auditor");
+  const series = useQuery(a && ["terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status) ? `app-series:${id}` : null, () => api.get<{ id: string; series_code: string; application_no: string; status: string }[]>("/admin/series"));
+  const mySeries = series.data?.find((x) => x.application_no === a?.application_no);
+  const [cm, setCm] = useState({ decision: "approved", meeting_on: new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10), note: "", conditions: "" });
+  const committee = useAction(async (idem) => {
+    await api.post(`/admin/applications/${id}/committee`, { decision: cm.decision, meeting_on: cm.meeting_on, note: cm.note.trim(), conditions: cm.conditions.trim() || null }, { idem });
+    q.reload(); lim.reload();
+  });
+  const prepare = useAction(async (idem, b: SeriesBody) => {
+    const r = await api.post<{ id: string }>(`/admin/applications/${id}/series`, b, { idem });
+    router.push(`/series/${r.id}`);
+  });
+  const lim = useQuery(a && seeLimit ? `lim:${a.applicant.id}` : null, () => api.get<StaffLimit>(`/admin/orgs/${a!.applicant.id}/credit-limit`));
   const [checks, setChecks] = useState<boolean[]>(CHECKLIST.map(() => true));
   const [comment, setComment] = useState("");
   const [returns, setReturns] = useState("");
@@ -123,6 +138,26 @@ export default function ApplicationReview() {
                 </Card>
               )}
               {result && (result.fits ? <Banner tone="success">در سقف است؛ درخواست به بررسی دقیق رفت.</Banner> : <Banner tone="warning">بیش از سقف طرح ({toman(result.project_ceiling)}) به اندازه‌ی {toman(result.shortfall)}. درخواست در همین مرحله می‌ماند.</Banner>)}
+              {has("fund_manager") && a.status === "due_diligence" && (
+                <Card highlight title="تصمیم کمیته">
+                  <div className="stack">
+                    <p className="t-small t-muted">تصویب، مبلغ را دوباره با حد اعتباری شرکت می‌سنجد و از حد کسر می‌کند؛ سپس کارشناس توکن‌سازی شرایط انتشار را تهیه می‌کند.</p>
+                    <Select label="تصمیم" value={cm.decision} onValue={(v) => setCm({ ...cm, decision: v })} options={[["approved", "تصویب"], ["approved_with_conditions", "تصویب مشروط"], ["rejected", "رد"]]} />
+                    <JalaliDateInput label="تاریخ جلسه" value={cm.meeting_on} onValue={(v) => setCm({ ...cm, meeting_on: v })} />
+                    <TextArea label="خلاصه‌ی مصوبه" value={cm.note} onValue={(v) => setCm({ ...cm, note: v })} rows={2} />
+                    {cm.decision === "approved_with_conditions" && <TextArea label="شرایط" value={cm.conditions} onValue={(v) => setCm({ ...cm, conditions: v })} rows={2} />}
+                    <ErrorBanner error={committee.error} />
+                    <Button busy={committee.busy} disabled={cm.note.trim().length < 5 || (cm.decision === "approved_with_conditions" && cm.conditions.trim().length < 5)} onClick={() => committee.run()}>ثبت تصمیم کمیته</Button>
+                  </div>
+                </Card>
+              )}
+              {has("tokenisation_officer") && ["approved", "approved_with_conditions"].includes(a.status) && (
+                <Card highlight title="تهیه‌ی شرایط انتشار">
+                  <ErrorBanner error={prepare.error} />
+                  <SeriesTermsForm requested={a.requested_amount} initial={{ title: a.initiative.title, summary: a.initiative.description, terms: undefined as any }} busy={prepare.busy} submitLabel="ثبت پیش‌نویس شرایط" onSubmit={(b) => prepare.run(b)} />
+                </Card>
+              )}
+              {mySeries && <Card title="فرصت"><Link href={`/series/${mySeries.id}`}>{mySeries.series_code}</Link> <Status kind="series" value={mySeries.status} /></Card>}
               {a.applicant_tasks.length > 0 && <Card title="کارهای متقاضی"><ul className="list">{a.applicant_tasks.map((t) => <li key={t.id}>{t.title}<Status kind="task" value={t.status} /></li>)}</ul></Card>}
             </div>
           </div>

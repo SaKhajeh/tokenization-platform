@@ -1,6 +1,6 @@
-import { ADMIN, browser, page, login, shot, DIR } from "./lib.mjs";
+import { ADMIN, browser, page, login, shot, DIR, RUN_FILE } from "./lib.mjs";
 import { readFileSync } from "node:fs";
-const { R } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
+const { R } = JSON.parse(readFileSync(RUN_FILE, "utf8"));
 const b = await browser();
 const p = await page(b);
 await login(p, ADMIN, "09350000003"); // compliance officer

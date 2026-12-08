@@ -48,7 +48,9 @@ Bottom navigation (the first item sits on the right, RTL):
 **Since 2026-12-07 (doc 09 S10, design v2):** خانه · درخواست‌ها (services, requests, credit case, crowdfunding) · دارایی
 (balance, deposit, withdraw, statement, investments) · حساب (company facts, organisation and members, KYB, bank accounts,
 notifications, support, devices). Home: one next step, four tiles (تسهیلات · ضمانت‌نامه · سرمایه‌گذاری · مشاوره), up to
-three requests in progress, help. Routes and screens: doc 09 §4.
+three requests in progress, help. Routes and screens: doc 09 §4. **Since 2026-12-08 (doc 09 S16):** the investment tile reads
+«جذب سرمایه»; «فرصت‌های سرمایه‌گذاری» (list and offering page, subscribe → approve with OTP) is reached from a home card
+and sits under «دارایی», whose «سرمایه‌گذاری‌ها» tab lists the company's subscriptions.
 
 Desktop (≥ 1024 px): the bottom nav becomes a right-side rail; content sits in 2 columns (main + context panel).
 

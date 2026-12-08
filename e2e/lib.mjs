@@ -3,6 +3,8 @@ import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 export const WEB = process.env.WEB_URL ?? "http://localhost:3001", ADMIN = process.env.ADMIN_URL ?? "http://localhost:3002";
 /** Where screenshots, saved sessions and the run's identities go, and the API log the mock SMS writes OTPs to. */
 export const DIR = process.env.E2E_DIR ?? "/tmp/tp-e2e";
+/** RUN=investor keeps a second company's identity apart from the applicant's (run-investor.json). */
+export const RUN_FILE = `${DIR}/${process.env.RUN ? `run-${process.env.RUN}` : "run"}.json`;
 export const API_LOG = process.env.API_LOG ?? "/tmp/tp-api.log";
 mkdirSync(`${DIR}/shots`, { recursive: true });
 export function nationalCode(p) { const d = p.split("").map(Number); const r = d.reduce((a, v, i) => a + v * (10 - i), 0) % 11; return p + String(r < 2 ? r : 11 - r); }
