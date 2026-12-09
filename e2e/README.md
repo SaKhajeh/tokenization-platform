@@ -22,6 +22,7 @@ the whole credit path on a fresh database:
 | `t12-fund-services.mjs` | Fund panel (doc 09 S25–S26): the analyst records Ghazal and opens routes; the guarantee from t9 through screening, limit check and visit; the fund manager's committee; the company signs the commitments with OTP; the credit manager completes; the fund manager changes a rate with OTP and the company sees it |
 | `t13-consultation.mjs` | Consultation (doc 09 S27): the company books a day and an hour on the Solar Hijri calendar; the analyst confirms with a message; the fund manager adds a holiday; the company sees the confirmation |
 | `t14-vp.mjs` | VP letter (doc 09 S28): the analyst registers it for the investor company; the company sends the short case with OTP; approved; the improver named and accepted; the company starts the request at the worksheet |
+| `t17-withdrawal.mjs` | Withdrawals (D24): the investor company adds a verified account, requests and approves (OTP) a withdrawal; finance queues and sends it (OTP); the mock bank pays (`dev/cobank/settle`, development only); both sides see it completed. Needs `BANK_COOLING_OFF_HOURS=0`, which `run-all.sh` sets |
 | `t15-access.mjs` | Staff administration (doc 09 S29): the fund manager adds a person, makes a custom role, records a substitute with the letter (the substitute sees the banner), views chains and rules, ends the substitution |
 | `t11-issuance.mjs` | The chain queue run; the fund manager closes early and confirms issuance; token and units on-chain; finance prepares the disbursement, the fund manager approves, finance sends; the project company repays part from its wallet with OTP; the investor sees its units (doc 09 S17–S19) |
 
@@ -54,7 +55,7 @@ npm test                       # screenshots in /tmp/tp-e2e/shots
 ```
 
 `t1` also fills the company facts (sales, knowledge-based status, province). Set `CHROME_PATH` to use an installed Chromium
-instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t15, t16, t0.
+instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t15, t17, t16, t0.
 
 Each run uses a new company and new mobile numbers. Settings: `API_LOG` (default `/tmp/tp-api.log`), `E2E_DIR`
 (default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order: each continues from the previous one (`npm test` runs them in order against servers you started).

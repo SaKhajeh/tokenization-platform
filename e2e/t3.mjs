@@ -26,6 +26,7 @@ await p.getByLabel("شماره‌ی شبا").fill(iban(`017000000000000000${R}`.
 await stepUp(p, M, () => p.getByRole("button", { name: "بررسی و افزودن" }).click());
 await p.locator(".chip", { hasText: "تأیید شده" }).first().waitFor();
 }
+await shot(p, "15-bank");
 
 // ---- doc 09 S6: the case opens with the first signed request letter (a guarantee needs no Ghazal inquiry)
 await p.goto(`${WEB}/services/guarantee`);
@@ -34,6 +35,7 @@ await p.waitForURL(/\/services\/requests\/[0-9a-f-]{36}$/);
 await p.getByLabel("موضوع طرح یا درخواست").fill("ضمانت‌نامه‌ی حسن انجام تعهدات قرارداد فولاد");
 await p.getByLabel("مبلغ درخواستی (تومان)").fill("1000000000");
 await p.locator(".check", { hasText: "چک" }).first().locator("input").check();
+await shot(p, "16-letter");
 await stepUp(p, M, () => p.getByRole("button", { name: "امضا و ارسال" }).click());
 await p.getByText("در انتظار حد اعتباری").first().waitFor();
 

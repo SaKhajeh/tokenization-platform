@@ -12,6 +12,8 @@ await login(an, ADMIN, AN);
 
 // the inquiry: Ghazal by hand, then the routes
 await an.goto(`${ADMIN}/inquiries`);
+await an.locator("tbody tr a").first().waitFor();
+await shot(an, "119-staff-inquiries");
 await an.locator("tbody tr a").first().click();
 await an.getByLabel("محصولات ثبت‌شده").fill("حسگر دمای صنعتی");
 await an.getByLabel("فروش ثبت‌شده در غزال").fill("۱۴۰۴: ۵ میلیارد تومان");
@@ -25,6 +27,8 @@ await an.getByText("نتیجه‌ی اعلام‌شده").waitFor();
 
 // the guarantee request: screening, limit check, visit
 await an.goto(`${ADMIN}/service-requests`);
+await an.locator("tbody tr a").first().waitFor();
+await shot(an, "119b-staff-requests");
 await an.locator("tbody tr a").first().click();
 await an.getByRole("heading", { name: "غربالگری" }).waitFor();
 await shot(an, "121-staff-screening");
@@ -56,6 +60,12 @@ await fm.getByText("امضای تعهدات (شرکت)").first().waitFor();
 // the company signs the commitments with OTP
 const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);
+await p.goto(`${WEB}/services/inquiry`);
+await p.getByText("سرمایه در گردش — رشد تولید").first().waitFor();
+await shot(p, "129-company-inquiry-result");
+await p.goto(`${WEB}/services`);
+await p.waitForTimeout(1200);
+await shot(p, "129b-company-services-open");
 await p.goto(`${WEB}/requests`);
 await p.locator(".v2-item", { hasText: "ضمانت‌نامه" }).first().click();
 await p.getByText("مصوبه‌ی کمیته").waitFor();

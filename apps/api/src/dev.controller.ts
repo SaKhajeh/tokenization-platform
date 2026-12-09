@@ -36,7 +36,8 @@ export class DevStorageController {
 
 /**
  * Development only (registered only when APP_ENV=development and the bank is the mock): simulates an incoming bank
- * transfer, so the deposit screens can be tried locally. The next deposit poll (worker or admin) picks it up.
+ * transfer, so the deposit screens can be tried locally, and the bank's answer to an outgoing transfer (withdrawal or
+ * disbursement). The next poll (worker or admin) picks either up.
  */
 @Controller("dev/cobank")
 export class DevCobankController {
@@ -51,5 +52,16 @@ export class DevCobankController {
       sourceName: body?.source_name ?? "واریزکننده", ...(body?.kyt ? { kyt: body.kyt } : {}),
     });
     return { reference: ref };
+  }
+
+  /** Moves every outgoing transfer still in the bank's queue to `state` (default TRANSFERRED = paid). */
+  @Post("settle")
+  @Public()
+  @HttpCode(200)
+  settle(@Body() body: any) {
+    const state = String(body?.state ?? "TRANSFERRED") as any;
+    const done: string[] = [];
+    for (const [id, s] of this.cobank.settlements) if (s.state === "RECEIVED" || s.state.endsWith("_PROCESSING")) { this.cobank.setSettlement(id, state); done.push(id); }
+    return { settled: done.length };
   }
 }

@@ -75,5 +75,8 @@ await p.goto(`${WEB}/wallet`);
 await p.getByRole("tab", { name: "سرمایه‌گذاری‌ها" }).click().catch(() => p.getByText("سرمایه‌گذاری‌ها").click());
 await p.getByText("هنوز در طرحی سرمایه‌گذاری نکرده‌اید").waitFor();
 await shot(p, "97-assets");
+await p.goto(`${WEB}/notifications`);
+await p.waitForTimeout(1200);
+await shot(p, "98-notifications");
 console.log("T9 OK");
 await b.close();
