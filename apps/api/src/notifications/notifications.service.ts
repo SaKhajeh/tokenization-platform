@@ -89,6 +89,7 @@ export const TEMPLATES = {
   "invoice.paid": { title: "صورت‌حساب پرداخت شد", body: (p) => `صورت‌حساب ${p.no} به مبلغ ${p.amount} پرداخت شد.`, link: (p) => `/invoices/${p.id}` },
   "service.inquiry_done": { title: "خدمات قابل دریافت شما مشخص شد", sms: true, link: () => "/services/inquiry", body: (p) => `صندوق اطلاعات شرکت را بررسی کرد؛ ${p.n} خدمت برای شما باز شد.` },
   "service.inquiry_declined": { title: "نتیجه‌ی بررسی غزال", sms: true, link: () => "/services/inquiry", body: (p) => `در حال حاضر خدمتی برای شرکت باز نشد. ${p.message}` },
+  "service.debt_scoring": { title: "حد اعتباری با درخواست خرید دین می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} برای امتیازدهی به کارشناس صندوق رفت.` },
   "service.worksheet_open": { title: "حد اعتباری با درخواست شما می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای درخواست ${p.no}، کاربرگ را کامل کنید.` },
   "service.limit_short": { title: "حد اعتباری کمتر از درخواست است", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `حد اعتباری برای درخواست ${p.no} کافی نیست؛ یکی از راه‌های ادامه را انتخاب کنید.` },
   "application.committee_approved": { title: "تصویب در کمیته", sms: true, link: () => "/financing", body: (p) => `درخواست ${p.no} در کمیته‌ی صندوق تصویب شد؛ شرایط انتشار را کارشناس صندوق تهیه می‌کند.` },

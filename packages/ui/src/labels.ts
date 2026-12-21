@@ -168,7 +168,7 @@ export const ORG_ROLE_FA: Record<string, string> = { org_admin: "مدیر ساز
 export const STAFF_ROLE_FA: Record<string, string> = {
   super_admin: "مدیر سامانه", compliance_officer: "کارشناس انطباق", finance_officer: "کارشناس مالی", tokenisation_officer: "کارشناس توکن‌سازی",
   analyst: "کارشناس اعتباری", external_expert: "کارشناس بیرونی", technical_expert: "کارشناس فنی", committee_member: "عضو کمیته",
-  fund_manager: "مدیر صندوق (مدیرعامل)", credit_manager: "مدیر اعتبارات", auditor: "حسابرس",
+  fund_manager: "مدیر صندوق (مدیرعامل)", credit_manager: "مدیر اعتبارات", finance_manager: "مدیر مالی", auditor: "حسابرس",
 };
 export const ACTIVITY_FA: Record<string, string> = {
   production_contracting: "تولیدی - پیمانکاری", production_line: "تولیدی - خط تولید", production_trading: "تولیدی - بازرگانی",

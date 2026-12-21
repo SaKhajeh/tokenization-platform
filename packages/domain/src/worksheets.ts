@@ -22,9 +22,14 @@ export const COST_HINT: Partial<Record<CostCode, string>> = {
   P6: "بر اساس آخرین لیست بیمه؛ سهم بیمه‌ی کارفرما (۲۳٪) را در مبلغ بیاورید.",
   P8: "فقط در صورت پیشرفت دست‌کم ۸۰٪ بخش عمرانی پذیرفته می‌شود.",
 };
-export const ROUTE_COSTS: Record<FacilityRoute, CostCode[]> = {
+/** A service with a cost table: the credit line's routes and the fund's internal facilities (doc 10 C3). */
+export type WorksheetRoute = FacilityRoute | "internal";
+const routeOf = (s: ServiceKind): WorksheetRoute | null => (s === "guarantee" || s === "debt" ? null : s);
+export const ROUTE_COSTS: Record<WorksheetRoute, CostCode[]> = {
   prototype: ["P1", "P2", "P3", "P4", "P5", "P6", "P7"], preindustrial: ["P1", "P3", "P4", "P5", "P6"], industrial: ["P1", "P5", "P8"],
   growth: ["P3", "P4", "P6", "P7"], contract: ["P3", "P4", "P6", "P7"], leasing: ["P3", "P4", "P6"], istisna: ["P3", "P4", "P6"],
+  // the general worksheet of an internal facility: any cost line but P8 (doc 10 C3)
+  internal: ["P1", "P2", "P3", "P4", "P5", "P6", "P7"],
 };
 
 export type DocKey =
@@ -50,7 +55,8 @@ export const DOC_FA: Record<DocKey, [string, string]> = {
   gContract: ["قرارداد یا آگهی مناقصه‌ای که ضمانت‌نامه را خواسته است", ""],
   gForm: ["متن یا فرم ضمانت‌نامه‌ی ذی‌نفع", "در صورت وجود"],
 };
-const ROUTE_DOCS: Record<FacilityRoute, DocKey[]> = {
+const ROUTE_DOCS: Record<WorksheetRoute, DocKey[]> = {
+  internal: ["costTables", "prodPlan", "sitePhoto"],
   prototype: ["consultant", "costTables", "prodPlan", "supervision", "sitePhoto", "productPhoto"],
   preindustrial: ["consultant", "costTables", "prodPlan", "supervision", "sitePhoto", "productPhoto"],
   industrial: ["consultant", "costTables", "prodPlan", "supervision", "cpm", "econ", "sitePhoto", "productPhoto"],
@@ -60,10 +66,12 @@ const ROUTE_DOCS: Record<FacilityRoute, DocKey[]> = {
   istisna: ["wipPhoto", "buildPlan", "pricing", "costTables", "supervision", "buyerSite", "preInvoice"],
 };
 /** Pre-defense template per route (doc 09 open point 2: leasing and istisna have none). */
-export const PREDEFENSE: Record<FacilityRoute, "prototype" | "production" | "wc" | null> = {
-  prototype: "prototype", preindustrial: "production", industrial: "production", growth: "wc", contract: "wc", leasing: null, istisna: null,
+export const PREDEFENSE: Record<WorksheetRoute, "prototype" | "production" | "wc" | null> = {
+  prototype: "prototype", preindustrial: "production", industrial: "production", growth: "wc", contract: "wc", leasing: null, istisna: null, internal: null,
 };
-export const TWO_PARTY: FacilityRoute[] = ["leasing", "istisna"];
+export const TWO_PARTY: readonly string[] = ["leasing", "istisna"];
+/** The pre-defense template of a service (none for the guarantee, debt purchase and internal facilities). */
+export const predefenseOf = (s: ServiceKind) => { const r = routeOf(s); return r ? PREDEFENSE[r] : null; };
 
 export const GUARANTEE_TYPES: [string, string][] = [["bid", "شرکت در مناقصه"], ["advance", "پیش‌پرداخت"], ["performance", "حسن انجام تعهدات"], ["retention", "استرداد کسور وجه‌الضمان"], ["other", "سایر"]];
 export const EMPLOYER_KIND: [string, string][] = [["exec", "دستگاه اجرایی"], ["gov", "شرکت دولتی"], ["public", "نهاد عمومی غیردولتی"], ["private", "شرکت خصوصی"]];
@@ -106,28 +114,35 @@ const digits = (s: string | undefined) => String(s ?? "").replace(/\D/g, "");
 /** The amount asked for: the guarantee amount, or Σ max(0, total − own) over the route's cost lines. */
 export function worksheetAmount(service: ServiceKind, w: Worksheet): bigint {
   if (service === "guarantee") return big(w.gAmount);
-  return ROUTE_COSTS[service].reduce((a, p) => {
+  const r = routeOf(service);
+  if (!r) return 0n;
+  return ROUTE_COSTS[r].reduce((a, p) => {
     const c = w.costs?.[p] ?? {};
     const t = big(c.total), o = big(c.own);
     return a + (t > o ? t - o : 0n);
   }, 0n);
 }
 export function worksheetOwnShare(service: ServiceKind, w: Worksheet): { total: bigint; own: bigint } {
-  if (service === "guarantee") return { total: 0n, own: 0n };
-  return ROUTE_COSTS[service].reduce((a, p) => ({ total: a.total + big(w.costs?.[p]?.total), own: a.own + big(w.costs?.[p]?.own) }), { total: 0n, own: 0n });
+  const r = routeOf(service);
+  if (!r) return { total: 0n, own: 0n };
+  return ROUTE_COSTS[r].reduce((a, p) => ({ total: a.total + big(w.costs?.[p]?.total), own: a.own + big(w.costs?.[p]?.own) }), { total: 0n, own: 0n });
 }
 
 export type StepKey = "company" | "detail" | "costs" | "targets" | "docs" | "pre" | "review";
 export function worksheetSteps(service: ServiceKind): [StepKey, string][] {
   if (service === "guarantee") return [["company", "ضمانت‌نامه‌خواه و نماینده"], ["detail", "ضمانت‌نامه، قرارداد و ذی‌نفع"], ["docs", "مدارک"], ["review", "مرور و ارسال"]];
-  const t = { prototype: "هدف نمونه‌سازی", preindustrial: "نمونه، پایلوت و آزمون", industrial: "توسعه‌ی خط تولید", growth: "افزایش تولید", contract: "قراردادهای جاری", leasing: "خریدار و محصول", istisna: "سفارش ساخت و مراحل" }[service];
-  return [["company", "شرکت و طرح"], ["detail", t], ["costs", "هزینه‌ها و مبلغ"], ["targets", "شاخص‌های هدف"], ["docs", "مدارک"], ...(PREDEFENSE[service] ? [["pre", "پیش‌دفاع"] as [StepKey, string]] : []), ["review", "مرور و ارسال"]];
+  const r = routeOf(service);
+  if (!r) return [];
+  const t = { prototype: "هدف نمونه‌سازی", preindustrial: "نمونه، پایلوت و آزمون", industrial: "توسعه‌ی خط تولید", growth: "افزایش تولید", contract: "قراردادهای جاری", leasing: "خریدار و محصول", istisna: "سفارش ساخت و مراحل", internal: "هدف و برنامه‌ی طرح" }[r];
+  return [["company", "شرکت و طرح"], ["detail", t], ["costs", "هزینه‌ها و مبلغ"], ["targets", "شاخص‌های هدف"], ["docs", "مدارک"], ...(PREDEFENSE[r] ? [["pre", "پیش‌دفاع"] as [StepKey, string]] : []), ["review", "مرور و ارسال"]];
 }
 
 /** Document slots of this worksheet (some depend on answers). `optional` slots are never required. */
 export function worksheetDocs(service: ServiceKind, w: Worksheet): { key: DocKey; optional: boolean }[] {
   if (service === "guarantee") return [{ key: "gContract", optional: false }, { key: "gForm", optional: true }];
-  const list: { key: DocKey; optional: boolean }[] = ROUTE_DOCS[service].map((key) => ({ key, optional: false }));
+  const r = routeOf(service);
+  if (!r) return [];
+  const list: { key: DocKey; optional: boolean }[] = ROUTE_DOCS[r].map((key) => ({ key, optional: false }));
   if ((service === "prototype" || service === "preindustrial") && w.goal === "upgrade") list.splice(1, 0, { key: "upgrade", optional: false });
   if (service === "leasing" && w.overlap === "yes") list.push({ key: "buyerGazette", optional: false });
   list.push({ key: "licenses", optional: true });
@@ -149,7 +164,12 @@ export function worksheetMissing(service: ServiceKind, w: Worksheet): Missing[] 
     if (w.gType !== "bid") { t("contractNo", "شماره‌ی قرارداد", "detail"); need(big(w.contractAmount) > 0n, "contractAmount", "مبلغ قرارداد", "detail"); t("changePct", "درصد مجاز تغییرات مبلغ قرارداد", "detail"); }
     t("beneficiary", "نام ذی‌نفع (کارفرما)", "detail"); need(digits(w.benNid).length === 11, "benNid", "شناسه‌ی ملی کارفرما (۱۱ رقم)", "detail");
     t("benKind", "نوع شخصیت حقوقی کارفرما", "detail"); t("benPhone", "شماره‌ی رابط کارفرما", "detail"); t("feeMode", "نحوه‌ی پرداخت کارمزد و ودیعه", "detail");
-  } else {
+  } else if (service === "internal") {
+    // the general worksheet (doc 10 C3): no Ghazal, no pre-defense
+    t("project", "عنوان طرح", "company"); t("product", "محصول یا خدمت طرح", "company"); t("site", "نشانی محل اجرای طرح", "company");
+    t("goal", "هدف و نیاز به تسهیلات", "detail"); t("opPlan", "برنامه‌ی اجرای طرح", "detail");
+    need(worksheetAmount(service, w) > 0n, "costs", "هزینه‌ها و مبلغ درخواستی", "costs");
+  } else if (service !== "debt") {
     t("project", "عنوان طرح", "company"); t("product", "محصول دانش‌بنیان طرح", "company"); need(w.ghazal === "yes", "ghazal", "پروفایل غزال به‌روز است", "company");
     if (!TWO_PARTY.includes(service)) { t("site", "نشانی محل اجرای طرح", "company"); t("capacity", "ظرفیت تولید فعلی", "company"); }
     if (service === "prototype") {
@@ -167,7 +187,7 @@ export function worksheetMissing(service: ServiceKind, w: Worksheet): Missing[] 
       if (service === "istisna") { t("progress", "پیشرفت ساخت", "detail"); need((w.stages ?? []).some((s) => has(s.name) && big(s.cost) > 0n), "stages", "برنامه‌ی مراحل ساخت با هزینه", "detail"); }
     }
     need(worksheetAmount(service, w) > 0n, "costs", "هزینه‌ها و مبلغ درخواستی", "costs");
-    const pre = PREDEFENSE[service];
+    const pre = predefenseOf(service);
     if (pre) need(has(w.pre?.goal) && has(w.pre?.need) && has(w.pre?.out), "pre", "خلاصه‌ی پیش‌دفاع", "pre");
   }
   for (const d of worksheetDocs(service, w)) if (!d.optional) need(has(w.docs?.[d.key]), `doc.${d.key}`, DOC_FA[d.key][0], "docs");

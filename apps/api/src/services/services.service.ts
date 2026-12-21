@@ -6,9 +6,8 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  DEFAULT_SERVICE_RATES, DEFAULT_SERVICE_RULES, FACILITY_ROUTES, INQUIRY, SERVICES, jalaliYearOf, capCheck, eligibility, isFacility, salesBand, transition, validateRates, validateRules,
-  type InquiryStatus, type OfferedCollateral, type ServiceKind, type ServiceRates, type ServiceRules,
-} from "@tp/domain";
+  DEFAULT_SERVICE_RATES, DEFAULT_SERVICE_RULES, FACILITY_ROUTES, withDefaultRates, INQUIRY, SERVICES, jalaliYearOf, capCheck, eligibility, isFacility, salesBand, transition, validateRates, validateRules,
+  type InquiryStatus, type OfferedCollateral, type ServiceKind, type ServiceRates, type ServiceRules, NOT_LIVE } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ApiError } from "../common/errors.js";
@@ -102,12 +101,13 @@ export class ServicesService {
   // ================================================================== rates (S25; versioned, fund manager)
   async rates(q: Queryable = this.db): Promise<ServiceRates> {
     const r = (await q.query(`select version, bps from service_rates order by version desc limit 1`)).rows[0];
-    return r ? { version: r.version, bps: r.bps } : DEFAULT_SERVICE_RATES;
+    // rates saved before internal facilities and debt purchase existed take those two from the defaults (doc 10 C1)
+    return r ? withDefaultRates({ version: r.version, bps: r.bps }) : DEFAULT_SERVICE_RATES;
   }
 
   async ratesHistory() {
     const rows = (await this.db.query(`select r.version, r.bps, r.note, r.created_at, u.full_name as by from service_rates r left join users u on u.id = r.created_by order by r.version desc limit 30`)).rows;
-    return { current: await this.rates(), history: rows.map((r: any) => ({ version: r.version, bps: r.bps, note: r.note, created_at: r.created_at, by: r.by })) };
+    return { current: await this.rates(), history: rows.map((r: any) => ({ version: r.version, bps: withDefaultRates(r).bps, note: r.note, created_at: r.created_at, by: r.by })) };
   }
 
   async setRates(req: AppRequest, input: { bps: Record<string, number>; note?: string | null }) {
@@ -174,7 +174,7 @@ export class ServicesService {
   async catalog(req: AppRequest) {
     const orgId = req.org!.id, q = this.db;
     const [org, rules, latest, decided] = [await this.org(q, orgId), await this.rules(q), await this.latestInquiry(q, orgId), await this.decidedInquiry(q, orgId)];
-    const active = (await q.query(`select id, service, status, request_no from service_requests where org_id = $1 and status not in ('cancelled','rejected','completed','contract') order by created_at desc`, [orgId])).rows;
+    const active = (await q.query(`select id, service, status, request_no from service_requests where org_id = $1 and status <> all($2::text[]) order by created_at desc`, [orgId, NOT_LIVE])).rows;
     return {
       sales_last_year: org.sales_last_year === null ? null : String(org.sales_last_year),
       sales_band: org.sales_last_year === null ? null : salesBand(BigInt(org.sales_last_year), rules),
@@ -343,7 +343,7 @@ export class ServicesService {
       const a = this.availability(service, org, rules, await this.latestInquiry(q, orgId), await this.decidedInquiry(q, orgId));
       if (a.status === "not_eligible") throw err.notEligible(a.note!, "NOT_ELIGIBLE");
       if (a.status !== "open") throw err.notOpen();
-      const dup = (await q.query(`select id from service_requests where org_id = $1 and service = $2 and status not in ('contract','completed','rejected','cancelled')`, [orgId, service])).rows[0];
+      const dup = (await q.query(`select id from service_requests where org_id = $1 and service = $2 and status <> all($3::text[])`, [orgId, service, NOT_LIVE])).rows[0];
       if (dup) throw err.active();
       const d = isFacility(service) ? await this.decidedInquiry(q, orgId) : null;
       const id = uuidv7();

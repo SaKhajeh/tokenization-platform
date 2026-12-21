@@ -16,7 +16,10 @@ export async function moveRequest(q: Queryable, r: any, to: ServiceRequestStatus
   r.status = to;
 }
 
-/** With a valid limit: worksheet if it fits, limit_short otherwise. Without one: stays (or goes) to `limit`. */
+/**
+ * With a valid limit: the next step if it fits (the worksheet; for a debt purchase the fund's scoring, doc 10 C9),
+ * limit_short otherwise. Without one: stays (or goes) to `limit`.
+ */
 export async function checkLetter(q: Queryable, r: any, limits: LimitReader, notifications: NotificationsService | null, actorId: string | null) {
   const l = await limits.limitStatus(q, r.org_id, false);
   if (!l) { if (r.status === "letter") await moveRequest(q, r, "limit", actorId); return r.status; }
@@ -24,9 +27,10 @@ export async function checkLetter(q: Queryable, r: any, limits: LimitReader, not
   await q.query(`update service_requests set limit_capacity = $2 where id = $1`, [r.id, cap.toString()]);
   r.limit_capacity = cap.toString();
   const fits = BigInt(r.amount_rials) <= cap;
-  const to: ServiceRequestStatus = fits ? "worksheet" : "limit_short";
+  const next: ServiceRequestStatus = r.service === "debt" ? "debt_scoring" : "worksheet";
+  const to: ServiceRequestStatus = fits ? next : "limit_short";
   if (r.status !== to) await moveRequest(q, r, to, actorId, fits ? "the limit covers the letter" : `limit capacity ${cap}`);
-  if (notifications) await notifications.notify(q, { to: { orgId: r.org_id }, event: fits ? "service.worksheet_open" : "service.limit_short", params: { no: r.request_no, id: r.id } });
+  if (notifications) await notifications.notify(q, { to: { orgId: r.org_id }, event: !fits ? "service.limit_short" : next === "debt_scoring" ? "service.debt_scoring" : "service.worksheet_open", params: { no: r.request_no, id: r.id } });
   return to;
 }
 

@@ -11,11 +11,27 @@
  */
 import type { Machine } from "./stateMachines.js";
 
+/** The Innovation and Prosperity Fund credit line (doc 10 C1): the seven routes behind the Ghazal inquiry. */
 export const FACILITY_ROUTES = ["prototype", "preindustrial", "industrial", "growth", "contract", "leasing", "istisna"] as const;
 export type FacilityRoute = (typeof FACILITY_ROUTES)[number];
-export const SERVICES = [...FACILITY_ROUTES, "guarantee"] as const;
+/** doc 10 C1: the fund's own facilities (internal) and debt purchase join the credit line and the guarantee. */
+export const SERVICES = [...FACILITY_ROUTES, "internal", "debt", "guarantee"] as const;
 export type ServiceKind = (typeof SERVICES)[number];
-export const isFacility = (s: ServiceKind): s is FacilityRoute => s !== "guarantee";
+/** A credit-line route: needs the Ghazal inquiry, follows the sales bands and the Innovation Fund caps. */
+export const isFacility = (s: ServiceKind): s is FacilityRoute => (FACILITY_ROUTES as readonly string[]).includes(s);
+
+/** The six families of doc 10 C1 (crowdfunding keeps its own path, doc 09 S13–S20). */
+export const FAMILIES = ["credit_line", "vp", "internal", "debt", "guarantee", "crowdfunding"] as const;
+export type Family = (typeof FAMILIES)[number];
+export const FAMILY_FA: Record<Family, string> = {
+  credit_line: "خط اعتباری صندوق نوآوری و شکوفایی", vp: "تسهیلات با معرفی‌نامه‌ی معاونت", internal: "تسهیلات داخلی صندوق",
+  debt: "خرید دین", guarantee: "ضمانت‌نامه", crowdfunding: "تأمین مالی جمعی",
+};
+/** The family of a request: a VP letter wins over the service it names. */
+export function familyOf(service: ServiceKind, vpLetter = false): Family {
+  if (vpLetter) return "vp";
+  return isFacility(service) ? "credit_line" : service === "internal" ? "internal" : service === "debt" ? "debt" : "guarantee";
+}
 
 /** What the company says it can offer in its letter; the committee decides the final collateral. */
 export const OFFERED_COLLATERAL = ["cheque", "promissory", "property", "bank_guarantee", "securities"] as const;
@@ -24,7 +40,7 @@ export type OfferedCollateral = (typeof OFFERED_COLLATERAL)[number];
 export const SERVICE_FA: Record<ServiceKind, string> = {
   prototype: "تسهیلات نمونه‌سازی", preindustrial: "تسهیلات قبل از تولید صنعتی", industrial: "تسهیلات تولید صنعتی",
   growth: "سرمایه در گردش — رشد تولید", contract: "سرمایه در گردش — تأمین مالی قرارداد", leasing: "لیزینگ (فروش اقساطی)",
-  istisna: "استصناع (سفارش ساخت)", guarantee: "ضمانت‌نامه",
+  istisna: "استصناع (سفارش ساخت)", internal: "تسهیلات داخلی صندوق", debt: "خرید دین", guarantee: "ضمانت‌نامه",
 };
 
 /** Rials as strings in JSON; bigint in code. */
@@ -58,11 +74,16 @@ export const DEFAULT_SERVICE_RULES: ServiceRules = {
 export interface ServiceRates { version: number; bps: Record<ServiceKind, number> }
 export const DEFAULT_SERVICE_RATES: ServiceRates = {
   version: 1,
-  bps: { prototype: 400, preindustrial: 2000, industrial: 2000, growth: 2000, contract: 2000, leasing: 2000, istisna: 2000, guarantee: 200 },
+  bps: { prototype: 400, preindustrial: 2000, industrial: 2000, growth: 2000, contract: 2000, leasing: 2000, istisna: 2000, internal: 2000, debt: 300, guarantee: 200 },
 };
-/** How the company reads the rate of a service: «کارمزد ۴٪» · «نرخ سود ۲۰٪» · «کارمزد ۲٪ سالانه». */
-export const RATE_KIND: Record<ServiceKind, "fee" | "profit" | "annual_fee"> = {
-  prototype: "fee", preindustrial: "profit", industrial: "profit", growth: "profit", contract: "profit", leasing: "profit", istisna: "profit", guarantee: "annual_fee",
+/** Rates stored before a service existed take its default (doc 10: internal, debt). */
+export function withDefaultRates(r: ServiceRates): ServiceRates {
+  return { version: r.version, bps: { ...DEFAULT_SERVICE_RATES.bps, ...r.bps } };
+}
+/** How the company reads the rate of a service: «کارمزد ۴٪» · «نرخ سود ۲۰٪» · «کارمزد ۲٪ سالانه» · «نرخ ۳٪ ماهانه». */
+export const RATE_KIND: Record<ServiceKind, "fee" | "profit" | "annual_fee" | "monthly"> = {
+  prototype: "fee", preindustrial: "profit", industrial: "profit", growth: "profit", contract: "profit", leasing: "profit", istisna: "profit",
+  internal: "profit", debt: "monthly", guarantee: "annual_fee",
 };
 export function validateRates(bps: Record<string, number>): string[] {
   const p: string[] = [];
@@ -81,6 +102,7 @@ export function salesBand(salesRials: bigint, r: ServiceRules): SalesBand {
 
 /** null when allowed; otherwise the reason (for the company, in Farsi). */
 export function eligibility(service: ServiceKind, salesRials: bigint | null, r: ServiceRules): { code: string; fa: string } | null {
+  if (service === "internal" || service === "debt") return null; // the fund's own services: no sales band (doc 10 C3)
   if (salesRials === null) return null; // unknown sales: the expert decides
   const b = salesBand(salesRials, r);
   if (b === 3) return { code: "SALES_ABOVE_BAND", fa: "فروش سالانه‌ی شرکت بیش از سقف دستورالعمل است؛ خدمات صندوق شامل شرکت نمی‌شود." };
@@ -116,9 +138,10 @@ export function validateRules(r: Omit<ServiceRules, "version">): string[] {
  */
 export interface LimitView { available: string; ceilings: { guarantee: Record<string, string>; facility: Record<string, string> } }
 export function letterCapacity(service: ServiceKind, offered: readonly OfferedCollateral[], l: LimitView): bigint {
-  const cls = offered.includes("property") ? "mortgage_1" : "cheque";
+  // debt purchase: the cheques' face value comes off the facility ceiling of the cheque class (doc 10 C9)
+  const cls = service !== "debt" && offered.includes("property") ? "mortgage_1" : "cheque";
   // a limit without ceilings (e.g. a migrated one) gives no capacity rather than failing
-  if (isFacility(service)) return BigInt(l.ceilings?.facility?.[cls] ?? "0");
+  if (service !== "guarantee") return BigInt(l.ceilings?.facility?.[cls] ?? "0");
   const g = l.ceilings?.guarantee ?? {};
   const base = BigInt(g.cheque ?? "0"), x = BigInt(g[cls] ?? "0");
   const avail = BigInt(l.available);
@@ -136,11 +159,17 @@ export const INQUIRY: Machine<InquiryStatus> = { submitted: ["done", "declined"]
 export type ServiceRequestStatus =
   | "letter" | "limit" | "limit_short" | "worksheet" | "cancelled"
   // doc 09 S21–S24 (phase 3): after the worksheet
-  | "submitted" | "screening" | "returned" | "limitcheck" | "visit" | "predefense" | "committee" | "innov" | "commitments" | "contract" | "completed" | "rejected";
+  | "submitted" | "screening" | "returned" | "limitcheck" | "visit" | "predefense" | "committee" | "innov" | "commitments" | "contract" | "completed" | "rejected"
+  // doc 10: debt purchase before the committee and after it
+  | "debt_scoring" | "debt_rate" | "cheques" | "cheque_review"
+  // doc 10 C4: the contract tail that replaces commitments → contract (those two stay for older requests)
+  | "contract_draft" | "contract_review" | "signing" | "slots" | "slot_pick" | "in_person" | "activation" | "payout" | "deposit" | "issue"
+  // doc 10 C11: a guarantee under an active multiple-use contract
+  | "fw_check";
 export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
-  letter: ["limit", "worksheet", "limit_short", "cancelled"],
-  limit: ["worksheet", "limit_short", "cancelled"],
-  limit_short: ["worksheet", "limit", "cancelled"],
+  letter: ["limit", "worksheet", "debt_scoring", "limit_short", "cancelled"],
+  limit: ["worksheet", "debt_scoring", "limit_short", "cancelled"],
+  limit_short: ["worksheet", "debt_scoring", "limit", "cancelled"],
   worksheet: ["submitted", "cancelled"],
   submitted: ["screening"],
   // a VP letter with the collateral specified skips the limit check (doc 09 S28)
@@ -150,16 +179,38 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   // the visit may reuse a recent case visit (D2); routes without a pre-defense go straight to the committee
   visit: ["predefense", "committee", "rejected"],
   predefense: ["committee", "returned", "rejected"],
-  committee: ["innov", "commitments", "rejected"],
-  innov: ["commitments", "rejected"],
+  committee: ["innov", "contract_draft", "debt_rate", "commitments", "rejected"],
+  innov: ["contract_draft", "commitments", "rejected"],
   commitments: ["contract", "cancelled"],
   contract: ["completed"],
+  // debt purchase (doc 10 C9)
+  debt_scoring: ["committee", "rejected", "cancelled"],
+  debt_rate: ["cheques"],
+  cheques: ["cheque_review", "cancelled"],
+  cheque_review: ["cheques", "contract_draft", "rejected"],
+  // the contract tail (doc 10 C4, C7, C8, C6, C10, C11)
+  contract_draft: ["contract_review", "cancelled"],
+  contract_review: ["contract_draft", "signing"],
+  signing: ["slots"],
+  slots: ["slot_pick"],
+  slot_pick: ["in_person", "slots"],
+  in_person: ["activation", "payout", "deposit", "completed"],
+  activation: ["payout", "deposit", "completed"],
+  payout: ["completed"],
+  deposit: ["issue"],
+  issue: ["completed"],
+  fw_check: ["deposit", "rejected", "cancelled"],
   completed: [],
   rejected: [],
   cancelled: [],
 };
-/** Where a request sits on the company's tracker (doc 09 S24). */
+/** Where a request sits on the company's tracker (doc 09 S24; doc 10 C4). */
 export const REVIEW_STAGES: ServiceRequestStatus[] = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract"];
+export const DEBT_STAGES: ServiceRequestStatus[] = ["debt_scoring", "committee", "debt_rate", "cheques", "cheque_review"];
+export const CONTRACT_STAGES: ServiceRequestStatus[] = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
+/** Statuses in which a request still counts as live for "one request per service" (doc 09 S21). */
+export const NOT_LIVE: ServiceRequestStatus[] = ["contract", "completed", "rejected", "cancelled", ...CONTRACT_STAGES];
+export const LIVE_UNTIL_CONTRACT = (s: ServiceRequestStatus) => !NOT_LIVE.includes(s);
 
 /**
  * An investment request (doc 09 D7): the company introduces a project; the fund rejects it, asks for more documents,

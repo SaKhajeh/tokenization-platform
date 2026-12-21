@@ -12,6 +12,7 @@ export type StaffRole =
   | "technical_expert"
   | "committee_member"
   | "fund_manager"
+  | "finance_manager" // doc 10 C10: approves payouts
   | "auditor";
 
 export interface AuthUser {

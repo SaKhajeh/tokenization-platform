@@ -1,0 +1,332 @@
+/**
+ * Contracts after the committee (doc 10): the fund's templates, where each field's value comes from, the values that
+ * are calculated (amounts in words, the instalment table, the cheque table), the debt-purchase price, the guarantee's
+ * deposit and fee, the signing time slots, and the state machines of contracts, multiple-use contracts («قرارداد
+ * دفعات»), payouts and guarantees.
+ *
+ * A template is a Word file whose blanks are «fields». The field names are shared across templates, so one name always
+ * means the same thing; the source of a value is decided by its name (classifyField). Money is bigint rials; dates are
+ * ISO; Jalali only for display, in the contract text.
+ */
+import type { Machine } from "./stateMachines.js";
+import { addDays, isoToJalali, jalaliToIso, isoToUtcDate } from "./jalali.js";
+import { formatMoney, toPersianDigits } from "./money.js";
+import type { FacilityRoute, ServiceKind } from "./services.js";
+
+// ------------------------------------------------------------------ templates
+
+export const TEMPLATE_IDS = ["fs", "gm", "gs", "debt", "ij", "ip", "ii", "iq", "cj", "cq", "vj", "vjn", "vq", "vqn"] as const;
+export type TemplateId = (typeof TEMPLATE_IDS)[number];
+export type Aqd = "jo'ale" | "civil_partnership" | "instalment_sale" | "qard" | "debt_purchase" | "guarantee" | "framework";
+export const AQD_FA: Record<Aqd, string> = {
+  "jo'ale": "جعاله", civil_partnership: "مشارکت مدنی", instalment_sale: "فروش اقساطی", qard: "قرض‌الحسنه",
+  debt_purchase: "خرید دین", guarantee: "ضمانت‌نامه", framework: "قرارداد دفعات",
+};
+export interface TemplateMeta { id: TemplateId; title: string; aqd: Aqd; file: string; status: "active" | "draft"; framework?: "services" | "guarantee" }
+/** The files are the anonymized templates (contract-templates/README.md in the project); `draft` needs legal review. */
+export const TEMPLATES: Record<TemplateId, TemplateMeta> = {
+  fs: { id: "fs", title: "خدمات مالی به دفعات", aqd: "framework", file: "fs.docx", status: "active", framework: "services" },
+  gm: { id: "gm", title: "ضمانت‌نامه به دفعات", aqd: "framework", file: "gm.docx", status: "active", framework: "guarantee" },
+  gs: { id: "gs", title: "ضمانت‌نامه‌ی تکی", aqd: "guarantee", file: "gs.docx", status: "active" },
+  debt: { id: "debt", title: "خرید دین", aqd: "debt_purchase", file: "debt.docx", status: "active" },
+  ij: { id: "ij", title: "جعاله‌ی داخلی", aqd: "jo'ale", file: "ij.docx", status: "active" },
+  ip: { id: "ip", title: "مشارکت مدنی داخلی", aqd: "civil_partnership", file: "ip.docx", status: "active" },
+  ii: { id: "ii", title: "فروش اقساطی داخلی", aqd: "instalment_sale", file: "ii.docx", status: "active" },
+  iq: { id: "iq", title: "قرض‌الحسنه‌ی داخلی", aqd: "qard", file: "iq.docx", status: "draft" },
+  cj: { id: "cj", title: "جعاله‌ی خط اعتباری صندوق نوآوری", aqd: "jo'ale", file: "cj.docx", status: "active" },
+  cq: { id: "cq", title: "قرض‌الحسنه‌ی نمونه‌سازی خط اعتباری", aqd: "qard", file: "cq.docx", status: "active" },
+  vj: { id: "vj", title: "جعاله‌ی معاونت (با ضامن)", aqd: "jo'ale", file: "vj.docx", status: "active" },
+  vjn: { id: "vjn", title: "جعاله‌ی معاونت (بدون ضامن)", aqd: "jo'ale", file: "vjn.docx", status: "active" },
+  vq: { id: "vq", title: "قرض‌الحسنه‌ی معاونت (با ضامن)", aqd: "qard", file: "vq.docx", status: "active" },
+  vqn: { id: "vqn", title: "قرض‌الحسنه‌ی معاونت (بدون ضامن)", aqd: "qard", file: "vqn.docx", status: "active" },
+};
+/** The committee chooses one of these for an internal facility (doc 10 C1, C5). */
+export const INTERNAL_TEMPLATES: TemplateId[] = ["ij", "ip", "ii", "iq"];
+export const isTemplateId = (x: unknown): x is TemplateId => (TEMPLATE_IDS as readonly unknown[]).includes(x);
+
+/**
+ * The contract a request gets by default (doc 10 C1): every credit-line contract is a jo'ale, prototyping is qard
+ * al-hasan; a VP letter's type and guarantor decide; an internal facility defaults to jo'ale (the committee chooses);
+ * crowdfunding uses the internal jo'ale until its own template is supplied.
+ */
+export function defaultTemplate(input: { service: ServiceKind | "crowdfunding"; vp?: { contract_type: "jo'ale" | "qard"; with_guarantor: boolean } | null; multiple?: boolean }): TemplateId {
+  if (input.vp) return input.vp.contract_type === "qard" ? (input.vp.with_guarantor ? "vq" : "vqn") : (input.vp.with_guarantor ? "vj" : "vjn");
+  switch (input.service) {
+    case "debt": return "debt";
+    case "guarantee": return input.multiple ? "gm" : "gs";
+    case "internal": case "crowdfunding": return "ij";
+    case "prototype": return "cq";
+    default: return "cj";
+  }
+}
+/** Templates the committee may pick for a request. */
+export function allowedTemplates(service: ServiceKind | "crowdfunding", vp: boolean, route?: FacilityRoute): TemplateId[] {
+  if (vp) return ["vj", "vjn", "vq", "vqn"];
+  if (service === "internal") return INTERNAL_TEMPLATES;
+  if (service === "debt") return ["debt"];
+  if (service === "guarantee") return ["gs", "gm"];
+  if (service === "crowdfunding") return ["ij"];
+  return [route === "prototype" || service === "prototype" ? "cq" : "cj"];
+}
+
+// ------------------------------------------------------------------ fields and their sources
+
+/** Where a field's value comes from (doc 10 C7). Locked: system, fund, company, request, committee, calc, rows. */
+export type FieldSource = "system" | "fund" | "company" | "request" | "committee" | "calc" | "rows" | "party" | "manual";
+export const SOURCE_FA: Record<FieldSource, string> = {
+  system: "سامانه", fund: "صندوق و داور · از تنظیمات", company: "شرکت · از احراز هویت", request: "از درخواست",
+  committee: "مصوبه‌ی کمیته · قفل", calc: "محاسبه‌شده", rows: "جدول‌ها (چک‌ها، اقساط)", party: "ضامنین و وثایق", manual: "سایر",
+};
+/** The staff may change a value from these sources (the fund's and the company's defaults can be corrected). */
+export const EDITABLE_SOURCES: FieldSource[] = ["fund", "company", "party", "manual"];
+
+/** Fields the fund's settings carry (doc 10 §2 `contract_settings`). */
+export const FUND_FIELDS = [
+  "نام صندوق", "شماره ثبت صندوق", "شناسه ملی صندوق", "کد اقتصادی صندوق", "نشانی صندوق", "کدپستی صندوق", "شماره تماس صندوق",
+  "نام مدیرعامل صندوق", "نام پدر مدیرعامل صندوق", "شماره شناسنامه مدیرعامل صندوق", "کد ملی مدیرعامل صندوق",
+  "نام عضو هیئت مدیره صندوق", "نام پدر عضو هیئت مدیره صندوق", "شماره شناسنامه عضو هیئت مدیره صندوق", "کد ملی عضو هیئت مدیره صندوق",
+  "نام داور", "نام پدر داور", "کد ملی داور", "شماره قرارداد خط اعتباری", "تاریخ قرارداد خط اعتباری",
+] as const;
+const SYSTEM = new Set(["تاریخ قرارداد", "شماره قرارداد", "تاریخ امضا", "تعداد صفحات"]);
+/** Fields repeated on each row of a table (cheques, instalments). */
+export const ROW_FIELDS = new Set(["صادرکننده چک", "شماره چک", "بانک", "تاریخ سررسید", "مبلغ چک (ریال)", "روز", "ماه", "سال"]);
+const REQUEST_FIELDS = new Set(["عنوان طرح", "نوع ضمانت‌نامه", "مبلغ ضمانت‌نامه (عدد)", "تاریخ سررسید ضمانت‌نامه", "تاریخ نامه درخواست", "شماره نامه معاونت", "تاریخ نامه معاونت"]);
+const CALC = new Set(["مدت کل (ماه)", "تاریخ شروع", "تاریخ پایان", "ارزش اسمی دیون (عدد)", "ثمن معامله (عدد)", "مبلغ قسط (عدد)", "تاریخ اولین قسط", "تاریخ اولین پرداخت", "مبلغ قرض‌الحسنه (عدد)", "کارمزد ضمانت‌نامه (عدد)"]);
+const DEAL = /مبلغ|مدت|تعداد|نرخ|درصد|دوره|فاصله|سقف|ارزش|ثمن|سهم|آورده|سود|مرحله|کارمزد|موضوع مشارکت/;
+const PARTY = /ضامن|وثیقه|پلاک|بخش ثبتی|شهرستان ملک|نشانی ملک|مفروز/;
+/** «…» in a template that are names of laws or articles, not fields. */
+export const NOT_A_FIELD = /قانون|آیین|آئین|بانکداری|سفته‌ها|ماده/;
+
+export function classifyField(label: string): FieldSource {
+  if (SYSTEM.has(label)) return "system";
+  if (/روزنامه رسمی/.test(label)) return "company"; // the company's latest gazette notice
+  if ((FUND_FIELDS as readonly string[]).includes(label) || /صندوق$|داور|خط اعتباری/.test(label)) return "fund";
+  if (ROW_FIELDS.has(label)) return "rows";
+  if (REQUEST_FIELDS.has(label)) return "request";
+  if (/\(حروف\)/.test(label) || CALC.has(label)) return "calc";
+  if (PARTY.test(label)) return "party";
+  if (/شرکت/.test(label)) return "company";
+  if (DEAL.test(label)) return "committee";
+  return "manual";
+}
+/** A money field (entered in toman on screen, written in rials in the contract). */
+export const isMoneyField = (l: string) => /مبلغ|ارزش|ثمن|آورده|سقف|سود پیش|سهم صندوق از سود|کارمزد ضمانت/.test(l) && !/درصد|حروف|تعداد|نرخ/.test(l);
+/** The committee's fields of a template, in template order. */
+export const committeeFields = (labels: readonly string[]) => labels.filter((l) => classifyField(l) === "committee");
+
+// ------------------------------------------------------------------ amounts in words, digits, dates
+
+/** Persian words for a whole number (rials), e.g. 37200000000 → «سی و هفت میلیارد و دویست میلیون». */
+export function numberWords(nIn: bigint | number | string): string {
+  let n = BigInt(nIn);
+  if (n < 0n) return "منفی " + numberWords(-n);
+  if (n === 0n) return "صفر";
+  const one = ["", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه"];
+  const teen = ["ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده"];
+  const ten = ["", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود"];
+  const hun = ["", "یکصد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد"];
+  const scale = ["", "هزار", "میلیون", "میلیارد", "هزار میلیارد", "میلیون میلیارد"];
+  const three = (x: number) => {
+    const h = Math.floor(x / 100), r = x % 100, p: string[] = [];
+    if (h) p.push(hun[h]);
+    if (r >= 20) { p.push(ten[Math.floor(r / 10)]); if (r % 10) p.push(one[r % 10]); } else if (r >= 10) p.push(teen[r - 10]); else if (r) p.push(one[r]);
+    return p.join(" و ");
+  };
+  const parts: string[] = [];
+  let i = 0;
+  while (n > 0n) {
+    const g = Number(n % 1000n);
+    if (g) parts.unshift(three(g) + (scale[i] ? " " + scale[i] : ""));
+    n /= 1000n; i++;
+  }
+  return parts.join(" و ");
+}
+export const faDigits = (x: string | number | bigint) => toPersianDigits(String(x));
+export const rialText = (r: bigint) => formatMoney(r, { unit: "rial", withUnit: false });
+export const jalaliText = (iso: string) => faDigits(isoToJalali(iso));
+
+/** Adds whole Jalali months, keeping the day where the month allows (31/30/29); pricing's addJalaliMonths refuses instead. */
+export function addJalaliMonthsClamped(iso: string, months: number): string {
+  const [y, m, d] = isoToJalali(iso).split("/").map(Number);
+  let mm = m - 1 + Math.round(months);
+  const yy = y + Math.floor(mm / 12);
+  mm = ((mm % 12) + 12) % 12 + 1;
+  const max = mm <= 6 ? 31 : mm <= 11 ? 30 : 29;
+  return jalaliToIso(`${yy}/${String(mm).padStart(2, "0")}/${String(Math.min(d, max)).padStart(2, "0")}`);
+}
+
+// ------------------------------------------------------------------ resolving a contract's values
+
+export interface Cheque { issuer: string; sayad: string; bank: string; due_on: string; amount: bigint }
+export interface ResolveInput {
+  labels: readonly string[];
+  /** contract number and date; the signing date once signed */
+  system: { no: string; date: string; signed_on?: string | null; pages?: number };
+  fund: Record<string, string>;
+  company: Record<string, string>;
+  request: { title?: string | null; amount?: bigint | null; guarantee_kind?: string | null; guarantee_due?: string | null; letter_date?: string | null; vp_letter_no?: string | null; vp_letter_date?: string | null };
+  /** the committee's values; money as bigint rials, other numbers as strings */
+  committee: Record<string, string | bigint>;
+  /** debt purchase: the approved cheques and their totals */
+  debt?: { cheques: Cheque[]; face: bigint; price: bigint; last_due: string | null };
+  /** guarantee: deposit and fee */
+  guarantee?: { deposit: bigint; fee: bigint; due_on: string; framework_until?: string | null };
+  /** what the staff typed (party, manual, and corrections of fund and company values) */
+  manual: Record<string, string>;
+}
+export interface ResolvedField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
+
+const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[^\d.]/g, "")); return Number.isFinite(n) ? n : 0; };
+const big = (v: unknown): bigint => (typeof v === "bigint" ? v : BigInt(Math.round(num(v))));
+
+/** Instalment due dates: the first after operations and grace, then every `every` months. */
+export function instalmentDates(start: string, opts: { operationsMonths: number; graceMonths: number; count: number; everyMonths: number }): string[] {
+  const first = addJalaliMonthsClamped(addDays(start, 10), opts.operationsMonths + opts.graceMonths);
+  return Array.from({ length: Math.max(0, opts.count) }, (_, i) => addJalaliMonthsClamped(first, i * opts.everyMonths));
+}
+
+/** Every field of a template with its value and source; empty values are listed as missing (not the signing date). */
+export function resolveFields(x: ResolveInput): ResolvedField[] {
+  const c = x.committee;
+  const n = (k: string) => num(c[k]);
+  const start = x.system.signed_on ?? x.system.date;
+  const ops = n("مدت عملیات (ماه)") || n("مدت پرداخت (ماه)");
+  const total = ops + n("دوره تنفس (ماه)") + n("مدت بازپرداخت (ماه)");
+  const count = n("تعداد اقساط") || n("تعداد") || 0, every = n("فاصله اقساط (ماه)") || 1;
+  const dates = count ? instalmentDates(start, { operationsMonths: ops || 0, graceMonths: n("دوره تنفس (ماه)"), count, everyMonths: every }) : [];
+  const instalment = () => {
+    const base = c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n;
+    return count ? big(base) / BigInt(count) : null;
+  };
+  const raw = (label: string, src: FieldSource): string | string[] | bigint | null => {
+    if (src !== "committee" && src !== "calc" && src !== "rows" && src !== "system" && src !== "request" && x.manual[label] !== undefined) return x.manual[label];
+    switch (src) {
+      case "system":
+        return label === "شماره قرارداد" ? x.system.no : label === "تاریخ قرارداد" ? jalaliText(start)
+          : label === "تاریخ امضا" ? (x.system.signed_on ? jalaliText(x.system.signed_on) : "") : faDigits(x.system.pages ?? 1);
+      case "fund": return x.fund[label] ?? "";
+      case "company": return x.company[label] ?? "";
+      case "request": {
+        const r = x.request;
+        return label === "عنوان طرح" ? r.title ?? "" : label === "نوع ضمانت‌نامه" ? r.guarantee_kind ?? "" : label === "مبلغ ضمانت‌نامه (عدد)" ? r.amount ?? null
+          : label === "تاریخ سررسید ضمانت‌نامه" ? (r.guarantee_due ? jalaliText(r.guarantee_due) : "") : label === "تاریخ نامه درخواست" ? (r.letter_date ? jalaliText(r.letter_date) : "")
+          : label === "شماره نامه معاونت" ? faDigits(r.vp_letter_no ?? "") : label === "تاریخ نامه معاونت" ? (r.vp_letter_date ? jalaliText(r.vp_letter_date) : "") : "";
+      }
+      case "committee": return c[label] ?? "";
+      case "calc": {
+        if (/\(حروف\)/.test(label)) {
+          const base = label.replace("(حروف)", "(عدد)");
+          const v = raw(base, classifyField(base));
+          return v === null || v === "" || Array.isArray(v) ? "" : numberWords(big(v));
+        }
+        if (label === "مدت کل (ماه)") return total ? faDigits(total) : "";
+        if (label === "ارزش اسمی دیون (عدد)") return x.debt?.face ?? null;
+        if (label === "ثمن معامله (عدد)") return x.debt?.price ?? null;
+        if (label === "مبلغ قسط (عدد)") return instalment();
+        if (label === "تاریخ شروع") return jalaliText(start);
+        if (label === "تاریخ پایان") {
+          if (x.debt) return x.debt.last_due ? jalaliText(x.debt.last_due) : "";
+          if (x.guarantee) return jalaliText(x.guarantee.framework_until ?? x.guarantee.due_on);
+          const months = total || n("مدت مشارکت");
+          return months ? jalaliText(addJalaliMonthsClamped(start, months)) : "";
+        }
+        if (label === "تاریخ اولین پرداخت") return jalaliText(addDays(start, 10));
+        if (label === "تاریخ اولین قسط") return dates[0] ? jalaliText(dates[0]) : "";
+        if (label === "مبلغ قرض‌الحسنه (عدد)") return x.guarantee?.deposit ?? null;
+        if (label === "کارمزد ضمانت‌نامه (عدد)") return x.guarantee?.fee ?? null;
+        return "";
+      }
+      case "rows": {
+        if (label === "روز" || label === "ماه" || label === "سال") return dates.map((d) => { const [y, m, dd] = isoToJalali(d).split("/"); return faDigits(label === "روز" ? dd : label === "ماه" ? m : y); });
+        const ch = x.debt?.cheques ?? [];
+        const map: Record<string, (q: Cheque) => string> = { "صادرکننده چک": (q) => q.issuer, "شماره چک": (q) => faDigits(q.sayad), "بانک": (q) => q.bank, "تاریخ سررسید": (q) => jalaliText(q.due_on), "مبلغ چک (ریال)": (q) => rialText(q.amount) };
+        return map[label] ? ch.map(map[label]) : [];
+      }
+      default: return x.manual[label] ?? "";
+    }
+  };
+  return x.labels.map((label) => {
+    const source = classifyField(label);
+    const v = raw(label, source);
+    const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : String(v);
+    const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? false : !value.trim());
+    return { label, source, value, missing, editable: EDITABLE_SOURCES.includes(source) };
+  });
+}
+
+// ------------------------------------------------------------------ debt purchase, guarantee, slots
+
+/** Price of a cheque (doc 10 C9): face − face × monthly rate × days ÷ 30 (rate in basis points, floor to the rial). */
+export function debtPrice(face: bigint, monthlyBps: number, days: number): { discount: bigint; price: bigint } {
+  const discount = days > 0 ? (face * BigInt(monthlyBps) * BigInt(days)) / (10000n * 30n) : 0n;
+  return { discount, price: face - discount };
+}
+/** A cheque must fall due after today and within the committee's months (≤ 6). */
+export function chequeDueOk(due: string, today: string, maxMonths: number): boolean {
+  return due > today && due <= addJalaliMonthsClamped(today, maxMonths);
+}
+export const SAYAD_RE = /^\d{16}$/;
+
+/** Deposit and fee of a guarantee (doc 10 C11): deposit %, annual fee by months started; or the higher deposit instead of a fee. */
+export function guaranteeCost(amount: bigint, opts: { depositPct: number; altDepositPct: number; feeBps: number; days: number; alternative: boolean }): { deposit: bigint; fee: bigint; months: number } {
+  const months = Math.max(1, Math.ceil(opts.days / 30));
+  if (opts.alternative) return { deposit: (amount * BigInt(opts.altDepositPct)) / 100n, fee: 0n, months };
+  return { deposit: (amount * BigInt(opts.depositPct)) / 100n, fee: (amount * BigInt(opts.feeBps) * BigInt(months)) / (10000n * 12n), months };
+}
+
+export interface Slot { date: string; from: string; to: string }
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Two to four slots on working days after today (Thursday, Friday and the given holidays closed), from < to (doc 10 C8). */
+export function validateSlots(slots: Slot[], today: string, holidays: readonly string[] = []): string[] {
+  const p: string[] = [];
+  if (slots.length < 2 || slots.length > 4) p.push("between 2 and 4 slots");
+  const seen = new Set<string>();
+  for (const s of slots) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date) || !HHMM.test(s.from) || !HHMM.test(s.to)) { p.push("date YYYY-MM-DD, times HH:MM"); continue; }
+    if (s.date <= today) p.push(`${s.date}: must be after today`);
+    const wd = isoToUtcDate(s.date).getUTCDay(); // 4 Thursday, 5 Friday
+    if (wd === 4 || wd === 5 || holidays.includes(s.date)) p.push(`${s.date}: not a working day`);
+    if (s.from >= s.to) p.push(`${s.date}: from must be before to`);
+    const k = `${s.date} ${s.from}`;
+    if (seen.has(k)) p.push(`${k}: twice`); seen.add(k);
+  }
+  return p;
+}
+
+// ------------------------------------------------------------------ collateral
+
+export const COLLATERAL_KINDS = ["cheque", "promissory", "guarantor", "property", "gold", "bank_guarantee", "cash_deposit", "securities", "other"] as const;
+export type CollateralKind = (typeof COLLATERAL_KINDS)[number];
+export const COLLATERAL_KIND_FA: Record<CollateralKind, string> = {
+  cheque: "چک ضمانت با ظهرنویسی ضامنین", promissory: "سفته", guarantor: "ضامن", property: "وثیقه‌ی ملکی", gold: "طلا",
+  bank_guarantee: "ضمانت‌نامه‌ی بانکی", cash_deposit: "سپرده‌ی نقدی", securities: "اوراق بهادار", other: "سایر",
+};
+/** What the committee decided for one contract: an amount (rials) or a quantity (guarantors, grams of gold). */
+export interface CollateralItem { kind: CollateralKind; amount?: string | null; qty?: string | null; note?: string | null }
+
+// ------------------------------------------------------------------ machines
+
+export type ContractStatus = "draft" | "review" | "published" | "signed" | "final";
+/** doc 10 C7, C8: the expert drafts, the credit manager approves (or returns), the company signs digitally, then in person. */
+export const CONTRACT: Machine<ContractStatus> = { draft: ["review"], review: ["draft", "published"], published: ["signed"], signed: ["final"], final: [] };
+
+export type FrameworkStatus = "pending" | "signed" | "active" | "closed";
+/** doc 10 C6: a multiple-use contract is signed in person, then activated by the fund manager. */
+export const FRAMEWORK: Machine<FrameworkStatus> = { pending: ["signed", "closed"], signed: ["active", "closed"], active: ["closed"], closed: [] };
+
+export type PayoutStatus = "prepared" | "approved" | "sent" | "completed" | "failed" | "cancelled";
+/** doc 10 C10: like a disbursement (doc 09 S18). */
+export const SERVICE_PAYOUT: Machine<PayoutStatus> = { prepared: ["approved", "cancelled"], approved: ["sent", "cancelled"], sent: ["completed", "failed"], completed: [], failed: [], cancelled: [] };
+
+export type GuaranteeStatus = "pending_payment" | "paid" | "issued" | "returned";
+export const GUARANTEE: Machine<GuaranteeStatus> = { pending_payment: ["paid"], paid: ["issued"], issued: ["returned"], returned: [] };
+
+export type ChequeStatus = "draft" | "sent" | "ok" | "fix" | "out" | "collected" | "bounced";
+export const CHEQUE: Machine<ChequeStatus> = { draft: ["sent"], sent: ["ok", "fix", "out"], fix: ["sent", "out"], ok: ["collected", "bounced"], out: [], collected: [], bounced: [] };
+
+/** A multiple-use contract's ceiling may not exceed the credit limit; a drawdown must fit both (doc 10 C6). */
+export function frameworkFits(input: { ceiling: bigint; used: bigint; limitAvailable: bigint; amount: bigint }): "ok" | "over_ceiling" | "over_limit" {
+  if (input.used + input.amount > input.ceiling) return "over_ceiling";
+  if (input.amount > input.limitAvailable) return "over_limit";
+  return "ok";
+}

@@ -7,7 +7,7 @@
  * role, which changes every route of that capability. Custom roles start from a role's capabilities.
  */
 
-export const BASE_STAFF_ROLES = ["super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "technical_expert", "credit_manager", "fund_manager", "auditor"] as const;
+export const BASE_STAFF_ROLES = ["super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "technical_expert", "credit_manager", "fund_manager", "finance_manager", "auditor"] as const;
 
 export interface Capability { key: string; fa: string; group: string; routes: string[] }
 const C = (key: string, fa: string, group: string, routes: string[]): Capability => ({ key, fa, group, routes });

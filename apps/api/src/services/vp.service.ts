@@ -7,8 +7,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   SERVICE_REQUEST, VP_DOCS, VP_LETTER, addJalaliMonth, formatJalali, isoFromUtcDate, jalaliYearOf, transition, vpCanStart,
-  type ImproverStatus, type ServiceKind, type ServiceRequestStatus, type VpMode, type VpStatus,
-} from "@tp/domain";
+  type ImproverStatus, type ServiceKind, type ServiceRequestStatus, type VpMode, type VpStatus, NOT_LIVE } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ApiError, Errors } from "../common/errors.js";
@@ -290,7 +289,7 @@ export class VpService {
       const v = await this.lockMine(q, req, id);
       const limitValid = !!(await this.limits.activeLimit(q, req.org!.id));
       if (!vpCanStart({ status: v.status, mode: v.mode, improver_required: v.improver_required, improver_status: v.improver_status, short_approved: !!v.short_approved_at, limit_valid: limitValid })) throw err.notReady();
-      if ((await q.query(`select 1 from service_requests where org_id = $1 and service = $2 and status not in ('contract','completed','rejected','cancelled')`, [req.org!.id, v.service])).rows[0]) throw err.requestOpen();
+      if ((await q.query(`select 1 from service_requests where org_id = $1 and service = $2 and status <> all($3::text[])`, [req.org!.id, v.service, NOT_LIVE])).rows[0]) throw err.requestOpen();
       const rid = uuidv7();
       const n = Number((await q.query(`select nextval('service_request_no_seq') as n`)).rows[0].n);
       const no = `SR-${jalaliYearOf(tehranToday())}-${String(n).padStart(5, "0")}`;

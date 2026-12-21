@@ -10,7 +10,7 @@ interface Rules { version: number; band1: string; band2: string; midExcluded: Fa
 interface RatesH { current: { version: number; bps: Record<ServiceKind, number> }; history: { version: number; bps: Record<ServiceKind, number>; note: string | null; created_at: string; by: string | null }[] }
 interface Change { id: string; kind: "service_rules" | "service_rates"; payload: any; note: string | null; status: string; proposed_by: string; proposed_by_name: string | null; proposed_at: string }
 interface RulesH { current: Rules; history: { version: number; rules: Rules; note: string | null; created_at: string; by: string | null }[] }
-const KIND_FA = { fee: "کارمزد", profit: "نرخ سود", annual_fee: "کارمزد سالانه" } as const;
+const KIND_FA = { fee: "کارمزد", profit: "نرخ سود", annual_fee: "کارمزد سالانه", monthly: "نرخ ماهانه‌ی تنزیل" } as const;
 const pctOf = (bps: number) => String(bps / 100);
 const bpsOf = (s: string) => Math.round(Number(s.replace("٫", ".").replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d)))) * 100);
 
