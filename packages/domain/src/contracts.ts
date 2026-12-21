@@ -96,6 +96,10 @@ const DEAL = /مبلغ|مدت|تعداد|نرخ|درصد|دوره|فاصله|س�
 const PARTY = /ضامن|وثیقه|پلاک|بخش ثبتی|شهرستان ملک|نشانی ملک|مفروز/;
 /** «…» in a template that are names of laws or articles, not fields. */
 export const NOT_A_FIELD = /قانون|آیین|آئین|بانکداری|سفته‌ها|ماده/;
+/** Terms the templates themselves put in «» (the parties' names in the contract), which are not blanks. */
+export const DEFINED_TERMS = new Set(["عامل", "سرمایه پذیر", "قرارداد صدور ضمانت‌نامه"]);
+/** Whether a «…» of a template is a blank to fill (laws, articles and defined terms are quotations). */
+export const isFieldLabel = (label: string) => !NOT_A_FIELD.test(label) && !DEFINED_TERMS.has(label);
 
 export function classifyField(label: string): FieldSource {
   if (SYSTEM.has(label)) return "system";

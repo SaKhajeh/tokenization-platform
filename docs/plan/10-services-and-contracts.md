@@ -107,7 +107,7 @@ fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | re
 | Phase | Scope | Status |
 |---|---|---|
 | A | Domain: families, the new kinds and states, contract templates and their fields, amounts in words, the instalment table, debt price, guarantee cost, payout and multiple-use contract machines; the general worksheet for internal facilities; migration 026 | done (01 §6 item 47) |
-| B | Templates: the Word files with every blank as a «field», their text for preview, filling a template into a Word file | planned |
+| B | Templates: the Word files with every blank as a «field», their text for preview, filling a template into a Word file | done (01 §6 item 48) |
 | C | API: migration 027, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | planned |
 | D | Company app: services by family, debt purchase and cheques, contracts (view, download, sign), time slot, payment receipt, deposit, the notification centre, ticket files | planned |
 | E | Fund panel: committee form, contract builder, contracts and approval, signing in person, activation, debt purchase stages, payouts, guarantees, multiple-use contracts, registers, templates, settings, ticket files | planned |
