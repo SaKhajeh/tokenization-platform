@@ -251,10 +251,13 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
   };
   return x.labels.map((label) => {
     const source = classifyField(label);
-    const v = raw(label, source);
+    let v = raw(label, source);
+    // a calculated value without its inputs (e.g. no duration in this template) is the expert's to type
+    const open = source === "calc" && (v === null || v === undefined || v === "");
+    if (open && x.manual[label] !== undefined) v = x.manual[label];
     const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : String(v);
     const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? false : !value.trim());
-    return { label, source, value, missing, editable: EDITABLE_SOURCES.includes(source) };
+    return { label, source, value, missing, editable: EDITABLE_SOURCES.includes(source) || open };
   });
 }
 

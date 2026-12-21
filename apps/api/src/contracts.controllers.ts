@@ -1,0 +1,308 @@
+/** HTTP endpoints for contracts, signing, debt purchase, payouts and guarantees (doc 10). */
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
+import { z } from "zod";
+import { COLLATERAL_KINDS, TEMPLATE_IDS } from "@tp/domain";
+import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
+import { StepUp } from "./common/stepup.js";
+import { Idempotent } from "./common/idempotency.js";
+import type { AppRequest } from "./common/context.js";
+import { parse, zUuid } from "./common/zod.js";
+import { ApiError } from "./common/errors.js";
+import { ContractsService } from "./contracts/contracts.service.js";
+import { DebtService } from "./contracts/debt.service.js";
+import { PayoutsService } from "./contracts/payouts.service.js";
+import { GuaranteesService } from "./contracts/guarantees.service.js";
+
+const zId = z.object({ id: zUuid });
+const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
+const zDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const zText = (min: number, max: number) => z.string().trim().min(min).max(max);
+const zValues = z.record(z.string().max(120), z.string().max(2000)).refine((v) => Object.keys(v).length <= 200, "too many values");
+export const zCollateral = z.array(z.object({
+  kind: z.enum(COLLATERAL_KINDS), amount: z.string().regex(/^\d{1,18}$/).nullish(), qty: z.string().regex(/^\d{1,6}$/).nullish(), note: z.string().trim().max(500).nullish(),
+})).max(30);
+export const zContractInput = z.object({ template: z.enum(TEMPLATE_IDS).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
+export const zFrameworkInput = z.object({ kind: z.enum(["services", "guarantee"]), ceiling: zRial, valid_to: zDate, values: zValues.optional(), collateral: zCollateral.optional() });
+const zSlot = z.object({ date: zDate, from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) });
+const zCheque = z.object({
+  issuer: zText(2, 200), issuer_id: z.string().regex(/^\d{10,11}$/).nullish(), bank: zText(2, 100), sayad: z.string().regex(/^\d{16}$/), due_on: zDate, amount: zRial,
+  image_ids: z.array(zUuid).min(1).max(4),
+});
+
+const CONTRACT_STAFF = ["analyst", "credit_manager", "fund_manager", "finance_officer", "finance_manager", "compliance_officer", "auditor"] as const;
+
+@Controller()
+export class ContractsController {
+  constructor(private readonly svc: ContractsService) {}
+
+  // ---------------------------------------------------------------- the fund
+  @Get("admin/contract-settings")
+  @StaffOnly(...CONTRACT_STAFF)
+  settings() { return this.svc.settings(); }
+
+  @Put("admin/contract-settings")
+  @StaffOnly("fund_manager", "super_admin")
+  @StepUp()
+  @Idempotent()
+  setSettings(@Req() req: AppRequest, @Body() body: unknown) {
+    const b = parse(z.object({ fund: zValues, defaults: zValues.optional(), deposit_pct: z.number().int().min(0).max(100), alt_deposit_pct: z.number().int().min(0).max(100), note: z.string().trim().max(500).nullish() }), body);
+    return this.svc.setSettings(req, { ...b, defaults: b.defaults ?? {} });
+  }
+
+  @Get("admin/service-requests/:id/contracts")
+  @StaffOnly(...CONTRACT_STAFF)
+  list(@Param() p: unknown) { return this.svc.staffList(parse(zId, p).id); }
+
+  @Put("admin/contracts/:id")
+  @StaffOnly("analyst")
+  update(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.update(req, parse(zId, p).id, parse(z.object({ values: zValues.optional(), collateral: zCollateral.optional() }), body));
+  }
+
+  @Post("admin/contracts/:id/versions")
+  @StaffOnly("analyst")
+  @Idempotent()
+  version(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.saveVersion(req, parse(zId, p).id); }
+
+  @Get("admin/contracts/:id/preview")
+  @StaffOnly(...CONTRACT_STAFF)
+  preview(@Param() p: unknown) { return this.svc.staffPreview(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/contracts/submit")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  submit(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.submit(req, parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/contracts/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.decide(req, parse(zId, p).id, parse(z.object({ decision: z.enum(["approve", "return"]), note: z.string().trim().max(2000).nullish() }), body));
+  }
+
+  @Post("admin/service-requests/:id/slots")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  slots(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ slots: z.array(zSlot).min(2).max(4), place: z.string().trim().max(300).nullish() }), body);
+    return this.svc.proposeSlots(req, parse(zId, p).id, b.slots, b.place ?? null);
+  }
+
+  @Post("admin/service-requests/:id/in-person")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  inPerson(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ received: zCollateral, note: z.string().trim().max(2000).nullish() }), body);
+    return this.svc.recordInPerson(req, parse(zId, p).id, { received: b.received as any, note: b.note ?? null });
+  }
+
+  @Post("admin/frameworks/:id/activate")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @StepUp()
+  @Idempotent()
+  activate(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.activate(req, parse(zId, p).id); }
+
+  @Get("admin/frameworks")
+  @StaffOnly(...CONTRACT_STAFF)
+  async frameworks(@Query() qs: unknown) {
+    const { org_id } = parse(z.object({ org_id: zUuid.optional() }), qs);
+    return this.svc.frameworks(org_id);
+  }
+
+  @Get("admin/registers")
+  @StaffOnly(...CONTRACT_STAFF)
+  registers(@Query() qs: unknown) {
+    const { kind } = parse(z.object({ kind: z.enum(["contracts", "collateral", "cheques"]) }), qs);
+    return this.svc.registers(kind);
+  }
+
+  // ---------------------------------------------------------------- the company
+  @Get("contracts")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Query() qs: unknown) { return this.svc.companyList(req, parse(z.object({ request_id: zUuid.optional() }), qs).request_id); }
+
+  @Get("contracts/:id/preview")
+  @OrgRoute()
+  myPreview(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyPreview(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/contracts/sign")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  sign(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.sign(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/slot")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver", "preparer")
+  @Idempotent()
+  pick(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ index: z.number().int().min(0).max(3).optional(), none: z.boolean().optional(), note: z.string().trim().max(500).nullish() }), body);
+    if (b.index === undefined && !b.none) throw new ApiError(422, "SLOT_REQUIRED", "Pick a time or say none fits", "یکی از زمان‌ها را انتخاب کنید.");
+    return this.svc.pickSlot(req, parse(zId, p).id, b);
+  }
+}
+
+@Controller()
+export class DebtController {
+  constructor(private readonly svc: DebtService) {}
+
+  @Get("admin/service-requests/:id/debt")
+  @StaffOnly(...CONTRACT_STAFF)
+  staffGet(@Param() p: unknown) { return this.svc.staffGet(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/debt-scoring")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  scoring(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.scoring(req, parse(zId, p).id, parse(z.object({ ceiling: zRial, max_months: z.number().int().min(1).max(6), valid_to: zDate, note: z.string().trim().max(2000).nullish() }), body));
+  }
+
+  @Post("admin/service-requests/:id/debt-rate")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  rate(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.setRate(req, parse(zId, p).id, parse(z.object({ monthly_bps: z.number().int().min(1).max(2000) }), body).monthly_bps);
+  }
+
+  @Post("admin/service-requests/:id/cheques/review")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  review(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ items: z.array(z.object({ id: zUuid, decision: z.enum(["ok", "fix", "out"]), reason: z.string().trim().max(500).nullish() })).min(1).max(100) }), body);
+    return this.svc.review(req, parse(zId, p).id, b.items);
+  }
+
+  @Get("service-requests/:id/debt")
+  @OrgRoute()
+  get(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyGet(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/cheques")
+  @OrgRoute("org_admin", "preparer", "approver")
+  @Idempotent()
+  add(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.saveCheque(req, parse(zId, p).id, null, parse(zCheque, body)); }
+
+  @Put("service-requests/:id/cheques/:chequeId")
+  @OrgRoute("org_admin", "preparer", "approver")
+  edit(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const { id, chequeId } = parse(z.object({ id: zUuid, chequeId: zUuid }), p);
+    return this.svc.saveCheque(req, id, chequeId, parse(zCheque, body));
+  }
+
+  @Delete("service-requests/:id/cheques/:chequeId")
+  @OrgRoute("org_admin", "preparer", "approver")
+  remove(@Req() req: AppRequest, @Param() p: unknown) {
+    const { id, chequeId } = parse(z.object({ id: zUuid, chequeId: zUuid }), p);
+    return this.svc.deleteCheque(req, id, chequeId);
+  }
+
+  @Post("service-requests/:id/cheques/send")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  send(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.sendCheques(req, parse(zId, p).id); }
+}
+
+@Controller()
+export class PayoutsController {
+  constructor(private readonly svc: PayoutsService) {}
+
+  @Get("admin/service-payouts")
+  @StaffOnly("finance_officer", "finance_manager", "fund_manager", "auditor")
+  queue(@Query() qs: unknown) { return this.svc.queue(parse(z.object({ status: z.enum(["prepared", "approved", "sent", "completed", "failed", "cancelled"]).optional() }), qs).status); }
+
+  @Get("admin/service-requests/:id/payouts")
+  @StaffOnly(...CONTRACT_STAFF)
+  list(@Param() p: unknown) { return this.svc.listForRequest(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/payouts")
+  @StaffOnly("finance_officer")
+  @Idempotent()
+  prepare(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.prepare(req, parse(zId, p).id, parse(z.object({ bank_account_id: zUuid, amount: zRial.nullish() }), body));
+  }
+
+  @Post("admin/service-payouts/:id/approve")
+  @HttpCode(200)
+  @StaffOnly("finance_manager", "fund_manager")
+  @StepUp()
+  @Idempotent()
+  approve(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.approve(req, parse(zId, p).id); }
+
+  @Post("admin/service-payouts/:id/send")
+  @HttpCode(200)
+  @StaffOnly("finance_officer")
+  @StepUp()
+  @Idempotent()
+  send(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.send(req, parse(zId, p).id); }
+
+  @Post("admin/service-payouts/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly("finance_officer", "finance_manager", "fund_manager")
+  @Idempotent()
+  cancel(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.cancel(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 500) }), body).reason); }
+
+  @Get("service-requests/:id/payouts")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyList(req, parse(zId, p).id); }
+}
+
+@Controller()
+export class GuaranteesController {
+  constructor(private readonly svc: GuaranteesService) {}
+
+  @Get("admin/guarantees")
+  @StaffOnly(...CONTRACT_STAFF)
+  list(@Query() qs: unknown) { return this.svc.staffList(parse(z.object({ org_id: zUuid.optional() }), qs).org_id); }
+
+  @Post("admin/service-requests/:id/guarantee/issue")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  issue(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.issue(req, parse(zId, p).id, parse(z.object({ guarantee_no: zText(2, 60) }), body).guarantee_no); }
+
+  @Post("admin/guarantees/:id/return")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager", "finance_officer")
+  @Idempotent()
+  returned(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.returned(req, parse(zId, p).id, parse(z.object({ note: z.string().trim().max(500).nullish() }), body).note ?? null); }
+
+  @Post("admin/service-requests/:id/fw-check")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  fwCheck(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.fwCheck(req, parse(zId, p).id); }
+
+  @Get("service-requests/:id/guarantee")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyGet(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/guarantee/pay")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  pay(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.pay(req, parse(zId, p).id); }
+
+  @Get("frameworks")
+  @OrgRoute()
+  frameworks(@Req() req: AppRequest) { return this.svc.frameworksOf(req); }
+
+  @Post("frameworks/:id/guarantees")
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  under(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ worksheet: z.record(z.string(), z.unknown()) }), body);
+    return this.svc.requestUnder(req, parse(zId, p).id, b.worksheet as any);
+  }
+}

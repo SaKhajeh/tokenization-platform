@@ -1,5 +1,6 @@
 import { OrgsService } from "./orgs/orgs.service.js";
 /** HTTP endpoints for milestone M-C (part 1): applicant onboarding, initiatives + applications, notifications, jobs. */
+import { PayoutsService } from "./contracts/payouts.service.js";
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { TicketsService } from "./tickets/tickets.service.js";
 import { LimitsService } from "./cases/limits.service.js";
@@ -188,13 +189,14 @@ export class NotificationsController {
 
 @Controller()
 export class JobsController {
-  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService, private readonly offerings: OfferingsService, private readonly issuance: IssuanceService, private readonly consultations: ConsultationsService, private readonly vp: VpService, private readonly access: AccessService) {}
+  constructor(private readonly kyb: KybService, private readonly apps: ApplicationsService, private readonly n: NotificationsService, private readonly tickets: TicketsService, private readonly limits: LimitsService, private readonly orgs: OrgsService, private readonly offerings: OfferingsService, private readonly issuance: IssuanceService, private readonly consultations: ConsultationsService, private readonly vp: VpService, private readonly access: AccessService, private readonly payouts: PayoutsService) {}
 
   @Post("admin/jobs/:name/run")
   @HttpCode(200)
   @StaffOnly("super_admin")
   run(@Param() p: unknown) {
-    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations", "series-close", "disbursements", "series-maturity", "consultation-reminders", "vp-deadlines", "task-escalation"]) }), p);
+    const { name } = parse(z.object({ name: z.enum(["kyb-expiry", "application-expiry", "sms", "ticket-escalation", "visit-reminders", "case-housekeeping", "invitations", "series-close", "disbursements", "series-maturity", "consultation-reminders", "vp-deadlines", "task-escalation", "service-payouts"]) }), p);
+    if (name === "service-payouts") return this.payouts.poll();
     if (name === "task-escalation") return this.access.escalateTasks();
     if (name === "vp-deadlines") return this.vp.deadlines();
     if (name === "consultation-reminders") return this.consultations.remind();

@@ -21,7 +21,8 @@ export const KINDS: Record<string, { owner: OwnerType; side: Side; overdraft?: b
   suspense: { owner: "platform", side: "credit" },         // received, not yet attributable
   org_available: { owner: "org", side: "credit" },         // what the platform owes the org, free to use
   org_reserved: { owner: "org", side: "credit" },          // committed to a series (M-C)
-  org_withdrawal_hold: { owner: "org", side: "credit" },   // withdrawal in flight (M-C)
+  org_withdrawal_hold: { owner: "org", side: "credit" },   // withdrawal in flight (M-C); the fund's payouts in flight (doc 10 C10)
+  org_guarantee_deposit: { owner: "org", side: "credit" }, // a guarantee's deposit, held until the guarantee is returned (doc 10 C11)
   // D25: service invoices paid by applicants
   fund_revenue_services: { owner: "platform", side: "credit" },     // fund's share of assessment fees
   platform_revenue_services: { owner: "platform", side: "credit" }, // platform's share of assessment fees

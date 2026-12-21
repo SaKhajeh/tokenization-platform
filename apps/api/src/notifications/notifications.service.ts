@@ -90,6 +90,15 @@ export const TEMPLATES = {
   "service.inquiry_done": { title: "خدمات قابل دریافت شما مشخص شد", sms: true, link: () => "/services/inquiry", body: (p) => `صندوق اطلاعات شرکت را بررسی کرد؛ ${p.n} خدمت برای شما باز شد.` },
   "service.inquiry_declined": { title: "نتیجه‌ی بررسی غزال", sms: true, link: () => "/services/inquiry", body: (p) => `در حال حاضر خدمتی برای شرکت باز نشد. ${p.message}` },
   "service.debt_scoring": { title: "حد اعتباری با درخواست خرید دین می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} برای امتیازدهی به کارشناس صندوق رفت.` },
+  "contract.published": { title: "قرارداد آماده‌ی امضاست", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `قرارداد درخواست ${p.no} تأیید شد؛ پس از مطالعه، آن را امضا کنید.` },
+  "contract.slots": { title: "زمان امضای حضوری را انتخاب کنید", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `کارشناس صندوق برای امضای حضوری درخواست ${p.no} چند زمان پیشنهاد داد.` },
+  "framework.active": { title: "قرارداد دفعات فعال شد", sms: true, link: () => "/services", body: (p) => `قرارداد دفعات شما با سقف ${rial(p.ceiling)} ریال فعال شد.` },
+  "guarantee.deposit_due": { title: "ودیعه و کارمزد ضمانت‌نامه", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای صدور ضمانت‌نامه‌ی ${p.no}، ودیعه (${rial(p.deposit)} ریال) و کارمزد (${rial(p.fee)} ریال) را از کیف پول بپردازید.` },
+  "guarantee.issued": { title: "ضمانت‌نامه صادر شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `ضمانت‌نامه‌ی شماره‌ی ${p.gno} برای درخواست ${p.no} صادر شد؛ اصل آن را نماینده‌ی شما دریافت می‌کند.` },
+  "guarantee.returned": { title: "ودیعه‌ی ضمانت‌نامه آزاد شد", sms: true, link: () => "/wallet", body: (p) => `ضمانت‌نامه‌ی ${p.gno} برگشت داده شد و ${rial(p.deposit)} ریال ودیعه به موجودی شما برگشت.` },
+  "payout.sent": { title: "پرداخت انجام شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `مبلغ ${rial(p.amount)} ریال برای درخواست ${p.no} به حساب شما واریز شد (کد پیگیری ${p.track}).` },
+  "debt.rate_set": { title: "چک‌ها را ثبت کنید", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `نرخ خرید دین درخواست ${p.no} تعیین شد؛ تصویر و مشخصات چک‌ها را ثبت کنید.` },
+  "debt.cheques_reviewed": { title: "نتیجه‌ی بررسی چک‌ها", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => p.fix ? `${p.fix} چک درخواست ${p.no} نیاز به اصلاح دارد.` : `چک‌های درخواست ${p.no} تأیید شد؛ قرارداد تهیه می‌شود.` },
   "service.worksheet_open": { title: "حد اعتباری با درخواست شما می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای درخواست ${p.no}، کاربرگ را کامل کنید.` },
   "service.limit_short": { title: "حد اعتباری کمتر از درخواست است", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `حد اعتباری برای درخواست ${p.no} کافی نیست؛ یکی از راه‌های ادامه را انتخاب کنید.` },
   "application.committee_approved": { title: "تصویب در کمیته", sms: true, link: () => "/financing", body: (p) => `درخواست ${p.no} در کمیته‌ی صندوق تصویب شد؛ شرایط انتشار را کارشناس صندوق تهیه می‌کند.` },
@@ -107,7 +116,7 @@ export const TEMPLATES = {
   "series.defaulted_company": { title: "اعلام نکول", sms: true, link: () => "/financing", body: (p) => `بدهی ${p.code} در سررسید پرداخت نشد و نکول اعلام شد. برای تسویه با صندوق تماس بگیرید.` },
   "worksheet.returned": { title: "کاربرگ برای رفع نقص برگشت", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no}: ${p.n} مورد برای اصلاح؛ پس از اصلاح دوباره بفرستید.` },
   "worksheet.rejected": { title: "نتیجه‌ی درخواست", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} پذیرفته نشد. ${p.note}` },
-  "worksheet.approved": { title: "مصوبه‌ی کمیته", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} با مبلغ ${rial(p.amount)} ریال تصویب شد؛ تعهدات را امضا کنید و برای قرارداد با کارشناسان هماهنگ شوید.` },
+  "worksheet.approved": { title: "مصوبه‌ی کمیته", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} با مبلغ ${rial(p.amount)} ریال تصویب شد؛ قرارداد را کارشناس صندوق تهیه می‌کند و برای امضا به شما اعلام می‌شود.` },
   "vp.registered": { title: "معرفی‌نامه‌ی معاونت علمی و فناوری", sms: true, link: () => "/services/vp", body: (p) => `معرفی‌نامه‌ی معاونت علمی و فناوری (شماره‌ی ${p.no}) برای شرکت شما در صندوق ثبت شد. ادامه‌ی فرایند را در سامانه ببینید.` },
   "vp.short_returned": { title: "پرونده‌ی کوتاه: رفع نقص", sms: true, link: () => "/services/vp", body: (p) => `پرونده‌ی کوتاه نامه‌ی ${p.no} برای رفع نقص برگشت: ${p.note}` },
   "vp.short_approved": { title: "پرونده‌ی کوتاه تأیید شد", sms: true, link: () => "/services/vp", body: (p) => `پرونده‌ی کوتاه نامه‌ی ${p.no} تأیید شد.` },
@@ -141,7 +150,11 @@ export class NotificationsService {
 
   constructor(@Inject(DB) private readonly db: Db, @Inject(SMS) private readonly sms: MessageSender) {}
 
-  async notify(q: Queryable, input: { to: Recipients; event: EventKey; params?: Record<string, unknown>; orgId?: string | null; dedupeKey?: string }) {
+  /**
+   * `action`: a notice that asks the company to do something (doc 10 C12) carries a key; `done()` ticks every open
+   * notice with that key once the action is taken, whoever took it.
+   */
+  async notify(q: Queryable, input: { to: Recipients; event: EventKey; params?: Record<string, unknown>; orgId?: string | null; dedupeKey?: string; action?: string }) {
     const tpl: Tpl = TEMPLATES[input.event];
     const p = input.params ?? {};
     const ids = new Set(input.to.userIds ?? []);
@@ -157,9 +170,9 @@ export class NotificationsService {
     for (const userId of ids) {
       const id = uuidv7();
       const ins = await q.query(
-        `insert into notifications (id, user_id, org_id, event_key, title, body, link, payload, dedupe_key)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict do nothing returning id`,
-        [id, userId, orgId, input.event, tpl.title, body, tpl.link?.(p) ?? null, JSON.stringify(p), input.dedupeKey ?? null],
+        `insert into notifications (id, user_id, org_id, event_key, title, body, link, payload, dedupe_key, action_key)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) on conflict do nothing returning id`,
+        [id, userId, orgId, input.event, tpl.title, body, tpl.link?.(p) ?? null, JSON.stringify(p), input.dedupeKey ?? null, input.action ?? null],
       );
       if (!ins.rows[0] || !tpl.sms) continue;
       const u = (await q.query(`select mobile from users where id = $1`, [userId])).rows[0];
@@ -171,9 +184,14 @@ export class NotificationsService {
     }
   }
 
+  /** The action a notice asked for is done: tick it for every member of the org. */
+  async done(q: Queryable, orgId: string, action: string) {
+    await q.query(`update notifications set done_at = now() where org_id = $1 and action_key = $2 and done_at is null`, [orgId, action]);
+  }
+
   async list(userId: string, unreadOnly: boolean, limit = 50) {
     const r = await this.db.query(
-      `select id, org_id, event_key, title, body, link, read_at, created_at from notifications
+      `select id, org_id, event_key, title, body, link, read_at, created_at, action_key, done_at from notifications
        where user_id = $1 and ($2::boolean = false or read_at is null) order by created_at desc limit $3`,
       [userId, unreadOnly, limit],
     );

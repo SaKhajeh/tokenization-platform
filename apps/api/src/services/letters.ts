@@ -6,6 +6,7 @@ import { SERVICE_REQUEST, letterCapacity, transition, type OfferedCollateral, ty
 import type { Queryable } from "../db/db.js";
 import { uuidv7 } from "../common/ids.js";
 import type { NotificationsService } from "../notifications/notifications.service.js";
+import { staffTask } from "../common/workflow.js";
 
 export interface LimitReader { limitStatus(q: Queryable, orgId: string, staff: boolean): Promise<{ available: string; ceilings: any } | null> }
 
@@ -30,6 +31,7 @@ export async function checkLetter(q: Queryable, r: any, limits: LimitReader, not
   const next: ServiceRequestStatus = r.service === "debt" ? "debt_scoring" : "worksheet";
   const to: ServiceRequestStatus = fits ? next : "limit_short";
   if (r.status !== to) await moveRequest(q, r, to, actorId, fits ? "the limit covers the letter" : `limit capacity ${cap}`);
+  if (to === "debt_scoring") await staffTask(q, { title: `امتیازدهی خرید دین ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "debt.scoring", dueInHours: 48 });
   if (notifications) await notifications.notify(q, { to: { orgId: r.org_id }, event: !fits ? "service.limit_short" : next === "debt_scoring" ? "service.debt_scoring" : "service.worksheet_open", params: { no: r.request_no, id: r.id } });
   return to;
 }

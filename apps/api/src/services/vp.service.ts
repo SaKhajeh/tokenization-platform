@@ -73,7 +73,7 @@ export class VpService {
     const sr = v.service_request_id ? (await q.query(`select id, request_no, status from service_requests where id = $1`, [v.service_request_id])).rows[0] ?? null : null;
     const base = {
       id: v.id, national_id: v.national_id, letter_no: v.letter_no, letter_date: iso(v.letter_date), service: v.service as ServiceKind, amount_rials: String(v.amount_rials),
-      mode: v.mode as VpMode, improver_required: v.improver_required, improver_note: v.improver_note, status: v.status as VpStatus,
+      mode: v.mode as VpMode, improver_required: v.improver_required, improver_note: v.improver_note, status: v.status as VpStatus, contract_type: v.contract_type ?? null, with_guarantor: v.with_guarantor ?? null,
       short_docs: v.short_docs ?? {}, short_submitted_at: v.short_submitted_at, short_note: v.short_note, short_approved_at: v.short_approved_at,
       improver: v.improver, improver_status: v.improver_status as ImproverStatus, improver_note_fund: v.improver_note_fund, improver_deadline: iso(v.improver_deadline),
       reject_reason: v.reject_reason, rejected_at: v.rejected_at, cancel_reason: v.cancel_reason, created_at: v.created_at,
@@ -107,7 +107,7 @@ export class VpService {
     return { document_id: documentId, filename: d.filename };
   }
 
-  async register(req: AppRequest, input: { national_id: string; letter_no: string; letter_date: string; service: ServiceKind; amount_rials: string; mode: VpMode; improver_required: boolean; improver_note?: string | null; letter_document_id: string }) {
+  async register(req: AppRequest, input: { national_id: string; letter_no: string; letter_date: string; service: ServiceKind; amount_rials: string; mode: VpMode; improver_required: boolean; improver_note?: string | null; letter_document_id: string; contract_type?: "jo'ale" | "qard"; with_guarantor?: boolean }) {
     return this.db.tx(async (q) => {
       const d = (await q.query(`select 1 from documents where id = $1 and category = 'vp_letter' and status = 'uploaded'`, [input.letter_document_id])).rows[0];
       if (!d) throw err.letterDoc();
@@ -116,9 +116,10 @@ export class VpService {
       const id = uuidv7();
       const deadline = input.improver_required && input.mode === "limit" && org && (await this.limits.activeLimit(q, org.id)) ? addJalaliMonth(tehranToday()) : null;
       await q.query(
-        `insert into vp_letters (id, national_id, org_id, letter_no, letter_date, service, amount_rials, mode, improver_required, improver_note, letter_document_id, improver_deadline, registered_by)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [id, input.national_id, org?.id ?? null, input.letter_no, input.letter_date, input.service, input.amount_rials, input.mode, input.improver_required, input.improver_note ?? null, input.letter_document_id, deadline, req.user!.id]);
+        `insert into vp_letters (id, national_id, org_id, letter_no, letter_date, service, amount_rials, mode, improver_required, improver_note, letter_document_id, improver_deadline, registered_by, contract_type, with_guarantor)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+        [id, input.national_id, org?.id ?? null, input.letter_no, input.letter_date, input.service, input.amount_rials, input.mode, input.improver_required, input.improver_note ?? null, input.letter_document_id, deadline, req.user!.id,
+          input.contract_type ?? "jo'ale", input.with_guarantor ?? true]);
       if (org) await this.notifications.notify(q, { to: { orgId: org.id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "vp.registered", params: { no: input.letter_no } });
       await this.audit.append(q, { ...actor(req), orgId: org?.id ?? null, action: "vp_letter.registered", entityType: "vp_letter", entityId: id, after: input });
       return this.view(q, (await q.query(`select * from vp_letters where id = $1`, [id])).rows[0], true);

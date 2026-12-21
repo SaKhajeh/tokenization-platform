@@ -10,6 +10,7 @@
  *   cases.housekeeping      every 3600 s — expire credit limits; close cases idle for 90 days
  *   series.close            every 600 s  — close offerings whose subscription window ended (doc 09 S16)
  *   disbursements.poll      every 120 s  — track disbursements to project companies at Jibit (doc 09 S18)
+ *   service_payouts.poll    every 120 s  — track payouts after contracts (debt price, a facility's first stage) at Jibit (doc 10 C10)
  *   series.maturity         every 3600 s — repayment notices T-30/T-7/T-1; active → matured (doc 09 S19)
  *   consultations.remind    every 3600 s — the day before a confirmed consultation (doc 09 S27)
  *   tasks.escalate          every 3600 s — staff tasks past their chain deadline → the fund manager's list (doc 09 S29)
@@ -39,6 +40,7 @@ import { OfferingsService } from "./offerings/offerings.service.js";
 import { IssuanceService } from "./offerings/issuance.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
 import { VpService } from "./services/vp.service.js";
+import { PayoutsService } from "./contracts/payouts.service.js";
 import { AccessService } from "./access/access.service.js";
 import { OrgsService } from "./orgs/orgs.service.js";
 
@@ -62,6 +64,7 @@ async function main() {
   const consultations = ctx.get(ConsultationsService);
   const vp = ctx.get(VpService);
   const access = ctx.get(AccessService);
+  const payouts = ctx.get(PayoutsService);
   const orgs = ctx.get(OrgsService);
 
   let stopping = false;
@@ -92,6 +95,7 @@ async function main() {
   every("cases.housekeeping", 3_600_000, () => limits.housekeeping());
   every("series.close", 600_000, () => offerings.closeDue());
   every("disbursements.poll", 120_000, () => issuance.pollDisbursements());
+  every("service_payouts.poll", 120_000, () => payouts.poll());
   every("series.maturity", 3_600_000, () => issuance.maturityJob());
   every("consultations.remind", 3_600_000, () => consultations.remind());
   every("vp.deadlines", 3_600_000, () => vp.deadlines());

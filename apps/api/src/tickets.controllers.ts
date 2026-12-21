@@ -82,7 +82,24 @@ export class TicketsController {
   @HttpCode(200)
   @StaffOnly(...STAFF)
   staffReply(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    return this.tickets.replyAsFund(req, parse(zId, p).id, parse(z.object({ body: zBody }), body).body);
+    const b = parse(z.object({ body: zBody, attachment_doc_ids: z.array(zUuid).max(10).optional() }), body);
+    return this.tickets.replyAsFund(req, parse(zId, p).id, b.body, b.attachment_doc_ids ?? []);
+  }
+
+  /** doc 10 C13: the fund attaches files (they go to the company's documents). */
+  @Post("admin/tickets/:id/upload-url")
+  @HttpCode(200)
+  @StaffOnly(...STAFF)
+  fundUpload(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.tickets.fundUploadUrl(req, parse(zId, p).id, parse(z.object({ filename: z.string().trim().min(1).max(200), mime: z.string().max(120), size: z.number().int().positive().max(20 * 1024 * 1024) }), body));
+  }
+
+  @Post("admin/tickets/:id/upload-complete")
+  @HttpCode(200)
+  @StaffOnly(...STAFF)
+  fundUploadDone(@Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ document_id: zUuid, sha256: z.string().regex(/^[0-9a-f]{64}$/) }), body);
+    return this.tickets.fundUploadComplete(parse(zId, p).id, b.document_id, b.sha256);
   }
 
   @Post("admin/tickets/:id/assign")
