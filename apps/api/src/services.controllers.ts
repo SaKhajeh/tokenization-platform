@@ -13,6 +13,7 @@ import { InvestmentsService } from "./services/investments.service.js";
 import { WorksheetsService } from "./services/worksheets.service.js";
 import { ConsultationsService } from "./services/consultations.service.js";
 import { VpService } from "./services/vp.service.js";
+import { zContractInput, zFrameworkInput } from "./contracts.controllers.js";
 
 const zId = z.object({ id: zUuid });
 const zRial = z.string().regex(/^[1-9]\d{0,17}$/, "rials, digits only");
@@ -313,7 +314,8 @@ export class WorksheetsController {
     return this.svc.committee(req, parse(zId, p).id, parse(z.object({
       decision: z.enum(["approve", "reject"]), meeting_on: zDate, approved_amount: zRial.optional(), collateral: z.array(zText(2, 200)).max(10).optional(),
       commitments: z.array(zText(3, 500)).max(20).optional(), conditions: z.string().trim().max(2000).nullish(), note: z.string().trim().max(2000).nullish(),
-    }), body));
+      contract: zContractInput.optional(), framework: zFrameworkInput.optional(),
+    }), body) as any);
   }
 
   @Post("admin/service-requests/:id/innov")
@@ -439,6 +441,7 @@ export class VpController {
     return this.svc.register(req, parse(z.object({
       national_id: zNid, letter_no: zText(1, 60), letter_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), service: zService, amount_rials: zRial,
       mode: z.enum(["limit", "specified"]), improver_required: z.boolean(), improver_note: z.string().trim().max(500).nullish(), letter_document_id: zUuid,
+      contract_type: z.enum(["jo'ale", "qard"]).optional(), with_guarantor: z.boolean().optional(),
     }), body));
   }
 

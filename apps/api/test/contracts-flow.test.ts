@@ -1,0 +1,356 @@
+/**
+ * Doc 10: the tail after the committee — contract builder, approval, digital signature, time slots, signing in person,
+ * the multiple-use contract and its activation, payment through Cobank; debt purchase; guarantees with deposit and fee,
+ * and a later guarantee under a multiple-use contract.
+ */
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, signedLetter, verifiedAccount } from "./helpers.js";
+import { docxText } from "../src/contracts/templates.js";
+
+let t: TestApp;
+let co: Session, an: Session, an2: Session, fm: Session, cm: Session, fin: Session, fmg: Session, both: Session, sa: Session;
+let fund: any;
+beforeAll(async () => {
+  t = await makeApp();
+  co = await staff(t, "09358880001", "compliance_officer");
+  an = await staff(t, "09358880002", "analyst");
+  an2 = await staff(t, "09358880003", "analyst");
+  fm = await staff(t, "09358880004", "fund_manager");
+  cm = await staff(t, "09358880005", "credit_manager");
+  fin = await staff(t, "09358880006", "finance_officer");
+  fmg = await staff(t, "09358880007", "finance_manager");
+  both = await staff(t, "09358880008", "finance_officer", "finance_manager");
+  sa = await staff(t, "09358880009", "super_admin");
+  // the fund organisation and money in its wallet (payouts come from it, doc 10 C10)
+  fund = await approvedOrg(t, 990, { compliance: co, name: "صندوق پژوهش و فناوری نمونه" });
+  await t.db.query(`update orgs set org_kind = 'fund' where id = $1`, [fund.orgId]);
+  const acct = await verifiedAccount(t, fund.admin, fund.orgId, fund.nationalId, "0170000000000000000990");
+  await deposit(fund, acct.iban, 100n * B1);
+});
+afterAll(async () => t.close());
+
+const V = "/api/v1";
+const B1 = 10_000_000_000n; // 1 bn toman in rials
+const B = (toman: number) => String(BigInt(toman) * B1);
+const CEIL = { guarantee: { cheque: B(30), mortgage_2: B(45), mortgage_1: B(75) }, facility: { cheque: B(8), mortgage_2: B(12), mortgage_1: B(20) } };
+const tehran = () => new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10);
+const plus = (iso: string, days: number) => new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+/** The next working days (not Thursday, Friday or one of the fund's holidays). */
+const workdays = async (n: number) => {
+  const off = new Set((await t.db.query(`select to_char(date, 'YYYY-MM-DD') as d from holidays`)).rows.map((r: any) => r.d));
+  const out: string[] = [];
+  for (let d = 1; out.length < n; d++) { const x = plus(tehran(), d); if (![4, 5].includes(new Date(`${x}T00:00:00Z`).getUTCDay()) && !off.has(x)) out.push(x); }
+  return out;
+};
+const friday = () => { for (let d = 1; ; d++) { const x = plus(tehran(), d); if (new Date(`${x}T00:00:00Z`).getUTCDay() === 5) return x; } };
+
+async function deposit(a: any, iban: string, amount: bigint) {
+  const ins = await t.http.get(`${V}/deposit-instructions`).set(a.admin.auth).set(a.org).expect(200);
+  t.cobank.deposit({ payId: ins.body.payment_id, amount, sourceIban: iban });
+  await t.http.post(`${V}/admin/deposits/poll`).set(fin.auth).expect(200);
+}
+async function otp(s: Session, org: any, method: "POST" | "PUT", path: string, body: object = {}) {
+  const su = await stepUp(t, s, method, path, body);
+  const r = method === "POST" ? t.http.post(path) : t.http.put(path);
+  return r.set(s.auth).set({ ...(org ?? {}), "x-step-up-token": su }).set(idem()).send(body);
+}
+const sp = (s: Session, id: string, what: string, body: object = {}) => t.http.post(`${V}/admin/service-requests/${id}/${what}`).set(s.auth).set(idem()).send(body);
+const balances = async (x: any) => (await t.http.get(`${V}/balances`).set(x.admin.auth).set(x.org).expect(200)).body;
+const contracts = async (id: string) => (await t.http.get(`${V}/admin/service-requests/${id}/contracts`).set(an.auth).expect(200)).body;
+const status = async (id: string) => (await t.db.query(`select status from service_requests where id = $1`, [id])).rows[0].status;
+
+/** A company with a limit, a preparer and a verified account. */
+async function company(n: number) {
+  const a = await approvedOrg(t, n, { compliance: co });
+  await grantCreditLimit(t, a.orgId, cm.userId, undefined, undefined, undefined, undefined, CEIL);
+  const prep = await addMember(t, a.admin, a.orgId, `0912444${String(n).padStart(4, "0")}`, "preparer");
+  const acct = await verifiedAccount(t, a.admin, a.orgId, a.nationalId, `01700000000000000000${String(n).slice(-2)}`);
+  return { ...a, prep, acct };
+}
+
+/** Through the review to the committee (the worksheet's own tests cover each stage). */
+async function toCommittee(a: any, service: string, amount: string, w: (doc: string) => object) {
+  const r = await signedLetter(t, a.admin, a.org, service, amount);
+  expect(r.status).toBe("worksheet");
+  const doc = await uploadDoc(t, a.prep, a.orgId);
+  const saved = (await t.http.put(`${V}/service-requests/${r.id}/worksheet`).set(a.prep.auth).set(a.org).send({ worksheet: w(doc) }).expect(200)).body;
+  expect(saved.missing).toEqual([]);
+  expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${r.id}/submit`)).body.status).toBe("submitted");
+  await sp(an, r.id, "screening", { outcome: "pass" }).expect(200);
+  await sp(an, r.id, "limit-check", { ra: 0.9, re: 0.9, reason: "طرح با فعالیت جاری شرکت سازگار است" }).expect(200);
+  const v = (await sp(an, r.id, "visit", { visit_date: tehran(), findings: "محل طرح بازدید شد و مطابق اظهارات بود." }).expect(200)).body;
+  if (v.status === "predefense") await sp(an, r.id, "predefense", { outcome: "pass", meeting_on: tehran() }).expect(200);
+  expect(await status(r.id)).toBe("committee");
+  return r.id as string;
+}
+
+/** The expert fills every editable blank, saves versions, sends; another person approves; the company signs; slots; in person. */
+async function throughSigning(a: any, id: string, received: object[] = [{ kind: "cheque", amount: B(1) }, { kind: "promissory", amount: B(1) }]) {
+  for (const c of (await contracts(id)).contracts) {
+    const fill = Object.fromEntries(c.fields.filter((f: any) => f.missing && f.editable).map((f: any) => [f.label, `نمونه ${f.label}`]));
+    if (Object.keys(fill).length) await t.http.put(`${V}/admin/contracts/${c.id}`).set(an.auth).send({ values: fill }).expect(200);
+    await t.http.post(`${V}/admin/contracts/${c.id}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+  }
+  expect((await sp(an, id, "contracts/submit").expect(200)).body.status).toBe("contract_review");
+  expect((await sp(cm, id, "contracts/decision", { decision: "approve" }).expect(200)).body.status).toBe("signing");
+  expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/contracts/sign`)).body.status).toBe("slots");
+  const days = await workdays(3);
+  await sp(an, id, "slots", { slots: days.map((d) => ({ date: d, from: "10:00", to: "11:00" })), place: "دفتر صندوق" }).expect(200);
+  await t.http.post(`${V}/service-requests/${id}/slot`).set(a.admin.auth).set(a.org).set(idem()).send({ index: 0 }).expect(200);
+  return (await sp(an, id, "in-person", { received }).expect(200)).body;
+}
+
+async function settle(payoutId: string) {
+  t.cobank.setSettlement(payoutId, "TRANSFERRED");
+  return (await t.http.post(`${V}/admin/jobs/service-payouts/run`).set(sa.auth).expect(200)).body;
+}
+
+const internalWs = (doc: string) => ({
+  project: "خط بسته‌بندی هوشمند", product: "دستگاه بسته‌بندی", site: "تهران، شهرک صنعتی", goal: "افزایش ظرفیت خط", opPlan: "خرید و نصب در ۶ ماه",
+  costs: { P1: { total: B(3), own: B(1) } }, docs: { costTables: doc, prodPlan: doc, sitePhoto: doc },
+});
+const guaranteeWs = (doc: string, over: object = {}) => ({
+  contactName: "مریم رابط", contactMobile: "09121112233", companyPhone: "02188776655", repName: "علی نماینده", repNc: "0012345678",
+  gType: "performance", gAmount: B(1), gMonths: "12", project: "حسن انجام تعهدات قرارداد پالایشگاه", contractNo: "PR-1405-77", contractAmount: B(10), changePct: "25",
+  beneficiary: "شرکت پالایش نفت", benNid: "10101234567", benKind: "gov", benPhone: "02166554433", feeMode: "fee", docs: { gContract: doc }, ...over,
+});
+
+describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)", () => {
+  it("internal jo'ale with a services multiple-use contract: draft → approval → signature → slots → in person → activation → payout", async () => {
+    const a = await company(901);
+    const other = await company(902);
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const until = plus(tehran(), 365);
+    // the committee: template, locked numbers, collateral; the multiple-use contract may not exceed the limit
+    const contract = { template: "ij", values: { "مبلغ جعل (عدد)": B(2), "تعداد": "4", "مبلغ تأمین هزینه‌ها (عدد)": B(2), "مبلغ پرداخت مرحله اول": B(1), "نرخ وجه التزام روزانه": "0.1" }, collateral: [{ kind: "cheque", amount: B(2) }, { kind: "promissory", amount: B(2) }] };
+    expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { ...contract, template: "cj" } })).body.error.code).toBe("TEMPLATE_NOT_ALLOWED");
+    expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract, framework: { kind: "services", ceiling: B(5000), valid_to: until } })).body.error.code).toBe("CEILING_ABOVE_LIMIT");
+    expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract, framework: { kind: "services", ceiling: B(5), valid_to: until } }).expect(200)).body.status).toBe("contract_draft");
+
+    // the builder: values by source; committee numbers are locked; another company's staff view is not the company's
+    let list = await contracts(id);
+    expect(list.contracts.map((c: any) => [c.template, c.role, c.status])).toEqual([["ij", "main", "draft"], ["fs", "framework", "draft"]]);
+    const ij = list.contracts[0];
+    const f = Object.fromEntries(ij.fields.map((x: any) => [x.label, x]));
+    expect(f["نام شرکت"]).toMatchObject({ source: "company", value: "شرکت نمونه 901", editable: true });
+    expect(f["مبلغ جعل (عدد)"]).toMatchObject({ source: "committee", editable: false });
+    expect(f["مبلغ جعل (حروف)"].value).toContain("میلیارد");
+    expect(f["شماره قرارداد"].value).toMatch(/CT-\d{4}-\d{5}/);
+    expect((await t.http.put(`${V}/admin/contracts/${ij.id}`).set(an.auth).send({ values: { "مبلغ جعل (عدد)": "1" } })).body.error.code).toBe("FIELD_LOCKED");
+    expect((await t.http.get(`${V}/admin/service-requests/${id}/contracts`).set(a.admin.auth)).status).toBe(403);
+    // nothing to send without versions; a version is a Word file the company cannot see yet
+    expect((await sp(an, id, "contracts/submit")).body.error.code).toBe("NO_VERSION");
+    const v1 = (await t.http.post(`${V}/admin/contracts/${ij.id}/versions`).set(an.auth).set(idem()).send({}).expect(201)).body;
+    expect(v1.version).toBe(1);
+    expect((await t.http.get(`${V}/documents/${v1.document_id}`).set(a.admin.auth).set(a.org)).status).toBe(404);
+    expect(t.storage.bytes.get(`orgs/${a.orgId}/${v1.document_id}`)!.mime).toContain("wordprocessingml");
+    await t.http.post(`${V}/admin/contracts/${list.contracts[1].id}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+    expect((await sp(an, id, "contracts/submit")).body.error.code).toBe("CONTRACT_INCOMPLETE"); // the guarantors are blank
+    for (const c of list.contracts) {
+      const fill = Object.fromEntries(c.fields.filter((x: any) => x.missing && x.editable).map((x: any) => [x.label, `نمونه ${x.label}`]));
+      await t.http.put(`${V}/admin/contracts/${c.id}`).set(an.auth).send({ values: fill }).expect(200);
+    }
+    list = await contracts(id);
+    expect(list.contracts.flatMap((c: any) => c.fields.filter((x: any) => x.missing).map((x: any) => `${c.template}:${x.label}`))).toEqual([]);
+    expect((await sp(an, id, "contracts/submit")).body.error.code).toBe("VERSION_OUTDATED");
+    for (const c of list.contracts) await t.http.post(`${V}/admin/contracts/${c.id}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+    expect((await sp(an, id, "contracts/submit").expect(200)).body.status).toBe("contract_review");
+
+    // approval: only the credit manager, never the preparer; a return needs a note and goes back to the expert
+    expect((await sp(an, id, "contracts/decision", { decision: "approve" })).status).toBe(403);
+    expect((await sp(cm, id, "contracts/decision", { decision: "return" })).body.error.code).toBe("NOTE_REQUIRED");
+    expect((await sp(cm, id, "contracts/decision", { decision: "return", note: "نشانی ضامن را کامل کنید." }).expect(200)).body.status).toBe("contract_draft");
+    expect((await contracts(id)).contracts[0].return_note).toBe("نشانی ضامن را کامل کنید.");
+    await t.http.put(`${V}/admin/contracts/${ij.id}`).set(an.auth).send({ values: { "نشانی ضامن 1": "تهران، خیابان نمونه، پلاک ۲" } }).expect(200);
+    await t.http.post(`${V}/admin/contracts/${ij.id}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+    await sp(an, id, "contracts/submit").expect(200);
+    await t.db.query(`insert into staff_roles (user_id, role) values ($1, 'credit_manager')`, [an.userId]);
+    expect((await sp(an, id, "contracts/decision", { decision: "approve" })).body.error.code).toBe("SELF_APPROVAL");
+    await t.db.query(`delete from staff_roles where user_id = $1 and role = 'credit_manager'`, [an.userId]);
+    expect((await sp(cm, id, "contracts/decision", { decision: "approve" }).expect(200)).body.status).toBe("signing");
+
+    // the company: published contracts, their print view and the final Word file; the notice asks it to sign
+    const mine = (await t.http.get(`${V}/contracts?request_id=${id}`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(mine.map((c: any) => c.status)).toEqual(["published", "published"]);
+    expect(mine[0].prepared_by).toBeUndefined();
+    expect((await t.http.get(`${V}/contracts?request_id=${id}`).set(other.admin.auth).set(other.org).expect(200)).body).toEqual([]);
+    expect((await t.http.get(`${V}/contracts/${mine[0].id}/preview`).set(other.admin.auth).set(other.org)).status).toBe(404);
+    const pv = (await t.http.get(`${V}/contracts/${mine[0].id}/preview`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(pv.paragraphs.flat().some((s: any) => s.field === "نام شرکت" && s.text === "شرکت نمونه 901")).toBe(true);
+    const finalDoc = (await t.db.query(`select document_id from contracts where id = $1`, [mine[0].id])).rows[0].document_id;
+    expect((await t.http.get(`${V}/documents/${finalDoc}/download`).set(a.admin.auth).set(a.org).expect(200)).body.url).toBeTruthy();
+    const word = t.storage.bytes.get(`orgs/${a.orgId}/${finalDoc}`)!.data;
+    expect(docxText(new Uint8Array(word))).toContain("شرکت نمونه 901");
+    expect(strFromU8(unzipSync(new Uint8Array(word))["word/document.xml"])).not.toContain("<w:highlight");
+    const note = async () => (await t.db.query(`select done_at from notifications where org_id = $1 and action_key = $2`, [a.orgId, `contract.sign:${id}`])).rows;
+    expect((await note()).every((n: any) => n.done_at === null)).toBe(true);
+    // the preparer may not sign; the signatory signs every contract with OTP; the notice is ticked
+    expect((await t.http.post(`${V}/service-requests/${id}/contracts/sign`).set(a.prep.auth).set(a.org).set(idem()).send({})).status).toBe(403);
+    expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/contracts/sign`)).body.status).toBe("slots");
+    expect((await note()).length).toBeGreaterThan(0);
+    expect((await note()).every((n: any) => n.done_at !== null)).toBe(true);
+
+    // time slots: 2–4 on working days; the company picks one (or asks for others)
+    const days = await workdays(3);
+    expect((await sp(an, id, "slots", { slots: [{ date: friday(), from: "10:00", to: "11:00" }, { date: days[0], from: "10:00", to: "11:00" }] })).body.error.code).toBe("SLOTS_INVALID");
+    await sp(an, id, "slots", { slots: days.slice(0, 2).map((d) => ({ date: d, from: "09:00", to: "10:00" })), place: "دفتر صندوق" }).expect(200);
+    expect((await t.http.post(`${V}/service-requests/${id}/slot`).set(a.admin.auth).set(a.org).set(idem()).send({ none: true, note: "هیچ‌کدام مناسب نیست" }).expect(200)).body.status).toBe("slots");
+    await sp(an, id, "slots", { slots: days.slice(1, 3).map((d) => ({ date: d, from: "11:00", to: "12:00" })) }).expect(200);
+    expect((await t.http.post(`${V}/service-requests/${id}/slot`).set(a.admin.auth).set(a.org).set(idem()).send({ index: 7 })).status).toBe(400);
+    expect((await t.http.post(`${V}/service-requests/${id}/slot`).set(a.admin.auth).set(a.org).set(idem()).send({ index: 2 })).body.error.code).toBe("SLOT_INVALID");
+    expect((await t.http.post(`${V}/service-requests/${id}/slot`).set(a.admin.auth).set(a.org).set(idem()).send({ index: 1 }).expect(200)).body.status).toBe("in_person");
+
+    // in person: contracts final, collateral in the register; the multiple-use contract waits for the fund manager
+    expect((await sp(an, id, "in-person", { received: [{ kind: "cheque", amount: B(2), note: "چک صیادی با ظهرنویسی ضامن" }, { kind: "promissory", amount: B(2) }] }).expect(200)).body.status).toBe("activation");
+    const reg = (await t.http.get(`${V}/admin/registers?kind=collateral`).set(cm.auth).expect(200)).body.filter((x: any) => x.org_id === a.orgId);
+    expect(reg.map((x: any) => x.kind).sort()).toEqual(["cheque", "promissory"]);
+    const fw = (await contracts(id)).contracts[1].framework;
+    expect(fw).toMatchObject({ kind: "services", status: "signed", ceiling: B(5) });
+    expect((await otp(cm, null, "POST", `${V}/admin/frameworks/${fw.id}/activate`)).status).toBe(403);
+    expect((await otp(fm, null, "POST", `${V}/admin/frameworks/${fw.id}/activate`)).body.status).toBe("active");
+    expect(await status(id)).toBe("payout");
+
+    // payout: finance prepares; a finance manager (never the preparer) approves; finance sends; Cobank confirms
+    const before = await balances(fund);
+    expect((await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(3) })).body.error.code).toBe("AMOUNT_INVALID");
+    expect((await sp(fin, id, "payouts", { bank_account_id: other.acct.id, amount: B(1) })).body.error.code).toBe("ACCOUNT_INVALID");
+    const p = (await sp(both, id, "payouts", { bank_account_id: a.acct.id, amount: B(1) }).expect(201)).body;
+    expect((await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(1) })).body.error.code).toBe("PAYOUT_OPEN");
+    expect((await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`)).status).toBe(403);
+    expect((await otp(both, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`)).body.error.code).toBe("SELF_APPROVAL");
+    expect((await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`)).body.status).toBe("approved");
+    const held = await balances(fund);
+    expect(BigInt(held.available)).toBe(BigInt(before.available) - BigInt(B(1)));
+    expect(held.withdrawal_hold).toBe(B(1));
+    expect((await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`)).body.status).toBe("sent");
+    expect(await settle(p.id)).toMatchObject({ completed: 1 });
+    expect(await status(id)).toBe("completed");
+    expect((await balances(fund)).withdrawal_hold).toBe("0");
+    const paid = (await t.http.get(`${V}/service-requests/${id}/payouts`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(paid).toMatchObject([{ status: "completed", amount: B(1) }]);
+    expect((await t.db.query(`select body from notifications where org_id = $1 and event_key = 'payout.sent'`, [a.orgId])).rows[0].body).toContain("کد پیگیری");
+    // every ledger entry sums to zero
+    expect((await t.db.query(`select count(*)::int as n from (select entry_id from journal_lines group by entry_id having sum(amount) <> 0) x`)).rows[0].n).toBe(0);
+  });
+
+  it("debt purchase: scoring, committee, rate, cheques with fix and review, contract with the cheques, payout of the price", async () => {
+    const a = await company(911);
+    const r = await signedLetter(t, a.admin, a.org, "debt", B(2), ["cheque"]);
+    expect(r.status).toBe("debt_scoring");
+    const id = r.id as string;
+    expect((await sp(an, id, "debt-scoring", { ceiling: B(3), max_months: 3, valid_to: plus(tehran(), 30) })).body.error.code).toBe("CEILING_INVALID");
+    expect((await sp(an, id, "debt-scoring", { ceiling: B(2), max_months: 3, valid_to: plus(tehran(), 30) }).expect(200)).body.status).toBe("committee");
+    expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { values: { "نرخ وجه التزام روزانه": "0.1" } } }).expect(200)).body.status).toBe("debt_rate");
+    expect((await sp(an, id, "debt-rate", { monthly_bps: 300 })).status).toBe(403);
+    await sp(fm, id, "debt-rate", { monthly_bps: 300 }).expect(200);
+    // the company enters its cheques: 16-digit Sayad, due within the months, its own images
+    const img = await uploadDoc(t, a.prep, a.orgId);
+    const ch = (over: object) => ({ issuer: "شرکت خریدار نمونه", bank: "بانک ملت", sayad: "1234567890123456", due_on: plus(tehran(), 45), amount: B(1), image_ids: [img], ...over });
+    const add = (body: object) => t.http.post(`${V}/service-requests/${id}/cheques`).set(a.prep.auth).set(a.org).set(idem()).send(body);
+    expect((await add(ch({ due_on: plus(tehran(), 120) }))).body.error.code).toBe("DUE_OUT_OF_RANGE");
+    const c1 = (await add(ch({})).expect(201)).body;
+    expect((await add(ch({}))).body.error.code).toBe("CHEQUE_DUPLICATE");
+    const c2 = (await add(ch({ sayad: "6543210987654321", due_on: plus(tehran(), 75) })).expect(201)).body;
+    // isolation: another company neither sees nor touches these cheques
+    const x = await company(912);
+    expect((await t.http.get(`${V}/service-requests/${id}/debt`).set(x.admin.auth).set(x.org)).status).toBe(404);
+    expect((await t.http.post(`${V}/service-requests/${id}/cheques`).set(x.admin.auth).set(x.org).set(idem()).send(ch({ sayad: "1111222233334444" }))).status).toBe(404);
+    expect((await t.http.delete(`${V}/service-requests/${id}/cheques/${c1.id}`).set(x.admin.auth).set(x.org)).status).toBe(404);
+    expect((await t.http.post(`${V}/service-requests/${id}/cheques/send`).set(a.prep.auth).set(a.org).set(idem()).send({})).status).toBe(403);
+    expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/cheques/send`)).body.status).toBe("cheque_review");
+    // the expert returns one for a fix (with a reason); the company fixes it and sends again
+    expect((await sp(an, id, "cheques/review", { items: [{ id: c1.id, decision: "ok" }] })).body.error.code).toBe("REVIEW_INCOMPLETE");
+    expect((await sp(an, id, "cheques/review", { items: [{ id: c1.id, decision: "ok" }, { id: c2.id, decision: "fix" }] })).body.error.code).toBe("REASON_REQUIRED");
+    expect((await sp(an, id, "cheques/review", { items: [{ id: c1.id, decision: "ok" }, { id: c2.id, decision: "fix", reason: "تصویر پشت چک خوانا نیست" }] }).expect(200)).body.status).toBe("cheques");
+    await t.http.put(`${V}/service-requests/${id}/cheques/${c2.id}`).set(a.prep.auth).set(a.org).send(ch({ sayad: "6543210987654321", due_on: plus(tehran(), 75), amount: B(1) })).expect(200);
+    await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/cheques/send`);
+    const rev = (await sp(an, id, "cheques/review", { items: [{ id: c2.id, decision: "ok" }] }).expect(200)).body;
+    expect(rev.status).toBe("contract_draft");
+    // price = face − face × 3% × days ÷ 30, per cheque
+    const exp = [45, 75].reduce((s, d) => s + (BigInt(B(1)) - (BigInt(B(1)) * 300n * BigInt(d)) / 300000n), 0n);
+    expect(rev.approved_face).toBe(B(2));
+    expect(BigInt(rev.approved_price)).toBe(exp);
+    const dc = (await contracts(id)).contracts[0];
+    expect(dc.template).toBe("debt");
+    const rows = dc.fields.find((x: any) => x.label === "شماره چک");
+    expect(rows.value).toHaveLength(2);
+    expect(await throughSigning(a, id)).toMatchObject({ status: "payout" });
+    // the price is fixed: finance cannot change it
+    const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: "1" }).expect(201)).body;
+    expect(p.amount).toBe(exp.toString());
+    expect((await t.http.get(`${V}/admin/registers?kind=cheques`).set(an.auth).expect(200)).body.filter((x: any) => x.org_id === a.orgId)).toHaveLength(2);
+  });
+
+  it("guarantee: multiple-use contract (gm), activation, deposit and fee from the wallet, issue, a second guarantee under it, return", async () => {
+    const a = await company(921);
+    await deposit(a, a.acct.iban, 5n * B1);
+    const id = await toCommittee(a, "guarantee", B(2), (doc) => guaranteeWs(doc));
+    const gmValues = { "سقف ضمانت‌نامه‌ها (عدد)": B(3), "درصد سپرده قرض‌الحسنه": "10", "نرخ کارمزد سالانه": "2", "درصد سپرده جایگزین کارمزد": "20", "نرخ وجه التزام روزانه": "0.1" };
+    await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(1), contract: { values: gmValues }, framework: { kind: "guarantee", ceiling: B(3), valid_to: plus(tehran(), 365) } }).expect(200);
+    const list = await contracts(id);
+    expect(list.contracts.map((c: any) => [c.template, c.role])).toEqual([["gm", "framework"]]);
+    expect(await throughSigning(a, id)).toMatchObject({ status: "activation" });
+    const fw = (await contracts(id)).contracts[0].framework;
+    await otp(fm, null, "POST", `${V}/admin/frameworks/${fw.id}/activate`);
+    expect(await status(id)).toBe("deposit");
+    // deposit 10% and the annual fee (2%, 12 months) from the wallet with OTP; the deposit is held
+    const g = (await t.http.get(`${V}/service-requests/${id}/guarantee`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(g).toMatchObject({ amount: B(1), deposit: String(BigInt(B(1)) / 10n), fee: String((BigInt(B(1)) * 200n * 12n) / 120000n), status: "pending_payment" });
+    const x = await company(922);
+    expect((await t.http.get(`${V}/service-requests/${id}/guarantee`).set(x.admin.auth).set(x.org)).status).toBe(404);
+    expect((await otp(x.admin, x.org, "POST", `${V}/service-requests/${id}/guarantee/pay`)).status).toBe(404);
+    expect((await t.http.get(`${V}/frameworks`).set(x.admin.auth).set(x.org).expect(200)).body).toEqual([]);
+    const w0 = await balances(a);
+    expect((await t.http.post(`${V}/service-requests/${id}/guarantee/pay`).set(a.admin.auth).set(a.org).set(idem()).send({})).status).toBe(403); // OTP required
+    expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/guarantee/pay`)).body.status).toBe("paid");
+    const w1 = await balances(a);
+    expect(BigInt(w0.available) - BigInt(w1.available)).toBe(BigInt(g.deposit) + BigInt(g.fee));
+    expect((await sp(an, id, "guarantee/issue", { guarantee_no: "G-1405-0001" }).expect(200)).body.status).toBe("issued");
+    expect(await status(id)).toBe("completed");
+    expect((await t.http.get(`${V}/frameworks`).set(a.admin.auth).set(a.org).expect(200)).body[0]).toMatchObject({ status: "active", used: B(1) });
+
+    // a second guarantee under the contract: no letter, no worksheet review, no contract — the ceiling is checked
+    const doc = await uploadDoc(t, a.prep, a.orgId);
+    expect((await otp(a.admin, a.org, "POST", `${V}/frameworks/${fw.id}/guarantees`, { worksheet: guaranteeWs(doc, { gAmount: B(3) }) })).body.error.code).toBe("ABOVE_FRAMEWORK_CEILING");
+    const second = (await otp(a.admin, a.org, "POST", `${V}/frameworks/${fw.id}/guarantees`, { worksheet: guaranteeWs(doc, { gAmount: B(1) }) })).body;
+    expect(second.status).toBe("fw_check");
+    expect((await sp(an, second.id, "fw-check").expect(200)).body.status).toBe("deposit");
+    await otp(a.admin, a.org, "POST", `${V}/service-requests/${second.id}/guarantee/pay`);
+    await sp(an, second.id, "guarantee/issue", { guarantee_no: "G-1405-0002" }).expect(200);
+    expect((await t.http.get(`${V}/frameworks`).set(a.admin.auth).set(a.org).expect(200)).body[0].used).toBe(B(2));
+    expect((await t.db.query(`select count(*)::int as n from contracts where request_id = $1`, [second.id])).rows[0].n).toBe(0);
+
+    // the first one comes back: deposit to the wallet, usage and draw released
+    const gl = (await t.http.get(`${V}/admin/guarantees?org_id=${a.orgId}`).set(an.auth).expect(200)).body;
+    const first = gl.find((x: any) => x.guarantee_no === "G-1405-0001");
+    const w2 = await balances(a);
+    await t.http.post(`${V}/admin/guarantees/${first.id}/return`).set(an.auth).set(idem()).send({}).expect(200);
+    expect(BigInt((await balances(a)).available) - BigInt(w2.available)).toBe(BigInt(g.deposit));
+    expect((await t.http.get(`${V}/frameworks`).set(a.admin.auth).set(a.org).expect(200)).body[0].used).toBe(B(1));
+    expect((await t.db.query(`select active from limit_usages where source_id = $1`, [id])).rows[0].active).toBe(false);
+  });
+});
+
+describe("support files both ways and notifications that ask for an action (doc 10 C12–C13)", () => {
+  it("the fund attaches a file the company can open; another company's document cannot be attached", async () => {
+    const a = await company(931);
+    const b = await company(932);
+    const mine = await uploadDoc(t, a.admin, a.orgId);
+    const opened = (await t.http.post(`${V}/tickets`).set(a.admin.auth).set(a.org).send({ category: "other", subject: "پرسش درباره‌ی قرارداد", body: "نمونه‌ی قرارداد را می‌خواهیم.", attachment_doc_ids: [mine] }).expect(201)).body;
+    const up = (await t.http.post(`${V}/admin/tickets/${opened.id}/upload-url`).set(an.auth).send({ filename: "نمونه قرارداد.pdf", mime: "application/pdf", size: 1200 }).expect(200)).body;
+    t.storage.put(`orgs/${a.orgId}/${up.document_id}`, 1200);
+    await t.http.post(`${V}/admin/tickets/${opened.id}/upload-complete`).set(an.auth).send({ document_id: up.document_id, sha256: "f".repeat(64) }).expect(200);
+    const other = await uploadDoc(t, b.admin, b.orgId);
+    expect((await t.http.post(`${V}/admin/tickets/${opened.id}/messages`).set(an.auth).send({ body: "پیوست", attachment_doc_ids: [other] })).body.error.code).toBe("BAD_ATTACHMENT");
+    await t.http.post(`${V}/admin/tickets/${opened.id}/messages`).set(an.auth).send({ body: "نمونه پیوست شد.", attachment_doc_ids: [up.document_id] }).expect(200);
+    const view = (await t.http.get(`${V}/tickets/${opened.id}`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(view.messages.map((m: any) => [m.side, m.attachment_doc_ids.length])).toEqual([["applicant", 1], ["fund", 1]]);
+    expect((await t.http.get(`${V}/documents/${up.document_id}/download`).set(a.admin.auth).set(a.org).expect(200)).body.url).toBeTruthy();
+    expect((await t.http.get(`${V}/documents/${up.document_id}/download`).set(b.admin.auth).set(b.org)).status).toBe(404);
+    // the notification centre lists the action and whether it is done
+    const n = (await t.http.get(`${V}/notifications`).set(a.admin.auth).expect(200)).body;
+    expect(n.items[0]).toHaveProperty("action_key");
+    expect(n.items[0]).toHaveProperty("done_at");
+  });
+});

@@ -96,8 +96,8 @@ fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | re
 | Event | Debit | Credit |
 |---|---|---|
 | Payout approved (fund pays a company) | org_available (fund org) | org_withdrawal_hold (fund org) |
-| Payout sent | org_withdrawal_hold (fund org) | collection_bank |
-| Payout failed | org_withdrawal_hold (fund org) | org_available (fund org) |
+| Payout transferred (Jibit confirms) | org_withdrawal_hold (fund org) | collection_bank |
+| Payout failed or cancelled after approval | org_withdrawal_hold (fund org) | org_available (fund org) |
 | Guarantee deposit paid | org_available (company) | org_guarantee_deposit (company) |
 | Guarantee fee paid | org_available (company) | fund_revenue_services |
 | Guarantee returned (deposit released) | org_guarantee_deposit (company) | org_available (company) |
@@ -108,7 +108,7 @@ fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | re
 |---|---|---|
 | A | Domain: families, the new kinds and states, contract templates and their fields, amounts in words, the instalment table, debt price, guarantee cost, payout and multiple-use contract machines; the general worksheet for internal facilities; migration 026 | done (01 §6 item 47) |
 | B | Templates: the Word files with every blank as a «field», their text for preview, filling a template into a Word file | done (01 §6 item 48) |
-| C | API: migration 027, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | planned |
+| C | API: migration 027, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | done (01 §6 item 49); the crowdfunding contract (C1, ij) waits for phase D/E |
 | D | Company app: services by family, debt purchase and cheques, contracts (view, download, sign), time slot, payment receipt, deposit, the notification centre, ticket files | planned |
 | E | Fund panel: committee form, contract builder, contracts and approval, signing in person, activation, debt purchase stages, payouts, guarantees, multiple-use contracts, registers, templates, settings, ticket files | planned |
 | F | Browser walk-through of every flow; documents as built | planned |

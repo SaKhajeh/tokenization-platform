@@ -85,11 +85,14 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     expect((await staffPost(fm, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(2) })).body.error.code).toBe("APPROVED_ABOVE_REQUEST");
     await staffPost(fm, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: String(BigInt(B(1)) - 1_000_000_000n), collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] }).expect(200);
     const view = (await t.http.get(`${V}/service-requests/${a.id}/worksheet`).set(a.admin.auth).set(a.org).expect(200)).body;
-    expect(view.status).toBe("commitments");
+    expect(view.status).toBe("contract_draft"); // doc 10 C4: the contract tail follows the committee
     expect(view.outcome.committee).toMatchObject({ decision: "approve", collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] });
     expect(JSON.stringify(view)).not.toContain("0.7"); // no coefficients for the company
     expect((await t.db.query(`select amount_rials::text as a from limit_usages where source_type = 'service_request' and source_id = $1 and active`, [a.id])).rows[0].a).toBe(String(BigInt(B(1)) - 1_000_000_000n));
-    // the company signs the commitments with OTP; staff follow the contract in person and complete
+    const cs = (await t.http.get(`${V}/admin/service-requests/${a.id}/contracts`).set(an.auth).expect(200)).body.contracts;
+    expect(cs.map((c: any) => c.template)).toEqual(["gs"]);
+    // a request already at the commitments step (before doc 10) finishes the old way: OTP, then the contract in person
+    await t.db.query(`update service_requests set status = 'commitments' where id = $1`, [a.id]);
     expect((await signed(a.admin, a.org, `${V}/service-requests/${a.id}/commitments/sign`)).body.status).toBe("contract");
     await staffPost(cm, a.id, "complete", {}).expect(200);
     const ev = (await t.http.get(`${V}/admin/service-requests/${a.id}`).set(cm.auth).expect(200)).body;
@@ -99,7 +102,7 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${doc}/view`).set(an.auth).expect(200)).body.url).toBeTruthy();
     expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${foreign}/view`).set(an.auth)).status).toBe(404);
     expect((await t.http.get(`${V}/admin/service-requests/${a.id}/files/${doc}/view`).set(a.admin.auth)).status).toBe(403);
-    expect(ev.events.map((e: any) => e.to_status)).toEqual(["letter", "worksheet", "submitted", "screening", "returned", "submitted", "screening", "limitcheck", "visit", "committee", "commitments", "contract", "completed"]);
+    expect(ev.events.map((e: any) => e.to_status)).toEqual(["letter", "worksheet", "submitted", "screening", "returned", "submitted", "screening", "limitcheck", "visit", "committee", "contract_draft", "contract", "completed"]);
     // a new guarantee request is possible again once this one is at the contract stage
     expect((await t.http.post(`${V}/service-requests`).set(a.admin.auth).set(a.org).set(idem()).send({ service: "guarantee" })).status).toBe(201);
   });
@@ -156,7 +159,7 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     await staffPost(fm, r.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(3), collateral: ["وثیقه‌ی ملکی درجه ۱"], commitments: ["گزارش ماهانه‌ی مصرف"] }).expect(200);
     expect((await t.http.get(`${V}/service-requests/${r.id}/worksheet`).set(a.admin.auth).set(a.org)).body.status).toBe("innov");
     await staffPost(cm, r.id, "innov", { approved: true, letter_no: "ص ن/۱۴۰۵/۱۲۳" }).expect(200);
-    expect((await t.http.get(`${V}/service-requests/${r.id}/worksheet`).set(a.admin.auth).set(a.org)).body.status).toBe("commitments");
+    expect((await t.http.get(`${V}/service-requests/${r.id}/worksheet`).set(a.admin.auth).set(a.org)).body.status).toBe("contract_draft");
 
     // leasing: the buyer must be in the system with a valid limit
     const l = await signedLetter(t, a.admin, a.org, "leasing", B(2));

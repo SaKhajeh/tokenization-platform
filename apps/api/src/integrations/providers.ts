@@ -88,6 +88,8 @@ export interface ObjectStorage {
   /** A short-lived link; `inline` (view in the browser, with the file's type) or `attachment` (save). */
   presignGet(key: string, filename: string, ttlSec: number, opts?: { disposition?: "inline" | "attachment"; mime?: string }): Promise<string>;
   head(key: string): Promise<{ size: number } | null>;
+  /** Stores a file the server made (a filled contract). */
+  putObject(key: string, data: Uint8Array, mime: string): Promise<void>;
 }
 export const STORAGE = Symbol("STORAGE");
 
@@ -119,6 +121,9 @@ export class S3Storage implements ObjectStorage {
       { expiresIn: ttlSec },
     );
   }
+  async putObject(key: string, data: Uint8Array, mime: string) {
+    await this.s3.send(new PutObjectCommand({ Bucket: this.cfg.bucket, Key: key, Body: data, ContentType: mime, ContentLength: data.length }));
+  }
   async head(key: string) {
     try {
       const r = await this.s3.send(new HeadObjectCommand({ Bucket: this.cfg.bucket, Key: key }));
@@ -145,6 +150,9 @@ export class MemoryStorage implements ObjectStorage {
   putBytes(key: string, data: Buffer, mime: string) {
     this.objects.set(key, data.length);
     this.bytes.set(key, { data, mime });
+  }
+  async putObject(key: string, data: Uint8Array, mime: string) {
+    this.putBytes(key, Buffer.from(data), mime);
   }
   async presignPut(key: string) {
     return this.devBaseUrl ? `${this.devBaseUrl}/dev/storage/${Buffer.from(key).toString("base64url")}` : `memory://upload/${key}`;

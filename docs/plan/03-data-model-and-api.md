@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-21 (doc 10): service families, contracts after the committee, signing, multiple-use contracts, debt purchase, payouts after contracts, guarantees with deposit and fee, the fund's ticket files and notification ticks (migrations 026–027)._
+
 _Updated 2026-12-08 (phase 5): staff administration — the permission matrix over every staff route, custom roles, suspension, substitutes, chains, separation-of-duty settings (migration 025, doc 09 S29)._
 
 _Updated 2026-12-08 (VP): letters of the Vice Presidency (migration 024, doc 09 S28)._
@@ -665,6 +667,47 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 2. Smart contract implementation + tests (Amoy)
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
 
+
+## Services and contracts (doc 10, migrations 026–027)
+
+Migration 026: `service_requests.service` gains `internal` and `debt`; the status check gains `debt_scoring, debt_rate, cheques,
+cheque_review, contract_draft, contract_review, signing, slots, slot_pick, in_person, activation, payout, deposit, issue, fw_check`;
+one live request per (company, service) until its contract stage (`@tp/domain NOT_LIVE`, same list in the partial unique index).
+
+Migration 027 (doc 10 §2): `service_requests` gains `debt` jsonb (ceiling, max_months, valid_to, rate_bps), `slots` jsonb
+(`{place, items:[{date, from, to}]}`), `slot_chosen`, `slot_at`, `in_person_by/at`, `received` jsonb, `framework_id`.
+`contract_settings(version, data{fund, defaults, deposit_pct, alt_deposit_pct})`. `contracts` (number `CT-<Jalali year>-nnnnn` from
+`contract_no_seq`; `template`; `role` main | framework; status `draft → review → published → signed → final`; `committee` locked
+values, `manual` expert values, `collateral`; `prepared_by ≠ approved_by` by check). `contract_versions(contract_id, version,
+field_values, document_id)` — every version is a filled Word file in `documents` (`category = contract`; `internal` while drafted,
+`owner_org` once published). `frameworks` (kind services | guarantee, ceiling ≤ the credit limit, `pending → signed → active → closed`)
+and `framework_draws`. `debt_cheques` (16-digit Sayad, unique per request; `draft → sent → ok | fix | out`). `collateral_receipts`
+(the register of what was handed over in person). `service_payouts` (`prepared → approved → sent → completed | failed`, cancel;
+`approved_by ≠ prepared_by` by check). `guarantees` (`pending_payment → paid → issued → returned`, deposit and fee with their
+entries). `vp_letters.contract_type` (jo'ale | qard) and `with_guarantor`. `notifications.action_key`, `done_at`. Ticket files from the
+fund are company documents (`category = ticket_fund`, `owner_org`). Ledger kind `org_guarantee_deposit` (org, credit).
+
+Postings (doc 10 §4): **Payout approved** fund `org_available → org_withdrawal_hold` (`service_payout_hold`), **Payout transferred**
+fund `org_withdrawal_hold → collection_bank` (`service_payout`, on Jibit TRANSFERRED), **Payout failed or cancelled** hold → available
+(`service_payout_release`), **Guarantee deposit** company `org_available → org_guarantee_deposit` (`guarantee_deposit`), **Guarantee
+fee** company `org_available → fund_revenue_services` (`guarantee_fee`), **Guarantee returned** `org_guarantee_deposit → org_available`
+(`guarantee_release`).
+
+Endpoints (all POSTs that move state are idempotent; OTP marked †):
+- Fund: `GET|PUT† admin/contract-settings`; `GET admin/service-requests/:id/contracts`; `PUT admin/contracts/:id`; `POST admin/contracts/:id/versions`;
+  `GET admin/contracts/:id/preview`; `POST admin/service-requests/:id/contracts/submit`; `POST admin/service-requests/:id/contracts/decision`
+  (approve | return with a note; credit manager ≠ preparer); `POST admin/service-requests/:id/slots`; `POST admin/service-requests/:id/in-person`;
+  `POST† admin/frameworks/:id/activate`; `GET admin/frameworks`; `GET admin/registers?kind=contracts|collateral|cheques`;
+  `GET admin/service-requests/:id/debt`; `POST admin/service-requests/:id/debt-scoring|debt-rate|cheques/review`;
+  `GET admin/service-payouts`; `GET|POST admin/service-requests/:id/payouts`; `POST† admin/service-payouts/:id/approve|send`, `POST admin/service-payouts/:id/cancel`;
+  `GET admin/guarantees`; `POST admin/service-requests/:id/guarantee/issue`; `POST admin/guarantees/:id/return`; `POST admin/service-requests/:id/fw-check`;
+  `POST admin/tickets/:id/upload-url|upload-complete` and `attachment_doc_ids` on `POST admin/tickets/:id/messages`. The committee
+  (`POST admin/service-requests/:id/committee`) takes `contract {template, values, collateral}` and `framework {kind, ceiling, valid_to, values, collateral}`.
+- Company: `GET contracts(?request_id)`, `GET contracts/:id/preview`; `POST† service-requests/:id/contracts/sign`; `POST service-requests/:id/slot`
+  (`index` or `none`); `GET service-requests/:id/debt`, `POST service-requests/:id/cheques`, `PUT|DELETE service-requests/:id/cheques/:chequeId`,
+  `POST† service-requests/:id/cheques/send`; `GET service-requests/:id/payouts`; `GET service-requests/:id/guarantee`, `POST† service-requests/:id/guarantee/pay`;
+  `GET frameworks`, `POST† frameworks/:id/guarantees`.
+- Job `service_payouts.poll` every 120 s (run-now `service-payouts`).
 
 ## Service flow (doc 09, migration 017)
 

@@ -14,6 +14,10 @@ import { closeWorkflowTasks } from "../common/workflow.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { tehranToday } from "../applications/applications.service.js";
 import { withLease } from "../common/lease.js";
+import { ALLOWED_MIME } from "../documents/documents.service.js";
+import { CONFIG } from "../common/tokens.js";
+import type { AppConfig } from "../config.js";
+import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
 
 const err = {
   link: () => new ApiError(422, "TICKET_LINK_NOT_FOUND", "The linked item was not found for this organisation", "مورد پیوست‌شده برای این سازمان یافت نشد."),
@@ -48,6 +52,8 @@ export class TicketsService {
     @Inject(DB) private readonly db: Db,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(CONFIG) private readonly cfg: AppConfig,
   ) {}
 
   private due() {
@@ -204,15 +210,40 @@ export class TicketsService {
     return { ...view(t, true), messages: await this.messages(this.db, id) };
   }
 
-  async replyAsFund(req: AppRequest, id: string, body: string) {
+  /**
+   * doc 10 C13: the fund sends files too. The file goes into the company's documents (visible to the company), uploaded
+   * by the staff member, and is attached to the fund's next message.
+   */
+  async fundUploadUrl(req: AppRequest, id: string, input: { filename: string; mime: string; size: number }) {
+    if (!(ALLOWED_MIME as readonly string[]).includes(input.mime)) throw new ApiError(422, "MIME_NOT_ALLOWED", "File type not allowed", "این نوع فایل پذیرفته نمی‌شود.");
+    const t = await this.load(this.db, id);
+    const docId = uuidv7(), key = `orgs/${t.org_id}/${docId}`;
+    await this.db.query(
+      `insert into documents (id, owner_type, owner_id, org_id, category, access_level, filename, mime, size_bytes, storage_key, uploaded_by)
+       values ($1,'org',$2,$2,'ticket_fund','owner_org',$3,$4,$5,$6,$7)`, [docId, t.org_id, input.filename, input.mime, input.size, key, req.user!.id]);
+    return { document_id: docId, upload_url: await this.storage.presignPut(key, input.mime, input.size, this.cfg.documentUrlTtlSec), method: "PUT", headers: { "content-type": input.mime } };
+  }
+
+  async fundUploadComplete(id: string, documentId: string, sha256: string) {
+    const t = await this.load(this.db, id);
+    const d = (await this.db.query(`select * from documents where id = $1 and org_id = $2 and category = 'ticket_fund'`, [documentId, t.org_id])).rows[0];
+    if (!d) throw Errors.notFound("Document");
+    const head = await this.storage.head(d.storage_key);
+    if (!head || head.size !== Number(d.size_bytes)) throw new ApiError(422, "UPLOAD_INCOMPLETE", "The file was not uploaded completely", "فایل کامل بارگذاری نشد.");
+    await this.db.query(`update documents set status = 'uploaded', sha256 = $2, uploaded_at = now() where id = $1`, [documentId, sha256]);
+    return { document_id: documentId, filename: d.filename };
+  }
+
+  async replyAsFund(req: AppRequest, id: string, body: string, attachments: string[] = []) {
     return this.db.tx(async (q) => {
       const t = await this.load(q, id, undefined, true);
+      await this.checkAttachments(q, t.org_id, attachments);
       await this.setStatus(q, t, "waiting_applicant");
       await q.query(
         `update tickets set status = 'waiting_applicant', due_at = null, closed_at = null, closed_by = null, assignee_id = coalesce(assignee_id, $2), updated_at = now() where id = $1`,
         [id, req.user!.id],
       );
-      await q.query(`insert into ticket_messages (id, ticket_id, author_id, side, body) values ($1,$2,$3,'fund',$4)`, [uuidv7(), id, req.user!.id, body]);
+      await q.query(`insert into ticket_messages (id, ticket_id, author_id, side, body, attachment_doc_ids) values ($1,$2,$3,'fund',$4,$5)`, [uuidv7(), id, req.user!.id, body, attachments]);
       await closeWorkflowTasks(q, "ticket", id, req.user!.id);
       await this.notifications.notify(q, { to: { orgId: t.org_id }, event: "ticket.message", params: { id, no: t.ticket_no, subject: t.subject } });
       await this.audit.append(q, { ...actor(req), orgId: t.org_id, action: "ticket.message", entityType: "ticket", entityId: id, after: { side: "fund" } });

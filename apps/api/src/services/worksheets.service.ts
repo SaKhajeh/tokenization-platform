@@ -32,6 +32,7 @@ import { CONFIG } from "../common/tokens.js";
 import { loadAccess, sodOn } from "../access/access.service.js";
 import type { AppConfig } from "../config.js";
 import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
+import { ContractsService, type ContractInput, type FrameworkInput } from "../contracts/contracts.service.js";
 
 const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی درخواست ممکن نیست.", { state: s }),
@@ -58,6 +59,7 @@ export class WorksheetsService {
     private readonly limits: LimitsService,
     @Inject(STORAGE) private readonly storage: ObjectStorage,
     @Inject(CONFIG) private readonly cfg: AppConfig,
+    private readonly contracts: ContractsService,
   ) {}
 
   // ------------------------------------------------------------------ helpers
@@ -317,7 +319,7 @@ export class WorksheetsService {
   async rejectAt(req: AppRequest, id: string, reason: string) {
     return this.db.tx(async (q) => {
       const r = await this.lock(q, id);
-      if (!["limitcheck", "visit"].includes(r.status)) throw err.state("Rejecting here", r.status);
+      if (!["limitcheck", "visit", "debt_scoring", "fw_check"].includes(r.status)) throw err.state("Rejecting here", r.status);
       await this.record(q, r, r.status, { outcome: "reject", note: reason, by: req.user!.id });
       return this.reject(q, req, r, reason);
     });
@@ -361,7 +363,10 @@ export class WorksheetsService {
    * The committee (recorded by the fund manager): approved amount, the collateral it decided, the commitments the
    * company signs. The approved amount is deducted from the limit (the buyer's for leasing and istisna).
    */
-  async committee(req: AppRequest, id: string, input: { decision: "approve" | "reject"; meeting_on: string; approved_amount?: string; collateral?: string[]; commitments?: string[]; conditions?: string | null; note?: string | null }) {
+  async committee(req: AppRequest, id: string, input: {
+    decision: "approve" | "reject"; meeting_on: string; approved_amount?: string; collateral?: string[]; commitments?: string[]; conditions?: string | null; note?: string | null;
+    contract?: ContractInput; framework?: FrameworkInput;
+  }) {
     return this.db.tx(async (q) => {
       const r = await this.lock(q, id);
       if (r.status !== "committee") throw err.state("The committee", r.status);
@@ -371,7 +376,8 @@ export class WorksheetsService {
         return this.reject(q, req, r, input.note ?? "");
       }
       const amount = big(input.approved_amount);
-      if (amount <= 0n || amount > big(r.worksheet_amount)) throw err.approved();
+      // debt purchase has no worksheet: the letter's amount (the cheques' face value) is the request (doc 10 C9)
+      if (amount <= 0n || amount > big(r.service === "debt" ? r.amount_rials : r.worksheet_amount)) throw err.approved();
       const lc = r.review?.limitcheck;
       const holder = TWO_PARTY.includes(r.service) ? r.buyer_org_id : r.org_id;
       const vp = await this.vp(q, r);
@@ -382,13 +388,30 @@ export class WorksheetsService {
         [usageId, holder, r.id, `مصوبه‌ی ${r.request_no ?? r.service}`, amount.toString(), lc?.ra ?? 1, lc?.re ?? 1, req.user!.id],
       );
       await q.query(`update service_requests set approved_amount = $2, usage_id = $3 where id = $1`, [id, amount.toString(), usageId]);
-      await this.record(q, r, "committee", { decision: "approve", meeting_on: input.meeting_on, approved_amount: amount.toString(), collateral: input.collateral ?? [], commitments: input.commitments ?? [], conditions: input.conditions ?? null, by: req.user!.id });
+      await this.record(q, r, "committee", {
+        decision: "approve", meeting_on: input.meeting_on, approved_amount: amount.toString(), collateral: input.collateral ?? [], commitments: input.commitments ?? [], conditions: input.conditions ?? null, by: req.user!.id,
+        // debt purchase: the contract is made after the cheques; the committee's numbers wait here
+        ...(r.service === "debt" ? { contract_values: input.contract?.values ?? {} } : {}),
+      });
+      r.review = { ...(r.review ?? {}), committee: { contract_values: input.contract?.values ?? {} } };
       const rules = await this.rules(q);
-      const needsInnov = !vp && r.service !== "guarantee" && capCheck(r.service as FacilityRoute, amount, rules) === "innovation_approval";
-      await this.move(q, r, needsInnov ? "innov" : "commitments", req.user!.id);
       await closeWorkflowTasks(q, "service_request", id, req.user!.id);
-      if (needsInnov) await staffTask(q, { title: `تأییدیه‌ی صندوق نوآوری برای ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "worksheet.innov", dueInHours: 240 });
-      else await this.notifyCommitments(q, r, amount);
+      if (r.service === "debt") {
+        // debt purchase: the fund manager sets the monthly rate next; the contract follows the approved cheques
+        await this.move(q, r, "debt_rate", req.user!.id);
+        await staffTask(q, { title: `نرخ خرید دین ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "fund_manager", key: "debt.rate", dueInHours: 48 });
+      } else {
+        // doc 10 C4–C5: the committee's contracts (template, locked numbers, collateral; a multiple-use contract if decided)
+        await this.contracts.createForCommittee(q, req, r, amount, input.contract, input.framework);
+        const needsInnov = !vp && r.service !== "guarantee" && r.service !== "internal" && capCheck(r.service as FacilityRoute, amount, rules) === "innovation_approval";
+        if (needsInnov) {
+          await this.move(q, r, "innov", req.user!.id);
+          await staffTask(q, { title: `تأییدیه‌ی صندوق نوآوری برای ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "worksheet.innov", dueInHours: 240 });
+        } else {
+          await this.contracts.openDraft(q, r, req.user!.id);
+          await this.notifyCommitments(q, r, amount);
+        }
+      }
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "service_request.committee_approved", entityType: "service_request", entityId: id, after: { approved_amount: amount.toString(), collateral: input.collateral ?? [] } });
       return this.staffGetIn(q, id);
     });
@@ -408,8 +431,8 @@ export class WorksheetsService {
         await q.query(`update limit_usages set active = false, released_by = $2, released_at = now(), release_reason = 'innovation fund declined' where id = $1`, [r.usage_id, req.user!.id]);
         return this.reject(q, req, r, input.note ?? "صندوق نوآوری و شکوفایی تأیید نکرد.");
       }
-      await this.move(q, r, "commitments", req.user!.id);
       await closeWorkflowTasks(q, "service_request", id, req.user!.id);
+      await this.contracts.openDraft(q, r, req.user!.id);
       await this.notifyCommitments(q, r, big(r.approved_amount));
       return this.staffGetIn(q, id);
     });
