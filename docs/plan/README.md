@@ -14,12 +14,13 @@ change as the code, so the plan always says what has been decided and what has b
 | `07-case-file-and-credit-scoring.md` | Credit case and the fund's credit-limit method (D-C1–D-C41, workbook findings W1–W14) | 2026-11-27 |
 | `08-user-stories.md` | What each kind of user can do today, with flowcharts (investing, services, crowdfunding, fund staff) | 2026-12-08 (v7) |
 | `09-service-flow.md` | The service flow as approved and built: decisions S1–S30, data, API, phases 1–6, screens | 2026-12-08 (v1.0) |
+| `10-services-and-contracts.md` | Six service families and real contracts after the committee: builder, approval, signing, multiple-use contracts, payment, debt purchase, guarantees (decisions C1–C13) | 2026-12-21 (v0.1) |
 
 **Precedence:** where an older document disagrees with a newer one, the newer one wins. On 2026-11-24 the PRD (v1.1),
 the data model (03) and the UX spec (05) were aligned with D14 (the fund is the only issuer; companies are applicants),
 doc 07 (credit case and credit limit instead of issuer onboarding, the A–D grade and the grade-based guarantee matrix),
 D16, D20, D23 and D25–D27. Since 2026-12-07 doc 09 (service flow) governs everything from choosing a service to the contract, and the crowdfunding
-path from the investment request to payouts; where it differs from 02/05, doc 09 wins. Doc 04 (Jibit) predates D14 and still says "issuer" for the project company in
+path from the investment request to payouts; where it differs from 02/05, doc 09 wins. Doc 10 extends doc 09 after the committee and adds the new families; where they differ, doc 10 wins. Doc 04 (Jibit) predates D14 and still says "issuer" for the project company in
 places; read it as "project company / applicant".
 
 **How to update:** see `01-master-plan.md` §7. In short: decisions and the deliverables log go in 01; requirements in

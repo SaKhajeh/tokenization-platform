@@ -1,0 +1,17 @@
+/* the contract document: on screen (preview) and printed on A4 */
+.contract-doc { font-family: Vazirmatn, Tahoma, sans-serif; line-height: 2.05; color: #111; text-align: justify; }
+.contract-doc h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
+.contract-doc .meta { text-align: center; font-size: 11px; color: #555; margin-bottom: 14px; }
+.contract-doc p { margin: 0 0 6px; }
+.contract-doc p.art { font-weight: 700; margin-top: 12px; }
+.contract-doc table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 11.5px; }
+.contract-doc td, .contract-doc th { border: 1px solid #999; padding: 3px 6px; text-align: center; }
+.contract-doc th { background: #f1f1f1; }
+.contract-doc .f { border-radius: 3px; padding: 0 2px; }
+.contract-doc .f.ok { background: #dcfce7; }
+.contract-doc .f.miss { background: #fee2e2; color: #991b1b; }
+.contract-doc.print .f { background: none !important; color: inherit !important; padding: 0; }
+.contract-doc .sig { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 28px; font-size: 12px; text-align: center; }
+.contract-doc .sig div { border-top: 1px solid #999; padding-top: 6px; min-height: 60px; }
+.contract-doc .foot { margin-top: 18px; font-size: 10.5px; color: #666; text-align: center; }
+@page { size: A4; margin: 18mm 16mm; }

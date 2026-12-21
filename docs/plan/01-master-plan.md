@@ -1,6 +1,7 @@
-# Tokenization Platform — Master Plan (v0.44)
+# Tokenization Platform — Master Plan (v0.45)
 
 _Status: draft for review · Date: 2026-11-25 · Owner: Salman Khajeh_
+_Changes from v0.44 (2026-12-21): services regrouped into six families and real contracts after the committee — contract builder from the fund's Word templates, approval, digital and in-person signing, multiple-use contracts activated by the fund manager, payment through Cobank with a finance manager's approval, debt purchase, multiple guarantees (doc 10, decisions C1–C13; demo in `docs/demo-services/`)._
 _Changes from v0.43 (2026-12-08): phase 6b — the plan brought to its as-built state (08 v7, 09 v1.0 open points, index) and an illustrated guide (§6 item 45)._
 _Changes from v0.42 (2026-12-08): phase 6a — the walk-through in one command and a staff-pages check for every role; reads follow their capability (§6 item 44)._
 _Changes from v0.41 (2026-12-08): staff administration screens; the staff app follows the permission matrix (§6 item 43)._

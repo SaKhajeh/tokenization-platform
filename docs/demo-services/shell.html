@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>دموی خدمات و قراردادها — صندوق پژوهش و فناوری</title>
+<meta name="claude:search" content="An interactive demo of a fund platform: a phone-sized company app and a desktop staff panel in Persian, side by side. Request debt purchase, facilities or guarantees as the company, then act as credit expert, committee, fund manager and finance in the panel; notifications, contract field filling and print view included. Sample data only.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{font:13px/1.7 Vazirmatn,Tahoma,sans-serif;color:#0f172a;background:#e2e8f0;display:flex;flex-direction:column;overflow:hidden}
+.bar{background:#1e293b;color:#e2e8f0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 14px;flex:none}
+.bar b{font-size:14px;color:#fff;font-weight:700}
+.bar .tag{font-size:11px;background:#f59e0b;color:#1e293b;border-radius:999px;padding:1px 8px;font-weight:700}
+.seg{display:inline-flex;background:#0f172a;border-radius:10px;padding:3px;gap:2px}
+.seg button{font:inherit;font-size:12.5px;border:0;background:transparent;color:#cbd5e1;padding:4px 10px;border-radius:8px;cursor:pointer;white-space:nowrap}
+.seg button[aria-pressed="true"]{background:#e2e8f0;color:#0f172a;font-weight:700}
+.bar label{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer}
+.bar select{font:inherit;font-size:12.5px;border-radius:8px;border:1px solid #475569;background:#0f172a;color:#e2e8f0;padding:3px 8px}
+.bar .grow{flex:1}
+.bar .lnk{font:inherit;font-size:12.5px;background:none;border:1px solid #475569;color:#e2e8f0;border-radius:999px;padding:3px 12px;cursor:pointer}
+.stage{flex:1;display:flex;min-height:0}
+.guide{width:310px;flex:none;background:#fff;border-inline-start:1px solid #cbd5e1;display:flex;flex-direction:column;min-height:0}
+.guide h2{font-size:13px;margin:0;padding:12px 14px 6px;color:#334155}
+.guide .sec{padding:0 14px 12px;border-bottom:1px solid #e2e8f0}
+.guide .scroll{overflow:auto;flex:1}
+.next{background:#fff7ed;border:1px solid #fdba74;border-radius:12px;padding:10px 12px;margin:10px 14px}
+.next .k{font-size:11px;color:#9a3412;font-weight:700}
+.next .t{font-weight:700;margin:2px 0 8px}
+.next button{font:inherit;font-weight:700;font-size:12.5px;background:#ea580c;color:#fff;border:0;border-radius:8px;padding:6px 12px;cursor:pointer}
+.steps{list-style:none;margin:0;padding:0}
+.steps li{display:flex;gap:8px;align-items:flex-start;padding:4px 0;color:#64748b}
+.steps li .d{flex:none;width:18px;height:18px;border-radius:50%;border:2px solid #cbd5e1;margin-top:2px;display:grid;place-items:center;font-size:10px;color:#fff}
+.steps li.done{color:#334155}.steps li.done .d{background:#16a34a;border-color:#16a34a}
+.steps li.cur{color:#0f172a;font-weight:700}.steps li.cur .d{border-color:#ea580c;background:#ea580c}
+.steps .who{display:block;font-size:11px;font-weight:500;color:#64748b}
+.log{list-style:none;margin:0;padding:0;font-size:12px}
+.log li{padding:5px 0;border-bottom:1px dashed #e2e8f0}
+.log .w{font-weight:700;color:#0f3f99}
+.reqpick{display:flex;flex-direction:column;gap:4px}
+.reqpick button{font:inherit;font-size:12px;text-align:start;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:5px 8px;cursor:pointer}
+.reqpick button[aria-pressed="true"]{border-color:#0f3f99;background:#e6eefc}
+.frames{flex:1;display:flex;gap:16px;padding:14px;min-width:0;min-height:0;align-items:stretch;justify-content:center;overflow:auto}
+.phone{flex:none;width:406px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.phone .cap,.desk .cap{font-size:12px;color:#475569;font-weight:600;display:flex;gap:8px;align-items:center}
+.cap .turn{background:#ea580c;color:#fff;border-radius:999px;padding:0 8px;font-size:11px}
+.phone .body{width:406px;flex:1;max-height:860px;min-height:560px;border:8px solid #0f172a;border-radius:38px;overflow:hidden;background:#f1f5f9;box-shadow:0 10px 30px rgba(15,23,42,.25)}
+.phone iframe{width:390px;height:100%;border:0;display:block}
+.desk{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.desk .body{flex:1;position:relative;border:1px solid #94a3b8;border-radius:12px;overflow:hidden;background:#fff;box-shadow:0 10px 30px rgba(15,23,42,.15)}
+.desk iframe{width:100%;height:100%;border:0;display:block;position:absolute;top:0;right:0}
+[hidden]{display:none!important}
+.docview{position:fixed;inset:0;z-index:8;background:rgba(15,23,42,.55);display:flex;flex-direction:column;padding:20px}
+.dv-bar{background:#1e293b;color:#fff;border-radius:12px 12px 0 0;padding:8px 14px;display:flex;gap:8px;align-items:center}
+.dv-bar button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:6px 14px;cursor:pointer;background:#e2e8f0;color:#0f172a}
+.dv-bar button.x{background:transparent;color:#e2e8f0;border:1px solid #475569}
+.docview iframe{flex:1;border:0;background:#e2e8f0}
+.dv-note{background:#fff;border-radius:0 0 12px 12px;padding:6px 14px;font-size:12px;color:#475569}
+.toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#0f172a;color:#fff;border-radius:10px;padding:8px 16px;z-index:9;font-size:13px}
+@media (max-width:1100px){.guide{display:none}}
+</style>
+</head>
+<body>
+<div class="bar">
+  <b>دموی خدمات و قراردادها</b><span class="tag">نمونه · هیچ داده‌ای ذخیره یا ارسال نمی‌شود</span>
+  <span class="seg" id="view"><button data-v="co">اپ شرکت</button><button data-v="st">پنل صندوق</button><button data-v="both">کنار هم</button></span>
+  <label>نقش در پنل <select id="role"></select></label>
+  <label><input type="checkbox" id="follow" checked> رفتن خودکار به نوبت بعدی</label>
+  <span class="grow"></span>
+  <label><input type="checkbox" id="kb"> شرکت دانش‌بنیان است</label>
+  <button class="lnk" id="preset-busy">شرکت با چند خدمت</button>
+  <button class="lnk" id="preset-fresh">شروع از صفر</button>
+</div>
+<div class="stage">
+  <aside class="guide">
+    <div class="scroll">
+      <div id="next"></div>
+      <h2>درخواست‌ها</h2><div class="sec"><div class="reqpick" id="reqpick"></div></div>
+      <h2>مسیر این درخواست</h2><div class="sec"><ol class="steps" id="steps"></ol></div>
+      <h2>رویدادها</h2><div class="sec"><ul class="log" id="log"></ul></div>
+    </div>
+  </aside>
+  <div class="frames">
+    <div class="phone" id="phone"><div class="cap">اپ شرکت <span id="coTurn"></span></div><div class="body"><iframe id="co" title="اپ شرکت"></iframe></div></div>
+    <div class="desk" id="desk"><div class="cap">پنل صندوق <span id="stTurn"></span></div><div class="body"><iframe id="st" title="پنل صندوق"></iframe></div></div>
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+<div class="docview" id="docview" hidden><div class="dv-bar"><b id="docview-t"></b><span class="grow"></span><button data-d="print">چاپ</button><button data-d="word">دریافت فایل Word</button><button data-d="close" class="x">بستن</button></div><iframe id="printer" title="نمای چاپی قرارداد"></iframe><div class="dv-note">نمای چاپی؛ در اپ واقعی دکمه‌ی چاپ مستقیم پنجره‌ی چاپ را باز می‌کند. اگر این نمایش چاپ را نبست، فایل Word را بگیرید.</div></div>
+<script>/*ENGINE*/</script>
+<script>/*DATA*/</script>
+<script>/*APP*/</script>
+</body>
+</html>

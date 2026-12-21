@@ -1,0 +1,36 @@
+/* demo additions to apps/admin (doc 09 redesign 1405/09/30): queue badges, cheque review, contract builder */
+body { font-family: Vazirmatn, Tahoma, sans-serif; }
+.side a { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.side .cnt { background: #f59e0b; color: #1e293b; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 0 7px; }
+.side .new { font-size: 10.5px; color: #9fc0ff; }
+.side .off { opacity: .45; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.kpis .card b { display: block; font-size: 22px; }
+.two { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .two { grid-template-columns: 1fr; } }
+.act { border: 2px solid #fdba74; background: #fffbf5; }
+.act .card-head h2 { color: #9a3412; }
+.chq-review td { vertical-align: top; }
+.chq-pic { width: 120px; height: 70px; border-radius: 8px; object-fit: cover; border: 1px solid var(--neutral-300); background: linear-gradient(135deg,#eef2ff,#c7d2fe); display: grid; place-items: center; color: #3730a3; font-size: 11px; }
+.builder { display: grid; grid-template-columns: minmax(360px, 460px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1200px) { .builder { grid-template-columns: 1fr; } }
+.fgroup { border-top: 1px solid var(--neutral-300); padding-top: 10px; margin-top: 10px; }
+.fgroup:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
+.fgroup h3 { font-size: 13px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+.frow { display: grid; grid-template-columns: 150px 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+.frow label { font-size: 12px; color: var(--neutral-600); line-height: 1.5; }
+.frow .input { min-height: 36px; padding: 4px 10px; font-size: 13px; }
+.frow .input[readonly] { background: var(--neutral-100); color: var(--neutral-600); }
+.frow .input.miss { border-color: #f87171; background: #fff7f7; }
+.src { font-size: 10.5px; border-radius: 999px; padding: 0 7px; font-weight: 600; white-space: nowrap; }
+.src-auto { background: #e0f2fe; color: #075985; } .src-lock { background: #ede9fe; color: #5b21b6; } .src-man { background: #fef3c7; color: #92400e; }
+.preview { position: sticky; top: 12px; height: calc(100vh - 120px); overflow: auto; background: #f8fafc; border: 1px solid var(--neutral-300); border-radius: 12px; padding: 16px; }
+.preview .contract-doc { background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.1); padding: 28px 32px; font-size: 12.5px; max-width: 760px; margin: 0 auto; }
+.files li { font-size: 13px; }
+.who-note { font-size: 12px; color: var(--neutral-600); }
+.mini { font-size: 12px; color: var(--neutral-600); }
+.coll { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 6px 12px; }
+.tpl-text { white-space: pre-wrap; font-size: 12px; max-height: 420px; overflow: auto; background: #f8fafc; border: 1px solid var(--neutral-300); border-radius: 10px; padding: 12px; }
+.table input.input, .table select.input { min-height: 34px; padding: 2px 8px; font-size: 12.5px; }
+.att { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; background: #fff; border: 1px solid var(--neutral-300); border-radius: 10px; padding: 4px 8px; cursor: pointer; }
+.att img { width: 36px; height: 28px; object-fit: cover; border-radius: 4px; }

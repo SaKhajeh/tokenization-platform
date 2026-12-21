@@ -1,0 +1,114 @@
+# 10 — Services and contracts: families, contract builder, signing, payment (v0.1)
+
+_Status: approved for build by the product owner on 2026-12-21 (demo «دموی خدمات و قراردادها», `docs/demo-services/`) · Owner: Salman Khajeh_
+
+This document extends doc 09 (the service flow as built on 2026-12-07 → 08). Doc 09 takes a company from choosing a
+service to the committee. This one regroups the services into families and adds the missing services (internal
+facilities, debt purchase, multiple guarantees). It replaces the end of the flow, after the committee, with real
+contracts: the staff fill each contract from the fund's templates and it is approved, signed digitally and in person,
+activated and paid. The demo the product owner approved is the reference for every screen.
+
+## 1. Decisions
+
+The product owner's decisions on the redesign (2026-12-15 → 21) and the answers to the conflicts with doc 09
+(2026-12-21):
+
+| # | Decision |
+|---|---|
+| C1 | **Six service families.** (1) Innovation and Prosperity Fund credit line (خط اعتباری صندوق نوآوری و شکوفایی): **the seven doc 09 routes**, behind the Ghazal inquiry, sales bands and caps as today, and **knowledge-based companies only** (from Ghazal). Every credit-line contract is a **jo'ale**; prototyping (نمونه‌سازی) is **qard al-hasan**. (2) Facilities with a **VP letter**: jo'ale or qard al-hasan, with or without a guarantor, as the letter says; the staff register the letter (doc 09 S28), never the company. (3) **Internal facilities** of the fund: jo'ale, civil partnership, instalment sale or qard al-hasan, numbers set per company by the committee. (4) **Debt purchase** (خرید دین). (5) **Guarantee**, single or multiple under a ceiling. (6) **Crowdfunding** (investment request path, doc 09 S13–S20), whose contract is a jo'ale with flexible repayment: the internal jo'ale template is used until a crowdfunding template is supplied. The credit line comes first in the list. Labels such as «برای همه» are not shown; only the knowledge-based condition is. |
+| C2 | **The credit limit comes first.** A company without a valid limit is sent to its credit case: the signed letter opens the case and waits at `limit`, as built (doc 09 S6–S7). Debt purchase and internal facilities enter the same way. A VP letter with specified collateral needs no limit (doc 09 S28). |
+| C3 | **Internal facilities** start with the request letter and one **general worksheet** (company and project, cost table, documents), like the working-capital form. There is no Ghazal inquiry, no sales band and no Innovation Fund cap. |
+| C4 | **The review chain stays up to the committee** (screening → limit check → visit → pre-defense → committee → Innovation Fund). After it, a new tail replaces «sign commitments → contract in person»: **contract builder → credit manager's approval → digital signature → time slots → signing in person and collateral handover → activation (multiple-use contracts only) → payment** (or deposit, fee and issue for a guarantee). Requests already at `commitments` or `contract` finish the old way. |
+| C5 | **Committee** (fund manager, as today) also records, per company: the contract type (internal: four; credit line: by route; VP: from the letter; guarantee: single or multiple), the numbers of each contract (they are **locked** in the contract), the collateral per contract (cheque, promissory note, guarantor, property, gold, bank guarantee, cash deposit — open list), and for a **trusted company** a «قرارداد دفعات». |
+| C6 | **«قرارداد دفعات» (multiple-use contract, the framework).** Two kinds: financial services many times (`fs`, the «قرارداد خدمات مالی»), and guarantees many times (`gm`). Guarantors and collateral are taken once; each later service needs only the request form and its own contract. Its ceiling may not exceed the credit limit; **every drawdown reduces both**. After signing in person, **management (the fund manager) activates it**; until then nothing is drawn from it. |
+| C7 | **Contract builder.** Each contract is filled from the fund's anonymized Word templates. Values come from:
+- the system (number, date);
+- the fund's settings (identity, arbitrator);
+- the company's registration;
+- the request;
+- the committee (locked);
+- calculation (amounts in words, instalment and cheque tables).
+
+The **credit expert** fills the rest (guarantors, collateral details) and saves numbered versions. Each version is stored as a **filled Word file** in the company's documents, viewable and printable. The **credit manager** approves (a different person) or returns it with a note. |
+| C8 | **Signing.** Digital first: the company's signatory signs each contract with OTP (the Jibit signature replaces it, doc 09 D5). Then the credit expert proposes **two to four time slots** (working days, not holidays) and the company picks one. The expert records the signing in person and the collateral received; the registers then show them. |
+| C9 | **Debt purchase** (any company with a limit). Its steps are:
+1. Request letter.
+2. Limit check: the cheques' **face value** comes off the **facility ceiling, cheque class**.
+3. Scoring: the expert proposes a ceiling, the longest time to maturity (≤ 6 months) and how long the terms are valid.
+4. Committee.
+5. The fund manager sets the **monthly rate**.
+6. The company uploads each cheque's image and details.
+7. The expert approves each cheque, returns it for a fix with a reason, or leaves it out.
+8. Contract, then payout.
+
+Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund changes it). |
+| C10 | **Payment** of the debt-purchase price and of a facility's first stage goes through **Jibit Cobank**, like disbursements today: the finance officer prepares the order to a verified account of the company, a **finance manager** (new role «مدیر مالی»; the fund manager may also approve) approves, and the finance officer sends it; the worker tracks it; the company gets the receipt with the track id. The money comes from the fund organisation's wallet (`org_available → org_withdrawal_hold → collection_bank`). |
+| C11 | **Guarantee.** The committee chooses single or multiple (ceiling ≤ limit). After the contract the company pays the **deposit** (10%, or 20% instead of the fee) and the **fee** (annual rate, doc 09 S25) **from its wallet with OTP**. The deposit is held for the company until the guarantee is returned. The expert issues the guarantee (number). A later guarantee under an active multiple-use contract skips the letter and the worksheet: request form → check against the ceiling → deposit and fee → issue. |
+| C12 | **Notifications.** Every event and every message reaches the company's notification centre, not the home screen. A notice that asks for an action gets a tick «انجام شد» once the company has done it. The centre has three tabs: all, needs action (waiting / done), messages. |
+| C13 | **Support.** Tickets as built, with **files in both directions**: the company attaches documents; the staff attach files the company can open. No live chat for now. |
+
+## 2. Data (migration `026_contracts.sql`)
+
+- `service_requests`:
+  - service gains `internal` and `debt`;
+  - debt terms: `debt` jsonb (ceiling, max months, valid to, rate);
+  - signing slots: `slots` jsonb, `slot_chosen`, `slot_at`;
+  - the in-person record: `in_person_by`, `in_person_at`, `received` jsonb;
+  - `framework_id` (the drawdown's contract).
+- `contract_settings(version, data jsonb, note, created_by)`: the fund's identity and arbitrator for the templates, the default rates (daily penalty, late damages, deposit 10%, deposit instead of fee 20%). Versioned like the rates.
+- `contracts`:
+  - links: org, request (or crowdfunding application);
+  - template id and version;
+  - number `CT-<Jalali year>-nnnnn`;
+  - status `draft → review → published → signed → final`, with `review → draft` for a return;
+  - committee values (locked) and the expert's values;
+  - preparer, approver (≠ preparer), return note, digital signer, in-person record.
+- `contract_versions(contract_id, version, values, document_id, created_by)`: every saved version, with its Word file in `documents`.
+- `frameworks` («قرارداد دفعات»): kind `services | guarantee`, ceiling, valid to, contract, status `pending → signed → active → closed`, activated by. `framework_draws(framework_id, request_id, amount, released_at)`.
+- `debt_cheques`: request, issuer, bank, sayad number, due date, face amount, image documents, status `draft | sent | ok | fix | out | collected | bounced`, reason, reviewer.
+- `collateral_receipts`: request, contract, type, amount or quantity, note, received by and when, status `held | returned`.
+- `service_payouts`: request, amount, verified account and IBAN, purpose `debt_price | facility_first`, status `prepared → approved → sent → completed | failed | cancelled`, preparer, approver (≠ preparer), sender, Jibit state, hold, send and fail entries.
+- `guarantees`: request, framework, kind, amount, beneficiary, due date, deposit and fee and their entries, guarantee number, issued by, status `pending_payment → paid → issued → returned`.
+- `vp_letters`: `contract_type` (jo'ale / qard) and `with_guarantor`.
+- `notifications`: `action_key`, `done_at`.
+- `ticket_messages`: `document_ids`.
+- Staff role `finance_manager`.
+- Ledger kind `org_guarantee_deposit` (org, credit).
+
+## 3. State (`SERVICE_REQUEST`, additions)
+
+```
+letter | limit | limit_short ─▶ worksheet (facility, guarantee) | debt_scoring (debt)
+debt_scoring ─▶ committee | rejected
+committee ─▶ innov | contract_draft | debt_rate | rejected        (commitments: older requests only)
+innov ─▶ contract_draft | rejected
+debt_rate ─▶ cheques ─▶ cheque_review ─▶ cheques | contract_draft | rejected
+contract_draft ─▶ contract_review ─▶ contract_draft | signing
+signing ─▶ slots ─▶ slot_pick ─▶ in_person | slots
+in_person ─▶ activation | payout | deposit
+activation ─▶ payout | deposit | completed
+payout ─▶ completed            deposit ─▶ issue ─▶ completed
+fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | rejected
+```
+
+## 4. Ledger postings (additions to doc 03 §1.6)
+
+| Event | Debit | Credit |
+|---|---|---|
+| Payout approved (fund pays a company) | org_available (fund org) | org_withdrawal_hold (fund org) |
+| Payout sent | org_withdrawal_hold (fund org) | collection_bank |
+| Payout failed | org_withdrawal_hold (fund org) | org_available (fund org) |
+| Guarantee deposit paid | org_available (company) | org_guarantee_deposit (company) |
+| Guarantee fee paid | org_available (company) | fund_revenue_services |
+| Guarantee returned (deposit released) | org_guarantee_deposit (company) | org_available (company) |
+
+## 5. Phases
+
+| Phase | Scope | Status |
+|---|---|---|
+| A | Domain: families, the new kinds and states, contract templates and their fields, amounts in words, the instalment table, debt price, guarantee cost, payout and multiple-use contract machines | planned |
+| B | Templates: the Word files with every blank as a «field», their text for preview, filling a template into a Word file | planned |
+| C | API: migration 026, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | planned |
+| D | Company app: services by family, debt purchase and cheques, contracts (view, download, sign), time slot, payment receipt, deposit, the notification centre, ticket files | planned |
+| E | Fund panel: committee form, contract builder, contracts and approval, signing in person, activation, debt purchase stages, payouts, guarantees, multiple-use contracts, registers, templates, settings, ticket files | planned |
+| F | Browser walk-through of every flow; documents as built | planned |

@@ -1,0 +1,45 @@
+/* demo additions to apps/web (doc 09 redesign 1405/09/30): notification centre, cheque forms, contract page */
+body { font-family: Vazirmatn, Tahoma, sans-serif; }
+.top .bell { position: relative; display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; cursor: pointer; border: 0; font: inherit; font-size: 13px; }
+.top .bell svg { width: 18px; height: 18px; }
+.top .bell .badge { position: absolute; top: -4px; inset-inline-start: -4px; min-width: 18px; height: 18px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 4px; box-shadow: 0 0 0 2px var(--primary-900); }
+.nav a, .v2-item, .v2-tile, .linklike { cursor: pointer; }
+.nt-group { font-size: 12px; color: var(--neutral-600); font-weight: 700; margin: 16px 4px 8px; }
+.nt { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-bottom: 1px solid var(--neutral-100); cursor: pointer; background: #fff; }
+.nt:last-child { border-bottom: 0; } .nt:hover { background: #fafbfd; }
+.nt-ic { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-size: 16px; }
+.nt-ic.action { background: #fff3e0; color: #b45309; } .nt-ic.msg { background: #e8efff; color: #1d4ed8; } .nt-ic.info { background: var(--neutral-100); color: var(--neutral-600); } .nt-ic.done { background: #e7f7ef; color: #047857; }
+.nt-ic svg { width: 18px; height: 18px; }
+.nt-t { font-weight: 600; line-height: 1.6; } .nt.unread .nt-t { font-weight: 800; }
+.nt-s { font-size: 12.5px; color: var(--neutral-600); margin-top: 2px; line-height: 1.7; }
+.nt-m { font-size: 11.5px; color: var(--neutral-400); margin-top: 4px; display: flex; gap: 8px; align-items: center; }
+.nt-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--primary-500); margin-top: 8px; }
+.nt-cta { margin-top: 8px; }
+.seg2 { display: flex; background: #e9eef5; border-radius: 12px; padding: 3px; gap: 2px; margin-bottom: 14px; }
+.seg2 button { flex: 1; font: inherit; font-size: 13px; border: 0; background: transparent; border-radius: 10px; padding: 7px 6px; cursor: pointer; color: var(--neutral-600); }
+.seg2 button[aria-pressed="true"] { background: #fff; color: var(--neutral-900); font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.chq { border: 1px solid var(--neutral-300); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 10px; background: #fff; }
+.chq.bad { border-color: #fca5a5; background: #fffafa; }
+.chq.ok { border-color: #bbf7d0; }
+.chq-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.chq-g { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.chq-g .input { min-height: 40px; padding: 6px 10px; font-size: 13px; }
+.chq-img { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.chq-img img, .chq-img .ph { width: 72px; height: 44px; border-radius: 6px; object-fit: cover; border: 1px solid var(--neutral-300); background: linear-gradient(135deg,#eef2ff,#e0e7ff); }
+.sum-row { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+.sum-row b { font-feature-settings: "tnum"; }
+.terms { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.terms > div { background: #fff; border-radius: 14px; padding: 10px 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.terms small { display: block; color: var(--neutral-600); font-size: 11.5px; } .terms b { font-size: 15px; }
+.doc-card { display: flex; gap: 12px; align-items: center; }
+.doc-ic { flex: none; width: 44px; height: 54px; border-radius: 8px; background: #fee2e2; color: #991b1b; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+.sheet .contract-doc { max-height: 60vh; overflow: auto; border: 1px solid var(--neutral-300); border-radius: 10px; padding: 12px; font-size: 12px; }
+.otp-hint { background: var(--neutral-100); border-radius: 8px; padding: 6px 10px; font-size: 12px; text-align: center; }
+.scrim { position: fixed; }
+.empty-ill { width: 64px; height: 64px; border-radius: 20px; background: #e8efff; color: #1d4ed8; display: grid; place-items: center; }
+.empty-ill svg { width: 30px; height: 30px; }
+.att { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 12px; background: #fff; border: 1px solid var(--neutral-300); border-radius: 10px; padding: 4px 8px; cursor: pointer; max-width: 100%; }
+.att img { width: 36px; height: 28px; object-fit: cover; border-radius: 4px; }
+.att span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt.is-done .nt-t { font-weight: 600; }
+.nt .chip { vertical-align: middle; margin-inline-start: 4px; }
