@@ -44,6 +44,7 @@ export default function MorePage() {
               <li><Link href="/kyb">احراز هویت سازمان</Link>{org && <Status kind="kyb" value={org.kyb_status} />}</li>
               <li><Link href="/bank">حساب‌های بانکی</Link></li>
               <li><Link href="/financing">پرونده‌ی اعتباری و تأمین مالی جمعی</Link></li>
+              <li><Link href="/contracts">قراردادها و سقف‌های دفعات</Link></li>
               <li><Link href="/services/faq">پرسش‌های پرتکرار</Link></li>
               <li><Link href="/notifications">اعلان‌ها</Link></li>
               <li><Link href="/tickets">پشتیبانی (تیکت‌ها)</Link></li>

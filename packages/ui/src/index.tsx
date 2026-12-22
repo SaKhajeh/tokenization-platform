@@ -260,3 +260,19 @@ export function JalaliDateInput({ label, value, onValue, hint, error, disabled }
     </Field>
   );
 }
+
+// ------------------------------------------------------------------ a contract's text (doc 10 C7), printable
+export interface ContractSegment { text: string; field?: string; missing?: boolean }
+export type ContractBlock = { p: ContractSegment[]; center?: boolean; bold?: boolean } | { table: ContractSegment[][][] };
+const Seg = ({ s, mark }: { s: ContractSegment; mark?: boolean }) =>
+  s.missing ? <span className={mark ? "cf-missing" : "cf-line"}>{mark ? s.text : "................"}</span> : s.field ? <b className={mark ? "cf" : undefined}>{s.text}</b> : <>{s.text}</>;
+/** `mark` shows which passages were filled and which are still blank (the fund's draft); without it, the clean text. */
+export function ContractText({ blocks, mark }: { blocks: ContractBlock[]; mark?: boolean }) {
+  return (
+    <div className="contract-text">
+      {blocks.map((b, i) => "table" in b
+        ? <table key={i}><tbody>{b.table.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k}>{c.map((s, n) => <Seg key={n} s={s} mark={mark} />)}</td>)}</tr>)}</tbody></table>
+        : <p key={i} style={{ textAlign: b.center ? "center" : undefined, fontWeight: b.bold ? 700 : undefined }}>{b.p.map((s, n) => <Seg key={n} s={s} mark={mark} />)}</p>)}
+    </div>
+  );
+}

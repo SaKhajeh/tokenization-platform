@@ -8,7 +8,7 @@ import { Shell } from "@/components/Shell";
 import { IconChevron, IconConsult, IconFacility, IconGuarantee, IconInvest } from "@/components/Icons";
 import { useMe } from "@/lib/me";
 import type { Case } from "@/lib/case";
-import { REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
+import { COMPANY_TURN, FACILITIES, REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
 import type { Obligation, Opportunity, Subscription } from "@/lib/opportunities";
 
 type Tone = "danger" | "warning" | "success" | "info" | "calm";
@@ -39,6 +39,7 @@ export default function Home() {
   for (const r of rs.filter((x) => x.status === "limit_short")) add({ tone: "danger", kicker: "قدم بعدی", title: "حد اعتباری کمتر از درخواست است", sub: SERVICE_FA[r.service], label: "انتخاب راه ادامه", href: `/services/requests/${r.id}` });
   if (rs.some((x) => x.status === "limit") && c && ["opened", "in_preparation", "under_review"].includes(c.state)) add({ tone: "warning", kicker: "قدم بعدی", title: "پرونده‌ی اعتباری را تکمیل و ارسال کنید", sub: "نامه‌ی درخواست شما منتظر تعیین حد است", label: "تکمیل پرونده", href: "/case" });
   for (const r of rs.filter((x) => x.status === "returned")) add({ tone: "danger", kicker: "قدم بعدی", title: "کاربرگ برای رفع نقص برگشته است", sub: SERVICE_FA[r.service], label: "اصلاح و ارسال", href: `/services/requests/${r.id}` });
+  for (const r of rs.filter((x) => COMPANY_TURN[x.status])) add({ tone: "success", kicker: "نوبت شماست", title: COMPANY_TURN[r.status].title, sub: `${SERVICE_FA[r.service]}${r.request_no ? ` · ${r.request_no}` : ""}`, label: COMPANY_TURN[r.status].label, href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "commitments")) add({ tone: "success", kicker: "مصوبه‌ی کمیته", title: "تعهدات را امضا کنید", sub: SERVICE_FA[r.service], label: "مشاهده و امضا", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "worksheet")) add({ tone: "success", kicker: "حد اعتباری با درخواست شما می‌خواند", title: "کاربرگ را کامل کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
@@ -59,7 +60,7 @@ export default function Home() {
     ? { tone: "info" as Tone, kicker: "شروع", title: "کدام خدمت مناسب شماست؟", sub: "خدمات صندوق، شرایط و سقف هر یک را ببینید.", label: "مشاهده‌ی خدمات", href: "/services" }
     : { tone: "calm" as Tone, kicker: "", title: "کار فوری‌ای ندارید", sub: "وضعیت درخواست‌ها را پایین همین صفحه ببینید.", label: "", href: "" });
 
-  const facOpen = catalog?.services.filter((s) => s.service !== "guarantee" && s.status === "open").length ?? 0;
+  const facOpen = catalog?.services.filter((s) => FACILITIES.includes(s.service) && s.status === "open").length ?? 0;
   const facState: [string, string] = catalog?.sales_band === 3 ? ["در دسترس نیست", "neutral"] : !catalog?.inquiry ? ["اول بررسی غزال", "neutral"]
     : catalog.inquiry.status === "submitted" && !facOpen ? ["در انتظار بررسی", "warning"] : [facOpen ? `${fa(facOpen)} خدمت باز` : "خدمتی باز نیست", facOpen ? "success" : "neutral"];
   const g = rs.find((r) => r.service === "guarantee" && r.status !== "cancelled");
@@ -90,7 +91,7 @@ export default function Home() {
       <div className="v2-tiles">
         <Tile href="/services" icon={<IconFacility />} k="facility" t="تسهیلات" d="منابع مالی برای ساخت، تولید یا قرارداد" s={facState} />
         <Tile href="/services/guarantee" icon={<IconGuarantee />} k="guarantee" t="ضمانت‌نامه" d="برای کارفرما یا مناقصه" s={g ? REQUEST_FA[g.status] as [string, string] : ["بدون استعلام", "neutral"]} />
-        <Tile href="/services/invest" icon={<IconInvest />} k="invest" t="جذب سرمایه" d="معرفی طرح برای سرمایه‌گذاری صندوق یا تأمین مالی جمعی" s={["برای همه باز", "neutral"]} />
+        <Tile href="/services/invest" icon={<IconInvest />} k="invest" t="جذب سرمایه" d="معرفی طرح برای سرمایه‌گذاری صندوق یا تأمین مالی جمعی" s={["معرفی طرح", "neutral"]} />
         <Tile href="/services/consult" icon={<IconConsult />} k="enable" t="مشاوره" d="راهنمایی تخصصی، با رزرو وقت" s={["رزرو وقت", "neutral"]} />
       </div>
 

@@ -7,6 +7,9 @@ import { Banner, Button, Card, Check, Chip, JalaliDateInput, KV, Select, TextAre
 import { BUYER_FA, DOC_FA, FIELD_FA, PREDEFENSE, type BuyerState, type Worksheet } from "@tp/domain/worksheets";
 import { Shell } from "@/components/Shell";
 import { WorksheetView } from "@/components/WorksheetView";
+import { CommitteeContract, type CommitteeContractValue } from "@/components/CommitteeContract";
+import { ContractDesk } from "@/components/ContractDesk";
+import { DebtDesk } from "@/components/DebtDesk";
 import { useStaff } from "@/lib/me";
 import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type FacilityRoute, type ServiceKind } from "@/lib/services";
 
@@ -21,7 +24,7 @@ interface Detail {
   vp: { letter_no: string; mode: "limit" | "specified" } | null;
 }
 const OFFERED_FA: Record<string, string> = { cheque: "چک", promissory: "سفته", property: "ملک", bank_guarantee: "ضمانت‌نامه‌ی بانکی", securities: "اوراق بهادار" };
-const COLL_OPTS = ["چک", "سفته", "وثیقه‌ی ملکی درجه ۱", "وثیقه‌ی ملکی درجه ۲", "ضمانت‌نامه‌ی بانکی", "اوراق بهادار", "سپرده‌ی نقدی"];
+const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue", "completed"];
 const STAGE_FA: Record<string, string> = { screening: "غربالگری", limitcheck: "بررسی حد طرح", visit: "بازدید", predefense: "پیش‌دفاع", committee: "کمیته", innov: "صندوق نوآوری" };
 const OUTCOME_FA: Record<string, string> = { pass: "تأیید", return: "برگشت برای رفع نقص", reject: "رد" };
 const today = () => new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10);
@@ -54,8 +57,9 @@ export default function ServiceRequest() {
   const { can } = useStaff();
   const q = useQuery(`sr:${id}`, () => api.get<Detail>(`/admin/service-requests/${id}`));
   const [toast, setToast] = useState<string | null>(null);
-  const [f, setF] = useState({ outcome: "pass", note: "", ra: "", re: "", reason: "", reuse: true, visit_date: today(), findings: "", meeting_on: today(), decision: "approve", approved: "", coll: [] as string[], collOther: "", commitments: "", conditions: "", innovOk: "yes", letter_no: "", rejectReason: "" });
+  const [f, setF] = useState({ outcome: "pass", note: "", ra: "", re: "", reason: "", reuse: true, visit_date: today(), findings: "", meeting_on: today(), decision: "approve", approved: "", commitments: "", conditions: "", innovOk: "yes", letter_no: "", rejectReason: "" });
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [cc, setCc] = useState<CommitteeContractValue>({ collateral: [], error: null });
   const [fit, setFit] = useState<{ fits: boolean; project_ceiling: string } | null>(null);
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const post = useAction(async (idem, what: string, body: object, done: string) => {
@@ -128,27 +132,27 @@ export default function ServiceRequest() {
       </Card>
     );
     if (st === "committee") {
-      const coll = [...f.coll, ...f.collOther.split(/[،,]/).map((x) => x.trim()).filter(Boolean)];
       const amt = R(f.approved);
-      const over = amt && BigInt(amt) > BigInt(d.amount);
+      const max = d.service === "debt" ? d.letter_amount ?? "0" : d.amount;
+      const over = amt && BigInt(amt) > BigInt(max);
       return (
         <Card title="مصوبه‌ی کمیته" highlight>
           <div className="stack">
             <JalaliDateInput label="تاریخ جلسه" value={f.meeting_on} onValue={(v) => set({ meeting_on: v })} />
             <Select label="تصمیم" value={f.decision} onValue={(v) => set({ decision: v })} options={[["approve", "تصویب"], ["reject", "رد"]]} />
             {f.decision === "approve" ? <>
-              <TextInput label="مبلغ مصوب (تومان)" digits ltr value={f.approved} onValue={(v) => set({ approved: v })} hint={`حداکثر ${toman(d.amount)}؛ از حد ${d.buyer ? "خریدار" : "شرکت"} کسر می‌شود.`} error={over ? "بیش از مبلغ درخواست است." : undefined} />
-              <div><span className="field-label">وثایق تعیین‌شده</span><div className="pills">{COLL_OPTS.map((c) => <Check key={c} checked={f.coll.includes(c)} onValue={(v) => set({ coll: v ? [...f.coll, c] : f.coll.filter((x) => x !== c) })}>{c}</Check>)}</div></div>
-              <TextInput label="سایر وثایق (با ویرگول جدا کنید)" value={f.collOther} onValue={(v) => set({ collOther: v })} />
+              <TextInput label="مبلغ مصوب (تومان)" digits ltr value={f.approved} onValue={(v) => set({ approved: v })} hint={`حداکثر ${toman(max)}؛ از حد ${d.buyer ? "خریدار" : "شرکت"} کسر می‌شود.`} error={over ? "بیش از مبلغ درخواست است." : undefined} />
+              <CommitteeContract id={d.id} service={d.service} amount={amt} onValue={setCc} />
               <TextArea label="تعهدات و مدارک قرارداد (هر مورد در یک سطر)" rows={4} value={f.commitments} onValue={(v) => set({ commitments: v })} />
               <TextArea label="شرایط (اختیاری)" rows={2} value={f.conditions} onValue={(v) => set({ conditions: v })} />
               {d.cap && amt && BigInt(amt) > BigInt(d.cap.free) && <Banner tone="info">مبلغ از سقف آزاد ({tomanShort(d.cap.free)}) بیشتر است؛ پس از تصویب، تأییدیه‌ی صندوق نوآوری لازم است.</Banner>}
             </> : <TextArea label="دلیل رد (برای شرکت)" rows={2} value={f.note} onValue={(v) => set({ note: v })} />}
             <ErrorBanner error={post.error} />
+            {f.decision === "approve" && amt && cc.error && <Banner tone="warning">{cc.error}</Banner>}
             <Button busy={post.busy} variant={f.decision === "reject" ? "danger" : "primary"}
-              disabled={f.decision === "approve" ? !amt || !!over || !coll.length : f.note.trim().length < 5}
+              disabled={f.decision === "approve" ? !amt || !!over || !!cc.error : f.note.trim().length < 5}
               onClick={() => post.run("committee", f.decision === "approve"
-                ? { decision: "approve", meeting_on: f.meeting_on, approved_amount: amt, collateral: coll, commitments: f.commitments.split("\n").map((x) => x.trim()).filter((x) => x.length >= 3), conditions: f.conditions.trim() || null }
+                ? { decision: "approve", meeting_on: f.meeting_on, approved_amount: amt, collateral: cc.collateral.slice(0, 10), contract: cc.contract, framework: cc.framework, use_framework: cc.use_framework, commitments: f.commitments.split("\n").map((x) => x.trim()).filter((x) => x.length >= 3), conditions: f.conditions.trim() || null }
                 : { decision: "reject", meeting_on: f.meeting_on, note: f.note.trim() }, "مصوبه ثبت شد")}>ثبت مصوبه</Button>
           </div>
         </Card>
@@ -164,6 +168,16 @@ export default function ServiceRequest() {
           <Button busy={post.busy} disabled={!f.letter_no.trim() || (f.innovOk === "no" && f.note.trim().length < 5)}
             onClick={() => post.run("innov", { approved: f.innovOk === "yes", letter_no: f.letter_no.trim(), note: f.note.trim() || null }, "نتیجه ثبت شد")}>ثبت</Button>
         </div>
+      </Card>
+    );
+    if (st === "debt_scoring" || st === "fw_check") return (
+      <Card title={st === "fw_check" ? "ضمانت‌نامه ذیل قرارداد دفعات" : "رد درخواست"} highlight={st === "fw_check"}>
+        {st === "fw_check" && <>
+          <p className="t-small t-muted">مبلغ با مانده‌ی سقف قرارداد دفعات و حد اعتباری شرکت سنجیده و از هر دو کم می‌شود؛ سپس شرکت ودیعه و کارمزد را می‌پردازد.</p>
+          <ErrorBanner error={post.error} />
+          <div style={{ margin: "10px 0" }}><Button busy={post.busy} onClick={() => post.run("fw-check", {}, "تأیید شد؛ منتظر ودیعه و کارمزد")}>سنجش و تأیید</Button></div>
+        </>}
+        <RejectBox f={f} set={set} run={(r) => post.run("reject", { reason: r }, "درخواست رد شد")} busy={post.busy} />
       </Card>
     );
     if (st === "contract") return (
@@ -183,7 +197,7 @@ export default function ServiceRequest() {
         <div className="grid-2" style={{ alignItems: "start" }}>
           <Card title={`درخواست ${d.request_no ?? ""}`}>
             <KV rows={[["شناسه‌ی ملی", <span className="ltr" key="n">{d.national_id}</span>], ["موضوع نامه", d.subject ?? "—"], ["مبلغ نامه", d.letter_amount ? toman(d.letter_amount) : "—"],
-              ["مبلغ کاربرگ", toman(d.amount)], ["وثایق پیشنهادی", (d.collateral_offered ?? []).map((c) => OFFERED_FA[c] ?? c).join("، ") || "—"],
+              ...(d.service === "debt" ? [] : [["مبلغ کاربرگ", toman(d.amount)] as [string, string]]), ["وثایق پیشنهادی", (d.collateral_offered ?? []).map((c) => OFFERED_FA[c] ?? c).join("، ") || "—"],
               ...(d.cap ? [["سقف خدمت", `آزاد ${tomanShort(d.cap.free)} — با تأییدیه ${tomanShort(d.cap.max)}`] as [string, string]] : []),
               ...(d.vp ? [["معرفی‌نامه‌ی معاونت", `${d.vp.letter_no} — ${d.vp.mode === "specified" ? "تضامین مشخص (بدون بررسی و کسر حد)" : "با حد اعتباری"}`] as [string, string]] : []),
               ["ارسال", jdatetime(d.submitted_at)], ...(d.approved_amount ? [["مبلغ مصوب", toman(d.approved_amount)] as [string, string]] : [])]} />
@@ -194,13 +208,15 @@ export default function ServiceRequest() {
             {d.last_case_visit && <p className="t-small t-muted" style={{ marginTop: 8 }}>آخرین بازدید پرونده: {jdate(d.last_case_visit.visit_date)}</p>}
           </Card>
         </div>
+        {d.service === "debt" && <DebtDesk id={d.id} status={d.status} onDone={(m) => { q.reload(); setToast(m); }} />}
         {action}
+        {TAIL.includes(d.status) && !(d.status === "completed" && !rv.committee) && <ContractDesk id={d.id} status={d.status} service={d.service} onDone={(m) => { q.reload(); setToast(m); }} />}
         {d.issues.length > 0 && (
           <Card title="موارد رفع نقص">
             <ul className="list">{d.issues.map((x, i) => <li key={i}><span className="grow">{x.key ? `${FIELD_FA[x.key as keyof Worksheet] ?? x.key.replace(/^doc\./, "مدرک: ")} — ` : ""}{x.msg}</span><Chip tone={x.done ? "success" : "warning"}>{x.done ? "رفع شد" : STAGE_FA[x.stage] ?? x.stage}</Chip></li>)}</ul>
           </Card>
         )}
-        <Card title="کاربرگ"><WorksheetView id={d.id} service={d.service} w={d.worksheet} files={d.files} /></Card>
+        {d.service !== "debt" && <Card title="کاربرگ"><WorksheetView id={d.id} service={d.service} w={d.worksheet} files={d.files} /></Card>}
         <div className="grid-2" style={{ alignItems: "start" }}>
           <Card title="نتیجه‌ی مراحل">
             {Object.keys(STAGE_FA).filter((k) => rv[k]).length ? <ul className="list">{Object.keys(STAGE_FA).filter((k) => rv[k]).map((k) => {

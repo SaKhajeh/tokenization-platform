@@ -26,7 +26,7 @@ export function WorksheetView({ id, service, w, files }: { id: string; service: 
     window.open(r.url, "_blank", "noopener");
   });
   const fields = (Object.keys(FIELD_FA) as (keyof Worksheet)[]).filter((k) => typeof w[k] === "string" && (w[k] as string).trim());
-  const costs = service === "guarantee" ? [] : ROUTE_COSTS[service as FacilityRoute].filter((c) => w.costs?.[c]);
+  const costs = service === "guarantee" || service === "debt" ? [] : ROUTE_COSTS[service as FacilityRoute | "internal"].filter((c) => w.costs?.[c]);
   const t = w.targets ?? {};
   const docs = Object.entries(w.docs ?? {}).filter(([, v]) => v);
   return (

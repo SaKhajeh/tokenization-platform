@@ -165,3 +165,22 @@ a:hover { text-decoration: underline; }
 /* on the dark card the empty track must read as empty */
 .card-dark .progress { background: rgba(255, 255, 255, .16); border-color: transparent; }
 .card-dark .progress > span { background: #9fc0ff; }
+
+/* ---------------------------------------------------------------- contract text and printing (doc 10 C7) */
+.contract-text { background: #fff; line-height: 2.1; font-size: 14px; text-align: justify; }
+.contract-text p { margin: 0 0 8px; }
+.contract-text table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
+.contract-text td { border: 1px solid var(--neutral-300); padding: 4px 8px; text-align: center; }
+.contract-text .cf { background: var(--primary-50, #eef4ff); border-radius: 4px; padding: 0 3px; font-weight: 600; }
+.contract-text .cf-missing { background: var(--warning-100); color: var(--warning-700); border-radius: 4px; padding: 0 3px; }
+@media print {
+  @page { size: A4; margin: 18mm 16mm; }
+  body { background: #fff !important; }
+  body * { visibility: hidden; }
+  .print-area, .print-area * { visibility: visible; }
+  .print-area { position: absolute; inset: 0; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
+  .print-area .no-print { display: none !important; }
+  .contract-text { font-size: 11.5pt; }
+  .contract-text .cf { background: none; padding: 0; }
+  .contract-text tr { break-inside: avoid; }
+}

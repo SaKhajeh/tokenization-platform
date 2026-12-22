@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Check, Chip, KV, Select, TextArea, TextInput, Tracker, fa, jdate, latin, toman, tomanShort } from "@tp/ui";
 import {
-  BUYER_FA, COST_FA, COST_HINT, DOC_FA, EMPLOYER_KIND, FEE_MODE, GUARANTEE_TYPES, PREDEFENSE, ROUTE_COSTS, TWO_PARTY, preDefenseDraft, worksheetDocs, worksheetSteps,
+  BUYER_FA, COST_FA, COST_HINT, DOC_FA, EMPLOYER_KIND, FEE_MODE, GUARANTEE_TYPES, PREDEFENSE, ROUTE_COSTS, TWO_PARTY, preDefenseDraft, worksheetDocs, worksheetMissing, worksheetSteps,
   type BuyerState, type CostCode, type StepKey, type Worksheet as W,
 } from "@tp/domain/worksheets";
 import { FilePick } from "@/components/FilePick";
@@ -20,7 +20,8 @@ interface View {
     committee: { decision: string; approved_amount: string | null; collateral: string[]; commitments: string[]; conditions: string | null; meeting_on: string } | null;
     innov: { approved: boolean; letter_no: string } | null; commitments_signed_at: string | null };
 }
-const STAGE_FA: Record<string, string> = { submitted: "ارسال", screening: "غربالگری", limitcheck: "بررسی حد طرح", visit: "بازدید", predefense: "پیش‌دفاع", committee: "کمیته (تعیین وثایق)", innov: "تأییدیه‌ی صندوق نوآوری", commitments: "امضای تعهدات", contract: "قرارداد — پیگیری حضوری" };
+const STAGE_FA: Record<string, string> = { submitted: "ارسال", screening: "غربالگری", limitcheck: "بررسی حد طرح", visit: "بازدید", predefense: "پیش‌دفاع", committee: "کمیته (تعیین وثایق)", innov: "تأییدیه‌ی صندوق نوآوری", commitments: "امضای تعهدات", contract: "قرارداد — پیگیری حضوری", tail: "قرارداد و پرداخت", tail_g: "قرارداد و صدور ضمانت‌نامه" };
+const OLD_TAIL = ["commitments", "contract"];
 const R = (t: string) => { const d = latin(t).replace(/[^\d]/g, ""); return d && d !== "0" ? (BigInt(d) * 10n).toString() : ""; };
 const T = (r: string | undefined) => (r ? (BigInt(r) / 10n).toString() : "");
 
@@ -58,12 +59,14 @@ export function Worksheet({ id }: { id: string }) {
 
   // after sending: the review
   if (!["worksheet", "returned"].includes(v.status)) {
-    const stages = ["submitted", "screening", "limitcheck", "visit", ...(v.service !== "guarantee" && PREDEFENSE[v.service as keyof typeof PREDEFENSE] ? ["predefense"] : []), "committee", ...(v.status === "innov" || v.outcome.innov ? ["innov"] : []), "commitments", "contract"];
-    const at = v.status === "completed" ? stages.length : Math.max(0, stages.indexOf(v.status));
+    const stages = ["submitted", "screening", "limitcheck", "visit", ...(v.service !== "guarantee" && PREDEFENSE[v.service as keyof typeof PREDEFENSE] ? ["predefense"] : []), "committee", ...(v.status === "innov" || v.outcome.innov ? ["innov"] : []),
+      // requests from before doc 10 sign commitments; since then the contract steps have their own card
+      ...(OLD_TAIL.includes(v.status) || v.outcome.commitments_signed_at ? OLD_TAIL : [v.service === "guarantee" ? "tail_g" : "tail"])];
+    const at = v.status === "completed" ? stages.length : v.status === "rejected" ? -1 : stages.includes(v.status) ? stages.indexOf(v.status) : stages.length - 1;
     const c = v.outcome.committee;
     return (
       <div className="stack">
-        <Card title="بررسی صندوق" action={v.status === "rejected" ? <Chip tone="danger">پذیرفته نشد</Chip> : v.status === "completed" ? <Chip tone="success">قرارداد انجام شد</Chip> : undefined}>
+        <Card title="بررسی صندوق" action={v.status === "rejected" ? <Chip tone="danger">پذیرفته نشد</Chip> : v.status === "completed" ? <Chip tone="success">انجام شد</Chip> : undefined}>
           <Tracker steps={stages.map((s) => (s === "contract" && v.service === "guarantee" ? "صدور ضمانت‌نامه — پیگیری حضوری" : STAGE_FA[s]))} current={at} />
           <KV rows={[["مبلغ درخواست", toman(v.amount)], ["ارسال", jdate(v.submitted_at)], ...(v.outcome.visit ? [["بازدید", v.outcome.visit.reused ? `از بازدید پرونده (${jdate(v.outcome.visit.date)})` : jdate(v.outcome.visit.date)] as [string, string]] : [])]} />
         </Card>
@@ -158,11 +161,11 @@ function CompanyStep(c: Ctx) {
     <p className="t-small t-muted">اطلاعات مالی، بیمه و مدارک ثبتی از پرونده‌ی اعتباری آورده می‌شود و دوباره پرسیده نمی‌شود.</p>
     <H>طرح</H>
     <div className="fieldset-grid">
-      <Txt c={c} k="project" label="نام طرح" /><Txt c={c} k="product" label="محصول دانش‌بنیان موضوع طرح" />
+      <Txt c={c} k="project" label="نام طرح" /><Txt c={c} k="product" label={c.service === "internal" ? "محصول یا خدمت طرح" : "محصول دانش‌بنیان موضوع طرح"} />
       {!two && <><Txt c={c} k="site" label="نشانی محل تولید یا اجرای طرح" /><Pick c={c} k="ownership" label="وضعیت محل" options={[["rent", "استیجاری"], ["own", "تحت مالکیت شرکت"]]} />
         <Txt c={c} k="area" label="متراژ (متر مربع)" ltr /><Txt c={c} k="capacity" label="ظرفیت تولید فعلی" /><Txt c={c} k="lineType" label="نوع خط تولید" /></>}
     </div>
-    <Check checked={c.w.ghazal === "yes"} onValue={(x) => c.set({ ghazal: x ? "yes" : "" })} disabled={c.ro}>پروفایل شرکت در سامانه‌ی غزال به‌روز است.</Check>
+    {c.service !== "internal" && <Check checked={c.w.ghazal === "yes"} onValue={(x) => c.set({ ghazal: x ? "yes" : "" })} disabled={c.ro}>پروفایل شرکت در سامانه‌ی غزال به‌روز است.</Check>}
   </>);
 }
 
@@ -200,6 +203,10 @@ function DetailStep(c: Ctx & { buyer: View["buyer"]; onInvite: (mobile: string) 
       <p className="t-small t-muted">وثایق را کمیته پس از بررسی تعیین و به شما اعلام می‌کند.</p>
     </>);
   }
+  if (s === "internal") return (<>
+    <Txt c={c} k="goal" label="هدف و نیاز به تسهیلات" area />
+    <Txt c={c} k="opPlan" label="برنامه‌ی اجرای طرح" area hint="کارهای اصلی، زمان هر یک و نتیجه‌ی مورد انتظار" />
+  </>);
   if (s === "prototype") return (<>
     <Pick c={c} k="goal" label="هدف از تسهیلات" options={[["upgrade", "ارتقای مشخصات فنی محصول"], ["limited", "تولید تعداد محدود برای اخذ تأییدیه یا مجوز"]]} />
     {c.w.goal === "upgrade" && <><H>مقایسه‌ی محصول فعلی و هدف (دست‌کم ۳۰٪ تغییر)</H><Rows c={c} list="spec" cols={[["param", "مشخصه‌ی فنی"], ["current", "فعلی"], ["target", "هدف"]]} add="+ افزودن مشخصه" /></>}
@@ -332,4 +339,32 @@ function PreStep(c: Ctx) {
   </>);
 }
 
-export const WORKSHEET_STATUSES = ["worksheet", "submitted", "screening", "returned", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract", "completed", "rejected"];
+/** The guarantee form alone, for a guarantee under an active multiple-use contract (doc 10 C11). */
+export function GuaranteeUnder({ frameworkId, left, onDone }: { frameworkId: string; left: bigint; onDone: (requestId: string) => void }) {
+  const api = useApi();
+  const stepUp = useStepUp();
+  const { org } = useMe();
+  const [w, setW] = useState<W>({});
+  const send = useAction(async (idem) => {
+    const r = await stepUp<{ id: string }>("POST", `/frameworks/${frameworkId}/guarantees`, { worksheet: w }, { idem, title: "درخواست ضمانت‌نامه", summary: <span>{toman(w.gAmount)}</span> });
+    onDone(r.id);
+  });
+  const c: Ctx = { w, set: (p) => setW((o) => ({ ...o, ...p })), ro: false, service: "guarantee", orgId: org?.id ?? "" };
+  const missing = worksheetMissing("guarantee", w);
+  const over = !!w.gAmount && BigInt(w.gAmount) > left;
+  if (!["org_admin", "approver"].includes(org?.my_role ?? "")) return <Banner tone="info">این درخواست را مدیر یا تأییدکننده‌ی شرکت می‌فرستد.</Banner>;
+  return (
+    <>
+      <Card><CompanyStep {...c} /></Card>
+      <Card><DetailStep {...c} buyer={null} onInvite={() => {}} inviteBusy={false} /></Card>
+      <Card title="مدارک"><DocsStep {...c} /></Card>
+      {over && <Banner tone="danger">مبلغ از مانده‌ی سقف قرارداد ({toman(left)}) بیشتر است.</Banner>}
+      {missing.length > 0 && <Banner tone="info">مانده تا ارسال: {missing.map((m) => m.fa).join("، ")}</Banner>}
+      <ErrorBanner error={send.error} />
+      <div><Button busy={send.busy} disabled={missing.length > 0 || over} onClick={() => send.run()}>ارسال درخواست</Button></div>
+    </>
+  );
+}
+
+const DOC10 = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
+export const WORKSHEET_STATUSES = [...DOC10, "worksheet", "submitted", "screening", "returned", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract", "completed", "rejected"];

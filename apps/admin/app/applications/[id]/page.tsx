@@ -7,6 +7,7 @@ import { Banner, Button, Card, Check, JalaliDateInput, KV, Select, Status, TextA
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 import { SeriesTermsForm, type SeriesBody } from "@/components/SeriesTermsForm";
+import { AppContract } from "@/components/AppContract";
 import { useRouter } from "next/navigation";
 
 interface AppDetail {
@@ -157,6 +158,7 @@ export default function ApplicationReview() {
                   <SeriesTermsForm requested={a.requested_amount} initial={{ title: a.initiative.title, summary: a.initiative.description, terms: undefined as any }} busy={prepare.busy} submitLabel="ثبت پیش‌نویس شرایط" onSubmit={(b) => prepare.run(b)} />
                 </Card>
               )}
+              {["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status) && can("contract.view") && <AppContract id={a.id} amount={a.requested_amount} />}
               {mySeries && <Card title="فرصت"><Link href={`/series/${mySeries.id}`}>{mySeries.series_code}</Link> <Status kind="series" value={mySeries.status} /></Card>}
               {a.applicant_tasks.length > 0 && <Card title="کارهای متقاضی"><ul className="list">{a.applicant_tasks.map((t) => <li key={t.id}>{t.title}<Status kind="task" value={t.status} /></li>)}</ul></Card>}
             </div>

@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, KV, Status, TextArea, Tracker, fa, jdate, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
+import { ContractRows, type Contract } from "@/components/ContractSteps";
 import { useMe } from "@/lib/me";
 
 interface App { id: string; application_no: string | null; status: string; investment_type: string; service_type?: string; collateral?: string; requested_amount: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number; proposed_rule: string; use_of_funds: string; repayment_source: string; proposed_guarantees: { type: string; description: string }[]; prepared_by: string | null; submitted_at: string | null; created_at: string; assessment_invoice_id: string | null }
@@ -18,6 +19,9 @@ export default function ApplicationPage() {
   const { me, org } = useMe();
   const { id } = useParams<{ id: string }>();
   const q = useQuery(org ? `app:${id}` : null, () => api.get<App>(`/applications/${id}`));
+  const cs = useQuery(org ? `contracts:${org.id}` : null, () => api.get<Contract[]>("/contracts"));
+  const contract = cs.data?.find((c) => c.application_id === id);
+  const sign = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/contract/sign`, {}, { idem, title: "امضای قرارداد", summary: <span>{contract?.title}</span> }); cs.reload(); });
   const [reason, setReason] = useState("");
   const prepare = useAction(async () => { await api.post(`/applications/${id}/request-approval`); q.reload(); });
   const submit = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/submit`, {}, { idem, title: "ارسال درخواست به صندوق", summary: q.data ? <span>درخواست {toman(q.data.requested_amount)}</span> : undefined }); q.reload(); });
@@ -46,6 +50,14 @@ export default function ApplicationPage() {
                   ["تضامین", a.proposed_guarantees.map((g) => `${g.type}: ${g.description}`).join("؛ ")], ["تاریخ ارسال", jdate(a.submitted_at)],
                 ]} />
               </Card>
+              {contract && (
+                <Card title="قرارداد" highlight={contract.status === "published"}>
+                  <ContractRows contracts={[contract]} />
+                  <ErrorBanner error={sign.error} />
+                  {contract.status === "published" && (["org_admin", "approver"].includes(role) ? <Button busy={sign.busy} onClick={() => sign.run()}>خواندم؛ امضا</Button> : <p className="t-small t-muted">امضا با مدیر یا تأییدکننده‌ی شرکت است.</p>)}
+                  {contract.status === "signed" && <Banner tone="info">کارشناس صندوق برای امضای حضوری و تحویل وثایق با شما هماهنگ می‌کند.</Banner>}
+                </Card>
+              )}
               {a.status === "returned" && <Banner tone="warning">صندوق مواردی را خواسته است؛ کارهای باز را در فهرست کارها انجام دهید و سپس دوباره ارسال کنید.</Banner>}
               {a.status === "awaiting_payment" && a.assessment_invoice_id && ["org_admin", "approver"].includes(role) && (
                 <Card highlight title="کارمزد درخواست"><ErrorBanner error={pay.error} /><Button busy={pay.busy} onClick={() => pay.run()}>پرداخت از موجودی</Button></Card>
