@@ -62,7 +62,7 @@ export function DebtPurchase({ d, reload }: { d: ServiceRequest; reload: () => v
                     {editable && ["draft", "fix"].includes(c.status) && <button type="button" className="linklike" onClick={() => { setF({ issuer: c.issuer, issuer_id: c.issuer_id ?? "", bank: c.bank, sayad: c.sayad, due_on: c.due_on, amount: (BigInt(c.amount) / 10n).toString(), images: c.image_ids }); setEdit(c.id); }}>ویرایش</button>}
                     {editable && c.status === "draft" && <button type="button" className="linklike" onClick={() => remove.run(c.id)}>حذف</button>}</span>
                 </span>
-                <Chip tone={CHEQUE_FA[c.status][1]}>{c.status === "fix" && !c.reason ? "اصلاح شد" : CHEQUE_FA[c.status][0]}</Chip>
+                <Chip tone={c.status === "fix" && !c.reason ? "neutral" : CHEQUE_FA[c.status][1]}>{c.status === "fix" && !c.reason ? "اصلاح شد" : CHEQUE_FA[c.status][0]}</Chip>
               </li>
             ))}</ul>}
             {!x.cheques.length && edit === null && <p className="t-muted">هر چک را با مشخصات و تصویر روی آن (و پشت، در صورت ظهرنویسی) ثبت کنید.</p>}

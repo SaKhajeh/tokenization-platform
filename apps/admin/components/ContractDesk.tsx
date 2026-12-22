@@ -22,7 +22,7 @@ export function WordLink({ id, version, children }: { id: string; version?: numb
 }
 
 /** The contract builder (doc 10 C7): values by source; the expert fills what the system cannot, then saves a Word version. */
-export function ContractEditor({ c, canEdit, onSaved }: { c: SContract; canEdit: boolean; onSaved: () => void }) {
+export function ContractEditor({ c, others = [], canEdit, onSaved }: { c: SContract; others?: SContract[]; canEdit: boolean; onSaved: () => void }) {
   const api = useApi();
   const [v, setV] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
@@ -35,6 +35,8 @@ export function ContractEditor({ c, canEdit, onSaved }: { c: SContract; canEdit:
   });
   const cur = (f: CField) => v[f.label] ?? text(f.value);
   const missing = c.fields.filter((f) => f.missing && !cur(f).trim());
+  // the same guarantor or signatory in the request's other contract: written once, copied here
+  const same = Object.fromEntries(missing.filter((f) => f.editable && f.label !== "تعداد صفحات").map((f) => [f.label, text(others.flatMap((o) => o.fields).find((x) => x.label === f.label && !x.missing)?.value ?? "")]).filter(([, x]) => x));
   const groups = ORDER.map((s) => [s, c.fields.filter((f) => f.source === s)] as const).filter(([, l]) => l.length);
   return (
     <Card title={<div><h2 className="t-h3">{c.title}{c.role === "framework" ? " — قرارداد دفعات" : ""}</h2><span className="t-small t-muted ltr">{c.contract_no}</span></div>}
@@ -44,6 +46,7 @@ export function ContractEditor({ c, canEdit, onSaved }: { c: SContract; canEdit:
         {c.framework && <KV rows={[["سقف قرارداد دفعات", toman(c.framework.ceiling)], ["اعتبار تا", jdate(c.framework.valid_to)]]} />}
         {c.collateral?.length > 0 && <KV rows={[["وثایق مصوب", c.collateral.map(collateralText).join("، ")]]} />}
         {edit && (missing.length ? <Banner tone="warning">{fa(missing.length)} فیلد خالی است. اگر موردی در این قرارداد نیست، خط تیره (—) بگذارید.</Banner> : <Banner tone="success">همه‌ی فیلدها پر است.</Banner>)}
+        {edit && Object.keys(same).length > 0 && <div><Button size="sm" variant="outline" onClick={() => setV({ ...v, ...same })}>آوردن {fa(Object.keys(same).length)} فیلد مشترک از قرارداد دیگر این درخواست</Button></div>}
         {groups.map(([s, list]) => {
           const mine = edit ? list.filter((f) => f.editable) : [], rest = edit ? list.filter((f) => !f.editable) : list;
           const blank = mine.filter((f) => !cur(f).trim());
@@ -51,7 +54,7 @@ export function ContractEditor({ c, canEdit, onSaved }: { c: SContract; canEdit:
           return (
             <section key={s} className="ws-section">
               {(mine.length > 0 || (open && rest.length > 0)) && <div className="row-between"><h3>{SOURCE_FA[s]}</h3>{blank.length > 1 && <Button size="sm" variant="ghost" onClick={() => setV({ ...v, ...Object.fromEntries(blank.map((f) => [f.label, "—"])) })}>خالی‌های این بخش: ندارد (—)</Button>}</div>}
-              {mine.length > 0 && <div className="fieldset-grid">{mine.map((f) => <TextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} aria-invalid={!cur(f).trim() || undefined} hint={f.source === "rows" ? "چند مقدار را با ویرگول جدا کنید" : undefined} />)}</div>}
+              {mine.length > 0 && <div className="fieldset-grid">{mine.map((f) => <TextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} aria-invalid={!cur(f).trim() || undefined} hint={f.source === "rows" ? "چند مقدار را با ویرگول جدا کنید" : f.label === "تعداد صفحات" ? "نسخه‌ی Word را بسازید، صفحه‌ها را بشمارید و دوباره ذخیره کنید" : undefined} />)}</div>}
               {open && rest.length > 0 && <KV rows={rest.map((f) => [f.label, text(f.value) || "—"])} />}
             </section>
           );
@@ -241,7 +244,7 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
         </Card>
       )}
       {service !== "guarantee" && ["payout", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
-      {cs.map((c) => <ContractEditor key={c.id} c={c} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}
+      {cs.map((c) => <ContractEditor key={c.id} c={c} others={cs.filter((x) => x.id !== c.id)} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}
     </>
   );
 }

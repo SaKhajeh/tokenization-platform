@@ -146,6 +146,7 @@ a:hover { text-decoration: underline; }
 .list > li:last-child { border-bottom: 0; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; font-size: 13px; }
 .kv dt { color: var(--neutral-600); }
+.card-dark .kv dt { color: #c7d4f0; }
 .kv dd { margin: 0; }
 
 /* ---------------------------------------------------------------- sheet / dialog (bottom sheet on mobile, centred on desktop) */
@@ -168,7 +169,10 @@ a:hover { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- contract text and printing (doc 10 C7) */
 .contract-text { background: #fff; line-height: 2.1; font-size: 14px; text-align: justify; }
+.contract-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--neutral-300); padding-bottom: 8px; margin-bottom: 12px; }
+.contract-head h2 { font-size: 17px; margin: 0; }
 .contract-text p { margin: 0 0 8px; }
+.contract-table { overflow-x: auto; }
 .contract-text table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 13px; }
 .contract-text td { border: 1px solid var(--neutral-300); padding: 4px 8px; text-align: center; }
 .contract-text .cf { background: var(--primary-50, #eef4ff); border-radius: 4px; padding: 0 3px; font-weight: 600; }
@@ -181,6 +185,7 @@ a:hover { text-decoration: underline; }
   .print-area { position: absolute; inset: 0; padding: 0 !important; border: 0 !important; box-shadow: none !important; }
   .print-area .no-print { display: none !important; }
   .contract-text { font-size: 11.5pt; }
+  .contract-table { overflow: visible; }
   .contract-text .cf { background: none; padding: 0; }
   .contract-text tr { break-inside: avoid; }
 }

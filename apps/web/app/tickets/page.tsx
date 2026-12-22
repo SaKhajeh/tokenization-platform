@@ -28,7 +28,7 @@ export default function Tickets() {
               <Select label="موضوع" value={f.category} onValue={(v) => setF({ ...f, category: v })} options={Object.entries(CATEGORY_FA)} />
               <TextInput label="عنوان" value={f.subject} onValue={(v) => setF({ ...f, subject: v })} />
               <TextArea label="پیام" value={f.body} onValue={(v) => setF({ ...f, body: v })} />
-              <div className="row">{files.map((x) => <Chip key={x.id}>{x.name}</Chip>)}{files.length < 10 && <FilePick size="sm" label="پیوست فایل" category="ticket" onUploaded={(id, x) => setFiles((o) => [...o, { id, name: x.name }])} />}</div>
+              <div className="row">{files.map((x) => <Chip key={x.id}>{x.name}</Chip>)}{files.length < 10 && <FilePick size="sm" label="پیوست فایل" category="other" onUploaded={(id, x) => setFiles((o) => [...o, { id, name: x.name }])} />}</div>
               <ErrorBanner error={open.error} />
               <Button busy={open.busy} disabled={f.subject.trim().length < 3 || !f.body.trim()} onClick={() => open.run()}>ارسال</Button>
               <p className="t-small t-muted">صندوق حداکثر تا یک روز کاری پاسخ می‌دهد.</p>

@@ -14,7 +14,7 @@ import { ChainService } from "./chain/chain.service.js";
 import { DB, type Db } from "./db/db.js";
 
 const ALL_STAFF: StaffRole[] = [
-  "super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "external_expert", "technical_expert", "committee_member", "fund_manager", "auditor",
+  "super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "external_expert", "technical_expert", "committee_member", "credit_manager", "fund_manager", "finance_manager", "auditor",
 ];
 const zId = z.object({ id: zUuid });
 

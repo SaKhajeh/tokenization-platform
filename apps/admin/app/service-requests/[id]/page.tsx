@@ -223,7 +223,7 @@ export default function ServiceRequest() {
               const x = rv[k];
               const text = k === "limitcheck" ? (x.outcome === "reject" ? `رد: ${x.note}` : `Ra ${fa(x.ra)} × Re ${fa(x.re)} — سقف طرح ${toman(x.project_ceiling)} — ${x.fits ? "می‌خواند" : "نمی‌خواند"}`)
                 : k === "visit" ? (x.outcome === "reject" ? `رد: ${x.note}` : x.reused ? `بازدید پرونده (${jdate(x.date)})` : `${jdate(x.date)} — ${x.findings}`)
-                : k === "committee" ? (x.decision === "approve" ? `تصویب ${toman(x.approved_amount)} — وثایق: ${(x.collateral ?? []).join("، ")}` : `رد: ${x.note ?? ""}`)
+                : k === "committee" ? (x.decision === "approve" ? `تصویب ${toman(x.approved_amount)}${x.collateral?.length ? ` — وثایق: ${x.collateral.join("، ")}` : ""}` : `رد: ${x.note ?? ""}`)
                 : k === "innov" ? `${x.approved ? "تأیید" : "عدم تأیید"} — نامه‌ی ${x.letter_no}`
                 : `${OUTCOME_FA[x.outcome] ?? x.outcome}${x.meeting_on ? ` (${jdate(x.meeting_on)})` : ""}${x.note ? ` — ${x.note}` : ""}`;
               return <li key={k}><span>{STAGE_FA[k]}</span><span className="grow t-small">{text}</span></li>;

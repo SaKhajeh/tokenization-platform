@@ -95,7 +95,26 @@ function resizeRows(xml: string, values: FieldValues): string {
 
 /** The filled template as paragraphs and tables, for the browser's print view; each field is marked. */
 export interface PreviewSegment { text: string; field?: string; missing?: boolean }
-export type PreviewBlock = { p: PreviewSegment[]; center?: boolean; bold?: boolean } | { table: PreviewSegment[][][] };
+export type PreviewBlock = { p: PreviewSegment[]; center?: boolean; bold?: boolean } | { table: PreviewSegment[][][]; spans: [number, number][][] };
+/** Each cell's column and row span; a row span of 0 marks a cell covered by the one above it. */
+function cellSpans(cells: string[][]): [number, number][][] {
+  const at: { col: number; span: [number, number] }[][] = [];
+  for (const row of cells) {
+    let col = 0;
+    const cur: { col: number; span: [number, number] }[] = [];
+    for (const c of row) {
+      const w = Number(/<w:gridSpan w:val="(\d+)"/.exec(c)?.[1] ?? 1), merge = /<w:vMerge(?:\s+w:val="(\w+)")?\s*\/>/.exec(c);
+      const span: [number, number] = [w, 1];
+      if (merge && merge[1] !== "restart") {
+        for (let r = at.length - 1; r >= 0; r--) { const up = at[r].find((x) => x.col === col); if (!up) break; if (up.span[1] > 0) { up.span[1]++; span[1] = 0; break; } }
+      }
+      cur.push({ col, span });
+      col += w;
+    }
+    at.push(cur);
+  }
+  return at.map((r) => r.map((x) => x.span));
+}
 export function previewTemplate(id: TemplateId, values: FieldValues): PreviewBlock[] {
   const xml = resizeRows(strFromU8(unzipSync(templateFile(id))["word/document.xml"]), values)
     .replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, "").replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/g, "");
@@ -119,7 +138,8 @@ export function previewTemplate(id: TemplateId, values: FieldValues): PreviewBlo
   const blocks: PreviewBlock[] = [];
   for (const m of xml.matchAll(/<w:tbl>[\s\S]*?<\/w:tbl>|<w:p\b(?:[^>]*\/>|[^>]*>[\s\S]*?<\/w:p>)/g)) {
     if (m[0].startsWith("<w:tbl>")) {
-      blocks.push({ table: [...m[0].matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)].map((r) => [...r[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map((c) => segments(c[0]))) });
+      const cells = [...m[0].matchAll(/<w:tr\b[^>]*>[\s\S]*?<\/w:tr>/g)].map((r) => [...r[0].matchAll(/<w:tc>[\s\S]*?<\/w:tc>/g)].map((c) => c[0]));
+      blocks.push({ table: cells.map((r) => r.map(segments)), spans: cellSpans(cells) });
       continue;
     }
     const p = segments(m[0]);
