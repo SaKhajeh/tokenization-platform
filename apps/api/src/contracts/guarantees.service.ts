@@ -11,7 +11,7 @@
  * contract: request form → fw_check (the expert checks the ceiling and the limit) → deposit and fee → issue.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { GUARANTEE, frameworkFits, jalaliYearOf, transition, worksheetMissing, type GuaranteeStatus, type Worksheet } from "@tp/domain";
+import { GUARANTEE, NOT_LIVE, frameworkFits, jalaliYearOf, transition, worksheetMissing, type GuaranteeStatus, type Worksheet } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -160,6 +160,8 @@ export class GuaranteesService {
       if (String(f.valid_to instanceof Date ? f.valid_to.toISOString().slice(0, 10) : f.valid_to) < tehranToday()) throw E.framework();
       const missing = worksheetMissing("guarantee", w);
       if (missing.length) throw new ApiError(422, "WORKSHEET_INCOMPLETE", `${missing.length} item(s) missing`, `${missing.length} مورد ناقص است: ${missing.slice(0, 5).map((x) => x.fa).join("، ")}`, { missing });
+      const live = (await q.query(`select request_no from service_requests where org_id = $1 and service = 'guarantee' and status <> all($2::text[]) limit 1`, [orgId, NOT_LIVE])).rows[0];
+      if (live) throw new ApiError(409, "REQUEST_ACTIVE", "One guarantee request at a time", `درخواست ضمانت‌نامه‌ی ${live.request_no ?? "دیگری"} هنوز در بررسی است؛ پس از آن درخواست بعدی را بفرستید.`);
       const amount = big(w.gAmount);
       const used = await this.used(q, f.id);
       if (used + amount > big(f.ceiling)) throw E.fits("over_ceiling");

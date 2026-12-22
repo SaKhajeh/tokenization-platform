@@ -18,7 +18,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  CONTRACT, FRAMEWORK, SERVICE_REQUEST, TEMPLATES, allowedTemplates, daysBetween, debtPrice, defaultTemplate, isMoneyField, jalaliYearOf, resolveFields,
+  CONTRACT, FRAMEWORK, GUARANTEE_TYPES, SERVICE_REQUEST, TEMPLATES, addJalaliMonthsClamped, allowedTemplates, classifyField, committeeFields, frameworkFits, jalaliText, daysBetween, debtPrice, defaultTemplate, isMoneyField, jalaliYearOf, resolveFields,
   transition, validateSlots, type CollateralItem, type ContractStatus, type FrameworkStatus, type ResolvedField, type ServiceKind, type ServiceRequestStatus,
   type Slot, type TemplateId,
 } from "@tp/domain";
@@ -39,6 +39,7 @@ import { DOCX_MIME, fillTemplate, previewTemplate, templateFields, type FieldVal
 export const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی ممکن نیست.", { state: s }),
   template: (t: string) => new ApiError(422, "TEMPLATE_NOT_ALLOWED", `Template ${t} does not fit this service`, "این قالب قرارداد برای این خدمت نیست."),
+  committee: (labels: string[]) => new ApiError(422, "COMMITTEE_VALUES_MISSING", `${labels.length} committee value(s) missing`, `این اعداد مصوبه وارد نشده است: ${labels.map((l) => l.replace(" (عدد)", "")).join("، ")}`, { missing: labels }),
   missing: (labels: string[]) => new ApiError(422, "CONTRACT_INCOMPLETE", `${labels.length} field(s) missing`, `${labels.length} فیلد قرارداد خالی است: ${labels.slice(0, 5).join("، ")}${labels.length > 5 ? "…" : ""}`, { missing: labels }),
   locked: (labels: string[]) => new ApiError(422, "FIELD_LOCKED", "These fields come from the committee or the system", `این فیلدها از مصوبه‌ی کمیته یا سامانه می‌آیند و قابل ویرایش نیستند: ${labels.slice(0, 5).join("، ")}`, { locked: labels }),
   noVersion: () => new ApiError(409, "NO_VERSION", "Save a version of every contract first", "ابتدا از هر قرارداد نسخه‌ای ذخیره کنید."),
@@ -49,6 +50,9 @@ export const err = {
 };
 
 const big = (x: unknown) => BigInt(String(x ?? "0"));
+const iso = (d: unknown) => String(d instanceof Date ? d.toISOString().slice(0, 10) : d).slice(0, 10);
+/** The Tehran calendar day of a timestamp. */
+const tehranDay = (t: string | Date) => new Date(new Date(t).getTime() + 3.5 * 3600_000).toISOString().slice(0, 10);
 const LRM = "\u200e";
 /** JSON with sorted keys (jsonb does not keep key order). */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
@@ -106,7 +110,7 @@ export class ContractsService {
    * Called by the committee (inside its transaction): the request's contract and, if decided, the multiple-use
    * contract. Committee values are locked; money is checked as rials.
    */
-  async createForCommittee(q: Queryable, req: AppRequest, r: any, amount: bigint, main: ContractInput | undefined, fw: FrameworkInput | undefined) {
+  async createForCommittee(q: Queryable, req: AppRequest, r: any, amount: bigint, main: ContractInput | undefined, fw: FrameworkInput | undefined, useFramework = false) {
     const vp = await this.vpOf(q, r);
     // a VP letter registered before its contract type was recorded: jo'ale with a guarantor (the expert may change it)
     const vpType = vp ? { contract_type: (vp.contract_type ?? "jo'ale") as "jo'ale" | "qard", with_guarantor: vp.with_guarantor ?? true } : null;
@@ -115,11 +119,12 @@ export class ContractsService {
     const allowed = allowedTemplates(r.service as ServiceKind, !!vp, r.service);
     if (!allowed.includes(template)) throw err.template(template);
     if (TEMPLATES[template].status !== "active") throw err.template(template);
-    const defaults = (await this.settings(q)).data.defaults ?? {};
-    const committee = this.committeeValues(template, amount, { ...defaults, ...(main?.values ?? {}) });
+    const defaults = await this.defaults(q);
     const created: string[] = [];
+    // a later service under an active multiple-use contract is drawn from it: from its ceiling and from the limit (C6)
+    if (useFramework) await this.drawServices(q, r, amount);
     // a multiple guarantee is one contract (gm) that is also the framework; otherwise the framework is a second contract (fs)
-    if (!(multiple && template === "gm")) created.push(await this.insertContract(q, req, r, template, "main", committee, main?.collateral ?? []));
+    if (!(multiple && template === "gm")) created.push(await this.insertContract(q, req, r, template, "main", this.committeeValues(template, amount, { ...defaults, ...(main?.values ?? {}) }), main?.collateral ?? []));
     if (fw) {
       const ceiling = big(fw.ceiling);
       if (ceiling <= 0n) throw new ApiError(422, "CEILING_INVALID", "The ceiling must be positive", "سقف قرارداد دفعات باید مثبت باشد.");
@@ -127,6 +132,8 @@ export class ContractsService {
       const lim = await this.limits.limitStatus(q, r.org_id, false);
       if (!lim || ceiling > BigInt(lim.limit)) throw new ApiError(422, "CEILING_ABOVE_LIMIT", "The ceiling exceeds the credit limit", "سقف قرارداد دفعات نمی‌تواند از حد اعتباری شرکت بیشتر باشد.", { limit: lim?.limit ?? null });
       if (fw.valid_to <= tehranToday()) throw new ApiError(422, "VALID_TO_PAST", "The contract must be valid in the future", "تاریخ اعتبار قرارداد دفعات باید در آینده باشد.");
+      if (fw.kind === "services" && ceiling < amount) throw new ApiError(422, "CEILING_BELOW_AMOUNT", "The ceiling must cover this service", "سقف قرارداد دفعات باید دست‌کم برابر مبلغ همین خدمت باشد.");
+      if ((await q.query(`select 1 from frameworks where org_id = $1 and kind = $2 and status <> 'closed' and valid_to >= $3`, [r.org_id, fw.kind, tehranToday()])).rows[0]) throw new ApiError(409, "FRAMEWORK_EXISTS", "The company already has one", "شرکت از پیش قرارداد دفعات معتبری از این نوع دارد.");
       const fwTemplate: TemplateId = fw.kind === "guarantee" ? "gm" : "fs";
       const values = this.committeeValues(fwTemplate, ceiling, { ...defaults, ...(fw.kind === "guarantee" ? main?.values ?? {} : {}), ...(fw.values ?? {}) });
       const cid = await this.insertContract(q, req, r, fwTemplate, "framework", values, fw.collateral ?? main?.collateral ?? []);
@@ -139,17 +146,65 @@ export class ContractsService {
 
   /** The committee's numbers of a template; the approved amount fills the template's main amount when not given. */
   private committeeValues(template: TemplateId, amount: bigint, given: Record<string, string>) {
-    const labels = templateFields(template);
+    const labels = committeeFields(templateFields(template));
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(given)) {
       if (!labels.includes(k)) continue;
       const s = String(v).trim();
+      if (!s) continue;
       if (isMoneyField(k) && !/^\d{1,18}$/.test(s)) throw new ApiError(422, "MONEY_INVALID", `${k}: rials, digits only`, `«${k}» باید عدد (ریال) باشد.`);
       out[k] = s;
     }
     const main = ["مبلغ تسهیلات (عدد)", "مبلغ ضمانت‌نامه (عدد)", "ارزش اسمی دیون (عدد)", "مبلغ قرض‌الحسنه (عدد)", "سقف ضمانت‌نامه‌ها (عدد)", "سقف قرارداد (عدد)"].find((l) => labels.includes(l));
     if (main && !out[main]) out[main] = amount.toString();
+    // a committee value is locked in the contract, so a blank one could never be filled later
+    const missing = labels.filter((l) => out[l] === undefined);
+    if (missing.length) throw err.committee(missing);
     return out;
+  }
+  /** Debt purchase: the committee's numbers are checked at the meeting though the contract is made after the cheques. */
+  async checkCommittee(q: Queryable, template: TemplateId, amount: bigint, given: Record<string, string>) {
+    return this.committeeValues(template, amount, { ...(await this.defaults(q)), ...given });
+  }
+  /** Values used when the committee leaves them out: the fund's settings, the guarantee's rate and deposits. */
+  async defaults(q: Queryable): Promise<Record<string, string>> {
+    const set = (await this.settings(q)).data;
+    const bps = Number((await q.query(`select bps from service_rates order by version desc limit 1`)).rows[0]?.bps?.guarantee ?? 200);
+    return { "درصد سپرده قرض‌الحسنه": String(set.deposit_pct ?? 10), "درصد سپرده جایگزین کارمزد": String(set.alt_deposit_pct ?? 20), "نرخ کارمزد سالانه": String(bps / 100), ...(set.defaults ?? {}) };
+  }
+
+  /** The company's active multiple-use contract for services, with what is left of it. */
+  async activeServices(q: Queryable, orgId: string) {
+    const f = (await q.query(`select * from frameworks where org_id = $1 and kind = 'services' and status = 'active' and valid_to >= $2 order by created_at desc limit 1`, [orgId, tehranToday()])).rows[0];
+    if (!f) return null;
+    const used = big((await q.query(`select coalesce(sum(amount), 0)::text as s from framework_draws where framework_id = $1 and released_at is null`, [f.id])).rows[0].s);
+    return { ...this.frameworkView(f), used: used.toString(), left: (big(f.ceiling) - used).toString() };
+  }
+  private async drawServices(q: Queryable, r: any, amount: bigint) {
+    await q.query(`select id from frameworks where org_id = $1 and kind = 'services' and status = 'active' for update`, [r.org_id]);
+    const f = await this.activeServices(q, r.org_id);
+    if (!f || r.service === "guarantee" || r.vp_letter_id) throw new ApiError(409, "FRAMEWORK_NOT_ACTIVE", "No active multiple-use contract for this service", "قرارداد دفعات فعالی برای این خدمت نیست.");
+    // the limit was already reduced by the committee's usage in this transaction
+    if (frameworkFits({ ceiling: big(f.ceiling), used: big(f.used), limitAvailable: amount, amount }) !== "ok") throw new ApiError(422, "ABOVE_FRAMEWORK_CEILING", "Above what is left of the multiple-use contract", "مبلغ از مانده‌ی سقف قرارداد دفعات بیشتر است.", { left: f.left });
+    await q.query(`insert into framework_draws (id, framework_id, request_id, amount) values ($1,$2,$3,$4)`, [uuidv7(), f.id, r.id, amount.toString()]);
+    await q.query(`update service_requests set framework_id = $2 where id = $1`, [r.id, f.id]);
+    r.framework_id = f.id;
+  }
+
+  /** What the committee's form needs: the templates allowed, each one's numbers, the defaults, the active contract. */
+  async options(requestId: string) {
+    const q = this.db;
+    const r = (await q.query(`select * from service_requests where id = $1`, [requestId])).rows[0];
+    if (!r) throw Errors.notFound("Service request");
+    const vp = await this.vpOf(q, r);
+    const ids = allowedTemplates(r.service, !!vp, r.service);
+    const t = (id: TemplateId) => ({ id, title: TEMPLATES[id].title, status: TEMPLATES[id].status, fields: committeeFields(templateFields(id)) });
+    const lim = await this.limits.limitStatus(q, r.org_id, false);
+    return {
+      default_template: defaultTemplate({ service: r.service, vp: vp ? { contract_type: vp.contract_type ?? "jo'ale", with_guarantor: vp.with_guarantor ?? true } : null }),
+      templates: ids.map(t), frameworks: { services: t("fs"), guarantee: t("gm") }, defaults: await this.defaults(q),
+      active_services: await this.activeServices(q, r.org_id), limit: lim ? { limit: String(lim.limit), available: String(lim.available) } : null,
+    };
   }
 
   private async insertContract(q: Queryable, req: AppRequest, r: any, template: TemplateId, role: "main" | "framework", committee: Record<string, string>, collateral: CollateralItem[]) {
@@ -199,45 +254,80 @@ export class ContractsService {
     });
   }
 
+  /** What a contract is about: its service request, or the crowdfunding application in the same shape. */
+  async contextOf(q: Queryable, c: any): Promise<any> {
+    if (c.request_id) return (await q.query(`select * from service_requests where id = $1`, [c.request_id])).rows[0];
+    const a = (await q.query(`select a.*, i.title from applications a join initiatives i on i.id = a.initiative_id where a.id = $1`, [c.application_id])).rows[0];
+    return { id: a.id, org_id: a.applicant_org_id, service: "crowdfunding", request_no: a.application_no, approved_amount: a.requested_amount, worksheet: { project: a.title }, signed_at: a.submitted_at, status: a.status };
+  }
+
+  /** A guarantee's deposit, fee and end date (doc 10 C11), as of today. */
+  private async guaranteeTerms(q: Queryable, r: any) {
+    const set = await this.settings(q);
+    const w = r.worksheet ?? {};
+    const amount = big(r.approved_amount ?? w.gAmount ?? r.amount_rials);
+    const months = Number(String(w.gMonths ?? "12").replace(/\D/g, "")) || 12;
+    const feeBps = Number((await q.query(`select bps from service_rates order by version desc limit 1`)).rows[0]?.bps?.guarantee ?? 200);
+    const alternative = w.feeMode === "deposit";
+    const deposit = (amount * BigInt(alternative ? set.data.alt_deposit_pct ?? 20 : set.data.deposit_pct ?? 10)) / 100n;
+    const fee = alternative ? 0n : (amount * BigInt(feeBps) * BigInt(months)) / (10000n * 12n);
+    return { amount, deposit, fee, due_on: addJalaliMonthsClamped(tehranToday(), months) };
+  }
+
   /** Every field of a contract with its source and value (what the expert sees and what fills the Word file). */
-  async resolve(q: Queryable, c: any, r: any): Promise<{ fields: ResolvedField[]; values: FieldValues }> {
+  async resolve(q: Queryable, c: any, r: any): Promise<{ fields: ResolvedField[]; values: FieldValues; terms: Record<string, string> | null }> {
     const set = await this.settings(q);
     const fundOrg = (await q.query(`select legal_name, national_id from orgs where org_kind = 'fund' limit 1`)).rows[0];
     const fund = { ...(fundOrg ? { "نام صندوق": fundOrg.legal_name, "شناسه ملی صندوق": fundOrg.national_id } : {}), ...set.data.fund };
     const vp = await this.vpOf(q, r);
     const w = r.worksheet ?? {};
     const today = tehranToday();
-    let debt: any;
+    let debt: any, terms: Record<string, string> | null = null;
     if (r.service === "debt") {
       const cs = (await q.query(`select * from debt_cheques where request_id = $1 and status = 'ok' order by due_on, created_at`, [r.id])).rows;
       const rate = Number(r.debt?.rate_bps ?? 0);
       let face = 0n, price = 0n;
-      for (const x of cs) {
-        const due = String(x.due_on instanceof Date ? x.due_on.toISOString().slice(0, 10) : x.due_on);
-        face += big(x.amount);
-        price += debtPrice(big(x.amount), rate, Math.max(0, daysBetween(today, due))).price;
-      }
-      debt = { cheques: cs.map((x: any) => ({ issuer: x.issuer, sayad: x.sayad, bank: x.bank, due_on: String(x.due_on instanceof Date ? x.due_on.toISOString().slice(0, 10) : x.due_on), amount: big(x.amount) })), face, price, last_due: cs.length ? String(cs[cs.length - 1].due_on instanceof Date ? cs[cs.length - 1].due_on.toISOString().slice(0, 10) : cs[cs.length - 1].due_on) : null };
+      const cheques = cs.map((x: any) => {
+        const due_on = iso(x.due_on), amount = big(x.amount);
+        face += amount;
+        price += debtPrice(amount, rate, Math.max(0, daysBetween(today, due_on))).price;
+        return { issuer: x.issuer, sayad: x.sayad, bank: x.bank, due_on, amount };
+      });
+      debt = { cheques, face, price, last_due: cheques.length ? cheques[cheques.length - 1].due_on : null };
+      terms = { face: face.toString(), price: price.toString() };
     }
-    const g = r.service === "guarantee" ? (await q.query(`select * from guarantees where request_id = $1 order by created_at desc limit 1`, [r.id])).rows[0] : null;
+    const g = r.service === "guarantee" ? await this.guaranteeTerms(q, r) : null;
+    if (g) terms = { deposit: g.deposit.toString(), fee: g.fee.toString(), due_on: g.due_on };
+    const fw = c.role === "framework" ? (await q.query(`select valid_to from frameworks where contract_id = $1`, [c.id])).rows[0] : null;
     const committee: Record<string, string | bigint> = {};
     for (const [k, v] of Object.entries(c.committee ?? {})) committee[k] = isMoneyField(k) && /^\d+$/.test(String(v)) ? big(v) : String(v);
     const fields = resolveFields({
       labels: templateFields(c.template as TemplateId),
-      system: { no: `${LRM}${c.contract_no}${LRM}`, date: today, signed_on: c.signed_at ? new Date(c.signed_at).toISOString().slice(0, 10) : null },
+      system: { no: `${LRM}${c.contract_no}${LRM}`, date: today, signed_on: null },
       fund, company: await this.companyValues(q, r.org_id),
       request: {
         title: w.project ?? r.subject ?? null, amount: r.approved_amount ? big(r.approved_amount) : r.amount_rials ? big(r.amount_rials) : null,
-        guarantee_kind: w.gType ?? null, letter_date: r.signed_at ? new Date(r.signed_at).toISOString().slice(0, 10) : null,
-        vp_letter_no: vp?.letter_no ?? null, vp_letter_date: vp?.letter_date ? String(vp.letter_date).slice(0, 10) : null,
+        guarantee_kind: w.gType === "other" ? w.gTypeOther ?? null : GUARANTEE_TYPES.find(([k]) => k === w.gType)?.[1] ?? null, guarantee_due: g?.due_on ?? null,
+        letter_no: r.request_no ?? null, letter_date: r.signed_at ? tehranDay(r.signed_at) : null, beneficiary: w.beneficiary ?? null, beneficiary_id: w.benNid ?? null, base_contract: w.project ?? null,
+        vp_letter_no: vp?.letter_no ?? null, vp_letter_date: vp?.letter_date ? iso(vp.letter_date) : null,
       },
-      committee, debt,
-      guarantee: g ? { deposit: big(g.deposit), fee: big(g.fee), due_on: g.due_on ? String(g.due_on).slice(0, 10) : today } : undefined,
+      committee, debt, guarantee: g ? { deposit: g.deposit, fee: g.fee, due_on: g.due_on } : undefined, until: fw ? iso(fw.valid_to) : null,
       manual: c.manual ?? {},
     });
     const values: FieldValues = {};
     for (const f of fields) if (!f.missing) values[f.label] = f.value as string | string[];
-    return { fields, values };
+    return { fields, values, terms };
+  }
+
+  /**
+   * The values a contract stands at: recalculated only while it is a draft. From the moment it is sent for approval it
+   * is what was saved — its date, its price and its amounts do not move with the calendar.
+   */
+  async current(q: Queryable, c: any): Promise<{ fields: ResolvedField[]; values: FieldValues }> {
+    if (c.status === "draft") return this.resolve(q, c, await this.contextOf(q, c));
+    const v = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0]?.field_values ?? {};
+    const values: FieldValues = { ...v, ...(c.signed_at ? { "تاریخ امضا": jalaliText(tehranDay(c.signed_at)) } : {}) };
+    return { values, fields: templateFields(c.template as TemplateId).map((label) => ({ label, source: classifyField(label), value: (values[label] as string | string[]) ?? "", missing: false, editable: false })) };
   }
 
   // ------------------------------------------------------------------ the fund's side
@@ -256,7 +346,7 @@ export class ContractsService {
     const cs = await this.contractsOf(q, requestId);
     const out = [];
     for (const c of cs) {
-      const { fields } = await this.resolve(q, c, r);
+      const { fields } = await this.current(q, c);
       const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
       const fw = (await q.query(`select * from frameworks where contract_id = $1`, [c.id])).rows[0] ?? null;
       out.push(this.contractView(c, { fields, versions, framework: fw && this.frameworkView(fw), allowed: allowedTemplates(r.service, !!r.vp_letter_id, r.service) }));
@@ -276,8 +366,8 @@ export class ContractsService {
   async registers(kind: "contracts" | "collateral" | "cheques") {
     const q = this.db;
     if (kind === "contracts") {
-      const rows = (await q.query(`select c.*, o.legal_name, r.request_no, r.service from contracts c join orgs o on o.id = c.org_id left join service_requests r on r.id = c.request_id where c.status <> 'cancelled' order by c.created_at desc limit 500`)).rows;
-      return rows.map((c: any) => ({ ...this.contractView(c), org_id: c.org_id, org_name: c.legal_name, request_id: c.request_id, request_no: c.request_no, service: c.service }));
+      const rows = (await q.query(`select c.*, o.legal_name, coalesce(r.request_no, a.application_no) as request_no, coalesce(r.service, 'crowdfunding') as service from contracts c join orgs o on o.id = c.org_id left join service_requests r on r.id = c.request_id left join applications a on a.id = c.application_id where c.status <> 'cancelled' order by c.created_at desc limit 500`)).rows;
+      return rows.map((c: any) => ({ ...this.contractView(c), org_id: c.org_id, org_name: c.legal_name, request_id: c.request_id, application_id: c.application_id, request_no: c.request_no, service: c.service }));
     }
     if (kind === "collateral") {
       const rows = (await q.query(`select k.*, o.legal_name, r.request_no from collateral_receipts k join orgs o on o.id = k.org_id left join service_requests r on r.id = k.request_id order by k.received_at desc limit 500`)).rows;
@@ -296,8 +386,8 @@ export class ContractsService {
     return this.db.tx(async (q) => {
       const c = (await q.query(`select * from contracts where id = $1 for update`, [contractId])).rows[0];
       if (!c) throw Errors.notFound("Contract");
-      const r = await this.lockRequest(q, c.request_id);
-      if (r.status !== "contract_draft" || c.status !== "draft") throw err.state("Editing the contract", `${r.status}/${c.status}`);
+      const r = c.request_id ? await this.lockRequest(q, c.request_id) : await this.contextOf(q, c);
+      if ((c.request_id && r.status !== "contract_draft") || c.status !== "draft") throw err.state("Editing the contract", `${r.status}/${c.status}`);
       const { fields } = await this.resolve(q, c, r);
       const by = new Map(fields.map((f) => [f.label, f]));
       const locked = Object.keys(input.values ?? {}).filter((k) => !by.get(k)?.editable);
@@ -314,9 +404,9 @@ export class ContractsService {
   async saveVersion(req: AppRequest, contractId: string) {
     const c0 = (await this.db.query(`select * from contracts where id = $1`, [contractId])).rows[0];
     if (!c0) throw Errors.notFound("Contract");
-    const r0 = (await this.db.query(`select * from service_requests where id = $1`, [c0.request_id])).rows[0];
-    if (r0.status !== "contract_draft" || c0.status !== "draft") throw err.state("Saving a version", `${r0.status}/${c0.status}`);
-    const { values } = await this.resolve(this.db, c0, r0);
+    const r0 = await this.contextOf(this.db, c0);
+    if ((c0.request_id && r0.status !== "contract_draft") || c0.status !== "draft") throw err.state("Saving a version", `${r0.status}/${c0.status}`);
+    const { values, terms } = await this.resolve(this.db, c0, r0);
     const version = c0.version + 1;
     const docId = uuidv7();
     const file = fillTemplate(c0.template, values);
@@ -327,7 +417,7 @@ export class ContractsService {
       if (c.version !== c0.version || canon(c.manual) !== canon(c0.manual)) throw err.stale();
       await this.insertDocument(q, req, c, docId, key, file.length, `${c.contract_no} - نسخه ${version}.docx`, "internal");
       await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by) values ($1,$2,$3,$4,$5)`, [c.id, version, JSON.stringify(values), docId, req.user!.id]);
-      await q.query(`update contracts set version = $2, document_id = $3, template_version = $4, updated_at = now() where id = $1`, [c.id, version, docId, TEMPLATES[c.template as TemplateId] ? 1 : null]);
+      await q.query(`update contracts set version = $2, document_id = $3, template_version = 1, terms = $4, updated_at = now() where id = $1`, [c.id, version, docId, terms ? JSON.stringify(terms) : null]);
       await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.version_saved", entityType: "contract", entityId: c.id, after: { version, document_id: docId } });
       return { id: c.id, version, document_id: docId };
     });
@@ -343,14 +433,58 @@ export class ContractsService {
 
   /** The print view of a contract: its text with each field marked (staff: any status; company: published on). */
   async preview(c: any) {
-    const r = (await this.db.query(`select * from service_requests where id = $1`, [c.request_id])).rows[0];
-    const { values } = await this.resolve(this.db, c, r);
-    return { id: c.id, contract_no: c.contract_no, title: TEMPLATES[c.template as TemplateId]?.title ?? c.template, status: c.status, paragraphs: previewTemplate(c.template, values) };
+    const { values } = await this.current(this.db, c);
+    return { id: c.id, contract_no: c.contract_no, title: TEMPLATES[c.template as TemplateId]?.title ?? c.template, status: c.status, document_id: c.document_id, blocks: previewTemplate(c.template, values) };
   }
   async staffPreview(contractId: string) {
     const c = (await this.db.query(`select * from contracts where id = $1`, [contractId])).rows[0];
     if (!c) throw Errors.notFound("Contract");
     return this.preview(c);
+  }
+  /** A saved version's Word file for the staff (the latest unless one is named); logged. */
+  async staffFile(req: AppRequest, contractId: string, version?: number) {
+    const d = (await this.db.query(
+      `select d.* from contract_versions v join documents d on d.id = v.document_id join contracts c on c.id = v.contract_id where v.contract_id = $1 and v.version = coalesce($2, c.version)`, [contractId, version ?? null])).rows[0];
+    if (!d) throw Errors.notFound("Contract version");
+    await this.db.query(`insert into document_access_log (id, document_id, user_id, org_id, action, ip) values ($1,$2,$3,null,'download',$4)`, [uuidv7(), d.id, req.user!.id, req.ip ?? null]);
+    return { url: await this.storage.presignGet(d.storage_key, d.filename, this.cfg.documentUrlTtlSec, { disposition: "attachment", mime: d.mime }), filename: d.filename, expires_in: this.cfg.documentUrlTtlSec };
+  }
+
+  /** The contract is complete and its last version is what it says now → review, prepared by this person. */
+  private async toReview(q: Queryable, req: AppRequest, c: any, r: any) {
+    if (!c.version) throw err.noVersion();
+    const { fields, values } = await this.resolve(q, c, r);
+    const missing = fields.filter((f) => f.missing).map((f) => f.label);
+    if (missing.length) throw err.missing(missing);
+    const last = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0];
+    if (canon(last.field_values) !== canon(values)) throw new ApiError(409, "VERSION_OUTDATED", "Save a new version: the values changed since the last one", "پس از آخرین نسخه، مقادیر تغییر کرده است؛ نسخه‌ی تازه ذخیره کنید.");
+    await this.setContract(q, c, "review");
+    await q.query(`update contracts set prepared_by = $2, return_note = null where id = $1`, [c.id, req.user!.id]);
+  }
+  /** The final Word file of the reviewed version (stored before the transaction). */
+  private async finalFile(c: any) {
+    const { values } = await this.current(this.db, c);
+    const docId = uuidv7(), key = `orgs/${c.org_id}/${docId}`;
+    const file = fillTemplate(c.template, values, { final: true });
+    await this.storage.putObject(key, file, DOCX_MIME);
+    return { id: c.id as string, version: c.version as number, docId, key, size: file.length, values };
+  }
+  private async publish(q: Queryable, req: AppRequest, c: any, f: Awaited<ReturnType<ContractsService["finalFile"]>> | undefined) {
+    if (c.prepared_by === req.user!.id) throw err.self();
+    if (!f || f.version !== c.version) throw err.stale();
+    const version = c.version + 1;
+    await this.insertDocument(q, req, c, f.docId, f.key, f.size, `${c.contract_no}.docx`, "owner_org");
+    await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by) values ($1,$2,$3,$4,$5)`, [c.id, version, JSON.stringify(f.values), f.docId, req.user!.id]);
+    await this.setContract(q, c, "published");
+    await q.query(`update contracts set version = $2, document_id = $3, approved_by = $4, approved_at = now() where id = $1`, [c.id, version, f.docId, req.user!.id]);
+  }
+  private async receive(q: Queryable, req: AppRequest, orgId: string, requestId: string | null, contractId: string | null, items: CollateralItem[]) {
+    for (const it of items) {
+      await q.query(
+        `insert into collateral_receipts (id, org_id, request_id, contract_id, kind, amount, qty, note, received_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [uuidv7(), orgId, requestId, contractId, it.kind, it.amount ?? null, it.qty ? Number(it.qty) : null, it.note ?? null, req.user!.id],
+      );
+    }
   }
 
   /** The expert sends the request's contracts for approval: each has a saved version with nothing missing. */
@@ -360,16 +494,7 @@ export class ContractsService {
       if (r.status !== "contract_draft") throw err.state("Sending the contracts", r.status);
       const cs = await this.contractsOf(q, requestId, true);
       if (!cs.length) throw err.noVersion();
-      for (const c of cs) {
-        if (!c.version) throw err.noVersion();
-        const { fields, values } = await this.resolve(q, c, r);
-        const missing = fields.filter((f) => f.missing).map((f) => f.label);
-        if (missing.length) throw err.missing(missing);
-        const last = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0];
-        if (canon(last.field_values) !== canon(values)) throw new ApiError(409, "VERSION_OUTDATED", "Save a new version: the values changed since the last one", "پس از آخرین نسخه، مقادیر تغییر کرده است؛ نسخه‌ی تازه ذخیره کنید.");
-        await this.setContract(q, c, "review");
-        await q.query(`update contracts set prepared_by = $2, return_note = null where id = $1`, [c.id, req.user!.id]);
-      }
+      for (const c of cs) await this.toReview(q, req, c, r);
       await this.move(q, r, "contract_review", req.user!.id);
       await closeWorkflowTasks(q, "service_request", requestId, req.user!.id);
       await staffTask(q, { title: `تأیید قرارداد ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: requestId, role: "credit_manager", key: "contract.approve", dueInHours: 48 });
@@ -394,16 +519,7 @@ export class ContractsService {
     if (!r0) throw Errors.notFound("Service request");
     if (r0.status !== "contract_review") throw err.state("Approving the contracts", r0.status);
     if (cs0.some((c: any) => c.prepared_by === req.user!.id)) throw err.self();
-    const files: { id: string; docId: string; key: string; size: number; values: FieldValues }[] = [];
-    if (input.decision === "approve") {
-      for (const c of cs0) {
-        const { values } = await this.resolve(this.db, c, r0);
-        const docId = uuidv7(), key = `orgs/${c.org_id}/${docId}`;
-        const file = fillTemplate(c.template, values, { final: true });
-        await this.storage.putObject(key, file, DOCX_MIME);
-        files.push({ id: c.id, docId, key, size: file.length, values });
-      }
-    }
+    const files = input.decision === "approve" ? await Promise.all(cs0.map((c: any) => this.finalFile(c))) : [];
     return this.db.tx(async (q) => {
       const r = await this.lockRequest(q, requestId);
       if (r.status !== "contract_review") throw err.state("Approving the contracts", r.status);
@@ -417,16 +533,7 @@ export class ContractsService {
         await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.returned", entityType: "service_request", entityId: requestId, after: { note: input.note } });
         return this.staffListIn(q, requestId);
       }
-      for (const c of cs) {
-        if (c.prepared_by === req.user!.id) throw err.self();
-        const f = files.find((x) => x.id === c.id);
-        if (!f) throw err.stale();
-        const version = c.version + 1;
-        await this.insertDocument(q, req, c, f.docId, f.key, f.size, `${c.contract_no}.docx`, "owner_org");
-        await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by) values ($1,$2,$3,$4,$5)`, [c.id, version, JSON.stringify(f.values), f.docId, req.user!.id]);
-        await this.setContract(q, c, "published");
-        await q.query(`update contracts set version = $2, document_id = $3, approved_by = $4, approved_at = now() where id = $1`, [c.id, version, f.docId, req.user!.id]);
-      }
+      for (const c of cs) await this.publish(q, req, c, files.find((x) => x.id === c.id));
       await this.move(q, r, "signing", req.user!.id);
       await closeWorkflowTasks(q, "service_request", requestId, req.user!.id);
       await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "contract.published", params: { no: r.request_no ?? "", id: r.id, count: cs.length }, action: `contract.sign:${r.id}` });
@@ -438,11 +545,11 @@ export class ContractsService {
   // ------------------------------------------------------------------ the company's side
   async companyList(req: AppRequest, requestId?: string) {
     const rows = (await this.db.query(
-      `select c.*, r.request_no, r.service from contracts c join service_requests r on r.id = c.request_id
+      `select c.*, coalesce(r.request_no, a.application_no) as request_no, coalesce(r.service, 'crowdfunding') as service from contracts c left join service_requests r on r.id = c.request_id left join applications a on a.id = c.application_id
        where c.org_id = $1 and c.status in ('published','signed','final') ${requestId ? "and c.request_id = $2" : ""} order by c.created_at desc`,
       requestId ? [req.org!.id, requestId] : [req.org!.id],
     )).rows;
-    return rows.map((c: any) => ({ ...this.contractView(c), request_id: c.request_id, request_no: c.request_no, service: c.service, prepared_by: undefined, approved_by: undefined, return_note: undefined }));
+    return rows.map((c: any) => ({ ...this.contractView(c), request_id: c.request_id, application_id: c.application_id, request_no: c.request_no, service: c.service, prepared_by: undefined, approved_by: undefined, return_note: undefined }));
   }
 
   async companyPreview(req: AppRequest, contractId: string) {
@@ -519,12 +626,7 @@ export class ContractsService {
       if (r.status !== "in_person") throw err.state("Recording the signing in person", r.status);
       const cs = await this.contractsOf(q, requestId, true);
       for (const c of cs) await this.setContract(q, c, "final");
-      for (const it of input.received) {
-        await q.query(
-          `insert into collateral_receipts (id, org_id, request_id, contract_id, kind, amount, qty, note, received_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-          [uuidv7(), r.org_id, r.id, cs[0]?.id ?? null, it.kind, it.amount ?? null, it.qty ? Number(it.qty) : null, it.note ?? null, req.user!.id],
-        );
-      }
+      await this.receive(q, req, r.org_id, r.id, cs[0]?.id ?? null, input.received);
       await q.query(`update service_requests set in_person_by = $2, in_person_at = now(), received = $3, updated_at = now() where id = $1`, [r.id, req.user!.id, JSON.stringify({ items: input.received, note: input.note ?? null })]);
       const fws = (await q.query(`select * from frameworks where request_id = $1 and status = 'pending' for update`, [r.id])).rows;
       for (const f of fws) await this.setFramework(q, f, "signed");
@@ -555,17 +657,11 @@ export class ContractsService {
   async openGuarantee(q: Queryable, r: any) {
     const exists = (await q.query(`select id from guarantees where request_id = $1`, [r.id])).rows[0];
     if (exists) return exists.id;
-    const set = await this.settings(q);
     const w = r.worksheet ?? {};
-    const amount = big(r.approved_amount ?? w.gAmount ?? r.amount_rials);
-    const months = Number(String(w.gMonths ?? "12").replace(/\D/g, "")) || 12;
-    const rates = (await q.query(`select bps from service_rates order by version desc limit 1`)).rows[0]?.bps ?? {};
-    const feeBps = Number(rates.guarantee ?? 200);
-    const alternative = w.feeMode === "deposit";
-    const depositPct = set.data.deposit_pct ?? 10, altPct = set.data.alt_deposit_pct ?? 20;
-    const deposit = (amount * BigInt(alternative ? altPct : depositPct)) / 100n;
-    const fee = alternative ? 0n : (amount * BigInt(feeBps) * BigInt(months)) / (10000n * 12n);
-    const due = new Date(Date.now() + months * 30 * 86400_000).toISOString().slice(0, 10);
+    // as signed in the contract; under a multiple-use contract (no contract of its own) as of today
+    const now = await this.guaranteeTerms(q, r);
+    const signed = (await q.query(`select terms from contracts where request_id = $1 and status = 'final' and terms is not null order by created_at limit 1`, [r.id])).rows[0]?.terms;
+    const amount = now.amount, deposit = signed ? big(signed.deposit) : now.deposit, fee = signed ? big(signed.fee) : now.fee, due = signed?.due_on ?? now.due_on;
     const id = uuidv7();
     await q.query(
       `insert into guarantees (id, org_id, request_id, framework_id, kind, amount, beneficiary, due_on, deposit, fee) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
@@ -588,11 +684,117 @@ export class ContractsService {
         await closeWorkflowTasks(q, "service_request", r.id, req.user!.id);
         if (f.kind === "guarantee") await q.query(`update service_requests set framework_id = $2 where id = $1`, [r.id, f.id]);
         r.framework_id = f.kind === "guarantee" ? f.id : r.framework_id;
+        // the service it was signed with is its first draw (a guarantee is drawn when issued)
+        if (f.kind === "services") {
+          const first = big(r.approved_amount);
+          if (first > big(f.ceiling)) throw new ApiError(422, "ABOVE_FRAMEWORK_CEILING", "The first service exceeds the ceiling", "مبلغ خدمت اول از سقف قرارداد دفعات بیشتر است.");
+          await q.query(`insert into framework_draws (id, framework_id, request_id, amount) values ($1,$2,$3,$4) on conflict do nothing`, [uuidv7(), f.id, r.id, first.toString()]);
+        }
         await this.afterContract(q, r, req.user!.id);
       }
       await this.notifications.notify(q, { to: { orgId: f.org_id, orgRoles: ["org_admin", "approver"] }, event: "framework.active", params: { kind: f.kind, ceiling: String(f.ceiling) } });
       await this.audit.append(q, { ...actor(req), orgId: f.org_id, action: "framework.activated", entityType: "framework", entityId: f.id });
       return this.frameworkView(f);
+    });
+  }
+
+  // ------------------------------------------------------------------ a crowdfunding application's contract (C1: the internal jo'ale)
+  /**
+   * The same contract, without the request's stages: the fund manager gives the numbers once the committee approved the
+   * application; the expert fills it, the credit manager approves, the company signs with OTP, and the expert records
+   * the signing in person.
+   */
+  async appGet(applicationId: string) {
+    const q = this.db;
+    const c = (await q.query(`select * from contracts where application_id = $1 and status <> 'cancelled'`, [applicationId])).rows[0];
+    const id = defaultTemplate({ service: "crowdfunding" });
+    if (!c) return { contract: null, template: { id, title: TEMPLATES[id].title, status: TEMPLATES[id].status, fields: committeeFields(templateFields(id)) }, defaults: await this.defaults(q) };
+    const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
+    return { contract: this.contractView(c, { fields: (await this.current(q, c)).fields, versions, framework: null }) };
+  }
+  async appCreate(req: AppRequest, applicationId: string, input: ContractInput) {
+    return this.db.tx(async (q) => {
+      const a = (await q.query(`select * from applications where id = $1 for update`, [applicationId])).rows[0];
+      if (!a) throw Errors.notFound("Application");
+      if (!["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status)) throw err.state("Making the contract", a.status);
+      if ((await q.query(`select 1 from contracts where application_id = $1 and status <> 'cancelled'`, [a.id])).rows[0]) throw new ApiError(409, "CONTRACT_EXISTS", "The application already has a contract", "قرارداد این درخواست پیش‌تر ساخته شده است.");
+      const template = defaultTemplate({ service: "crowdfunding" });
+      const values = this.committeeValues(template, big(a.requested_amount), { ...(await this.defaults(q)), ...(input.values ?? {}) });
+      const id = uuidv7();
+      await q.query(`insert into contracts (id, org_id, application_id, contract_no, template, role, committee, collateral) values ($1,$2,$3,$4,$5,'main',$6,$7)`,
+        [id, a.applicant_org_id, a.id, await this.nextNo(q), template, JSON.stringify(values), JSON.stringify(input.collateral ?? [])]);
+      await staffTask(q, { title: `تنظیم قرارداد ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "analyst", key: "contract.draft", dueInHours: 72 });
+      await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: "contract.created", entityType: "contract", entityId: id, after: { template, application_id: a.id } });
+      return { id, status: "draft" };
+    });
+  }
+  private async lockAppContract(q: Queryable, applicationId: string, orgId?: string) {
+    const c = (await q.query(`select * from contracts where application_id = $1 and status <> 'cancelled' ${orgId ? "and org_id = $2" : ""} for update`, orgId ? [applicationId, orgId] : [applicationId])).rows[0];
+    if (!c) throw Errors.notFound("Contract");
+    return c;
+  }
+  /** Closes only this contract's tasks: the application has others open (its series terms). */
+  private async closeAppTasks(q: Queryable, applicationId: string, by: string) {
+    await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_type = 'application' and linked_id = $1 and workflow_key like 'contract.%' and status in ('open','in_progress')`, [applicationId, by]);
+  }
+  async appSubmit(req: AppRequest, applicationId: string) {
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId);
+      if (c.status !== "draft") throw err.state("Sending the contract", c.status);
+      const r = await this.contextOf(q, c);
+      await this.toReview(q, req, c, r);
+      await this.closeAppTasks(q, applicationId, req.user!.id);
+      await staffTask(q, { title: `تأیید قرارداد ${r.request_no}`, linkedType: "application", linkedId: applicationId, role: "credit_manager", key: "contract.approve", dueInHours: 48 });
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.submitted", entityType: "contract", entityId: c.id });
+      return this.contractView(c);
+    });
+  }
+  async appDecide(req: AppRequest, applicationId: string, input: { decision: "approve" | "return"; note?: string | null }) {
+    const c0 = (await this.db.query(`select * from contracts where application_id = $1 and status <> 'cancelled'`, [applicationId])).rows[0];
+    if (!c0) throw Errors.notFound("Contract");
+    if (c0.status !== "review") throw err.state("Approving the contract", c0.status);
+    if (c0.prepared_by === req.user!.id) throw err.self();
+    if (input.decision === "return" && !input.note?.trim()) throw new ApiError(422, "NOTE_REQUIRED", "Say what to change", "بنویسید چه چیزی باید اصلاح شود.");
+    const f = input.decision === "approve" ? await this.finalFile(c0) : undefined;
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId);
+      if (c.status !== "review") throw err.state("Approving the contract", c.status);
+      const r = await this.contextOf(q, c);
+      await this.closeAppTasks(q, applicationId, req.user!.id);
+      if (input.decision === "return") {
+        await this.setContract(q, c, "draft");
+        await q.query(`update contracts set return_note = $2 where id = $1`, [c.id, input.note]);
+        await staffTask(q, { title: `اصلاح قرارداد ${r.request_no}`, linkedType: "application", linkedId: applicationId, role: "analyst", key: "contract.draft", dueInHours: 48 });
+      } else {
+        await this.publish(q, req, c, f);
+        await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver"] }, event: "contract.published", params: { no: r.request_no, id: applicationId, link: `/applications/${applicationId}` }, action: `contract.sign:${applicationId}` });
+      }
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: input.decision === "approve" ? "contract.approved" : "contract.returned", entityType: "contract", entityId: c.id, after: { note: input.note ?? null } });
+      return this.contractView(c);
+    });
+  }
+  async appSign(req: AppRequest, applicationId: string) {
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId, req.org!.id);
+      if (c.status !== "published") throw err.state("Signing the contract", c.status);
+      await this.setContract(q, c, "signed");
+      await q.query(`update contracts set signed_by = $2, signed_at = now() where id = $1`, [c.id, req.user!.id]);
+      await this.notifications.done(q, c.org_id, `contract.sign:${applicationId}`);
+      const r = await this.contextOf(q, c);
+      await staffTask(q, { title: `امضای حضوری ${r.request_no}`, linkedType: "application", linkedId: applicationId, role: "analyst", key: "contract.in_person", dueInHours: 120 });
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.signed", entityType: "contract", entityId: c.id });
+      return this.contractView(c);
+    });
+  }
+  async appInPerson(req: AppRequest, applicationId: string, received: CollateralItem[]) {
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId);
+      if (c.status !== "signed") throw err.state("Recording the signing in person", c.status);
+      await this.setContract(q, c, "final");
+      await this.receive(q, req, c.org_id, null, c.id, received);
+      await this.closeAppTasks(q, applicationId, req.user!.id);
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.in_person", entityType: "contract", entityId: c.id, after: { received } });
+      return this.contractView(c);
     });
   }
 }

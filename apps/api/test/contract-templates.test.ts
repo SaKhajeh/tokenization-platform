@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
-import { TEMPLATE_IDS, TEMPLATES, classifyField, resolveFields, type TemplateId } from "@tp/domain";
+import { TEMPLATE_IDS, TEMPLATES, classifyField, committeeFields, isFieldLabel, isMoneyField, resolveFields, type TemplateId } from "@tp/domain";
 import { docxText, fillTemplate, previewTemplate, templateFields, templateFile, templateManifest } from "../src/contracts/templates.js";
 
 const values = (id: TemplateId) => {
@@ -57,7 +57,7 @@ describe("contract templates (doc 10 C7)", () => {
       if (v["نام شرکت"]) expect(text, id).toContain("شرکت آزمون & شرکا <فناوری>");
       for (const [label, value] of Object.entries(v)) if (typeof value === "string" && value) expect(text, `${id}: ${label}`).not.toContain(`«${label}»`);
       // what has no value stays visible for the expert
-      const left = templateFields(id).filter((l) => !(l in v));
+      const left = templateFields(id).filter((l) => !(l in v) && docxText(templateFile(id)).includes(`«${l}»`)); // (some stand only in the page's footer)
       if (left.length) expect(text).toContain(`«${left[0]}»`);
     }
     const fin = strFromU8(unzipSync(fillTemplate("cj", values("cj"), { final: true }))["word/document.xml"]);
@@ -73,9 +73,43 @@ describe("contract templates (doc 10 C7)", () => {
 
   it("gives the print view the same text with each field marked", () => {
     const p = previewTemplate("cj", { "عنوان طرح": "طرح آزمون" });
-    const segs = p.flat();
+    const segs = p.flatMap((b) => ("p" in b ? b.p : b.table.flat(2)));
     expect(segs.some((s) => s.field === "عنوان طرح" && s.text === "طرح آزمون" && !s.missing)).toBe(true);
     expect(segs.some((s) => s.field === "نام شرکت" && s.missing)).toBe(true);
     expect(TEMPLATES.cj.title).toContain("جعاله");
+  });
+
+  it("leaves no blank outside a field, and every field can be given by someone (committee, expert or system)", () => {
+    for (const id of TEMPLATE_IDS) {
+      const text = docxText(templateFile(id)).split("\n").map((l) => l.replace(/«[^»]*»/g, "").trim());
+      const rest = text.filter((l) => !/^[.…\s]+$/.test(l) && /[.…]{6,}|-{3,}|(\.\.|--)\/|0{9,}|مرحله دوم/.test(l));
+      expect(rest, id).toEqual([]);
+      const labels = templateFields(id);
+      const committee = Object.fromEntries(committeeFields(labels).map((l) => [l, isMoneyField(l) ? 1_200_000_000n : "4"]));
+      const base = { labels, system: { no: "CT-1405-00009", date: "2026-12-22" }, fund: {}, company: {}, request: {}, committee, manual: {} };
+      const open = resolveFields(base).filter((f) => f.missing);
+      expect(open.filter((f) => !f.editable).map((f) => f.label), id).toEqual([]);
+      const done = resolveFields({ ...base, manual: Object.fromEntries(open.map((f) => [f.label, "—"])) });
+      expect(done.filter((f) => f.missing), id).toEqual([]);
+      const out = docxText(fillTemplate(id, Object.fromEntries(done.map((f) => [f.label, f.value])), { final: true }));
+      expect([...out.matchAll(/«([^»]+)»/g)].map((m) => m[1]).filter(isFieldLabel), id).toEqual([]);
+    }
+  });
+
+  it("prints exactly the instalments agreed, and the second signatory is not the CEO", () => {
+    for (const id of ["ij", "iq", "vj", "vjn", "vq", "vqn"] as TemplateId[]) for (const n of [2, 9]) {
+      const labels = templateFields(id);
+      const committee = { ...Object.fromEntries(committeeFields(labels).map((l) => [l, isMoneyField(l) ? 9_000_000_000n : "1"])), [labels.includes("تعداد") ? "تعداد" : "تعداد اقساط"]: String(n), "دوره تنفس (ماه)": "3", "فاصله اقساط (ماه)": "2" };
+      const r = resolveFields({ labels, system: { no: "x", date: "2026-12-22" }, fund: {}, company: {}, request: {}, committee, manual: {} });
+      const values = Object.fromEntries(r.filter((f) => !f.missing).map((f) => [f.label, f.value]));
+      expect(values["روز"], id).toHaveLength(n);
+      const table = previewTemplate(id, values).find((b) => "table" in b && b.table.some((row) => row.flat().some((c) => c.field === "روز"))) as { table: any[][][] };
+      const rows = table.table.filter((row) => row.flat().some((c) => c.field === "روز"));
+      expect(rows.length, id).toBe(n);
+      expect(rows[n - 1][0].map((c: any) => c.text).join("").trim()).toBe(String(n));
+      const word = docxText(fillTemplate(id, values));
+      expect(word, id).not.toContain("«روز»");
+    }
+    expect(templateFields("vj")).toEqual(expect.arrayContaining(["کد ملی مدیرعامل شرکت", "کد ملی رئیس هیئت مدیره شرکت", "کد ملی نایب رئیس هیئت مدیره شرکت"]));
   });
 });

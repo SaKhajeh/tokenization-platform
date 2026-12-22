@@ -143,6 +143,144 @@ def header_fields(tmp):
                 fieldize_paragraph(p, target)
             consolidate(p)
         doc.write(full, xml_declaration=True, encoding="UTF-8", standalone=True)
+        # the box was drawn for a dotted line; «CT-1405-00001» and a full date need more width
+        x = open(full, encoding="utf8").read()
+        if "«شماره قرارداد»" in x:
+            for w in ("986790", "986760", "1089660", "1089720"):
+                x = x.replace(f'cx="{w}"', 'cx="1620000"')
+            x = re.sub(r"width:(77\.7|77\.65|85\.8)pt", "width:127.5pt", x)
+            open(full, "w", encoding="utf8").write(x)
+
+
+# ------------------------------------------------------------------ blanks the approved field text missed
+# A line is found by a regex on its text; every token of it (a «field» or a blank), in order, gets the given label
+# ("=" keeps it). The token count must match exactly, or the build stops.
+BLANK = r"[.…\-]{2,}(?:/[.…\-]{2,}){1,2}|[.…]{2,}|-{2,}|0{11}"
+TOKEN = re.compile(r"«[^«»]+»|" + BLANK)
+
+
+def person(role, extra=()):
+    return [f"{x} {role}" for x in ("نام", "نام پدر", "شماره شناسنامه", "تاریخ تولد", "کد ملی", "تلفن همراه")] + list(extra)
+
+
+CO = ["نام شرکت", "نوع شرکت", "شماره ثبت شرکت", "شناسه ملی شرکت", "نشانی شرکت", "کدپستی شرکت", "شماره تماس شرکت", "پست الکترونیک شرکت"]
+GUAR = lambda n: [f"نام ضامن {n}", f"نام پدر ضامن {n}", f"کد ملی ضامن {n}", f"نشانی ضامن {n}", f"کدپستی ضامن {n}", f"شماره تماس ضامن {n}"]
+QARD = [
+    (r"^ماده 1-این قرارداد در تاریخ", ["تاریخ قرارداد"]),
+    (r"^ب- 0{11}", CO + person("مدیرعامل شرکت") + person("عضو هیئت مدیره شرکت", ["سمت عضو هیئت مدیره شرکت"]) + ["شماره روزنامه رسمی", "تاریخ روزنامه رسمی"]),
+    (r"^مدت این قرارداد از تاریخ", ["=", "تاریخ پایان", "مدت کل (ماه)"]),
+    (r"^کل قرض‌الحسنه اعطایی", ["مبلغ تسهیلات (عدد)", "مبلغ تسهیلات (حروف)", "نرخ کارمزد", "تعداد اقساط", "تاریخ اولین قسط", "فاصله اقساط (ماه)"]),
+    (r"^تبصره 2: .*فقره چک باز پرداخت", ["تعداد اقساط", "تعداد چک ضمانت", "مبلغ چک ضمانت 1", "مبلغ چک ضمانت 2"]),
+]
+QG = [(r"^1- آقای", GUAR(1)), (r"^2 آقای", GUAR(2))]
+VPQ = [(r"^موضوع قرارداد عبارت است از عاملیت صندوق", ["عنوان طرح"])]
+VJ_CO = CO + person("مدیرعامل شرکت") + person("رئیس هیئت مدیره شرکت") + person("نایب رئیس هیئت مدیره شرکت")
+W_ = lambda *xs: [f"{x} وثیقه‌گذار" for x in xs]
+WC = lambda *xs: [f"{x} شرکت وثیقه‌گذار" for x in xs]
+LINES = {
+    "fs": [(r"^این قرارداد، قرارداد پایه", ["سقف قرارداد (عدد)"]), (r"^9-۱- ضامن", ["سقف قرارداد (عدد)"])],
+    "gm": [(r"^ب شرکت", ["=", "=", "=", "کد اقتصادی شرکت", "=", "=", "=", "نام مدیرعامل شرکت", "=", "=", "کد ملی مدیرعامل شرکت",
+                          "نام نایب رئیس هیئت مدیره شرکت", "نام پدر نایب رئیس هیئت مدیره شرکت", "شماره شناسنامه نایب رئیس هیئت مدیره شرکت", "کد ملی نایب رئیس هیئت مدیره شرکت"])],
+    "gs": [(r"^ب- شرکت", ["=", "=", "=", "کد اقتصادی شرکت", "=", "=", "نام مدیرعامل شرکت", "=", "=", "="]),
+           (r"^ماده 3- موضوع این قرارداد", ["نام مضمون‌له", "شناسه ملی مضمون‌له"]),
+           (r"^ماده 5- صندوق حسب درخواست", ["شماره نامه درخواست", "=", "=", "=", "=", "موضوع قرارداد پایه", "=", "=", "=", "="])],
+    "ij": [(r"^تبصره 5: .*فقره چک باز پرداخت", ["=", "تعداد چک ضمانت 1", "مبلغ چک ضمانت 1", "تعداد چک ضمانت 2", "مبلغ چک ضمانت 2", "نام ضامن 1", "مبلغ سفته", "نام ضامن 2"])],
+    "cj": [(r"^مدت انجام عمليات جعاله", ["=", "=", "=", "=", "تاریخ اولین پرداخت", "مدت کل (ماه)", "تاریخ شروع", "تاریخ پایان"])],
+    "vj": [(r"^ب- «نام شرکت»", VJ_CO), (r"^تبصره 5: .*فقره چک باز پرداخت", ["=", "تعداد چک ضمانت", "=", "=", "=", "="])],
+    "vjn": [(r"^ب- «نام شرکت»", VJ_CO), (r"^تبصره 5: .*فقره چک باز پرداخت", ["=", "تعداد چک ضمانت", "=", "="])],
+    "iq": QARD + QG, "vq": QARD + QG + VPQ, "vqn": QARD + VPQ,
+    "ii": [
+        (r"^موضوع قرارداد عبارت است از فروش اقساطی", ["مورد معامله"]), (r"^-{20,}$", ["محل استقرار کالا"]),
+        (r"^نوع و مقدار:", ["نوع و مقدار کالا"]), (r"^مشخصات:", ["مشخصات کالا"]),
+        (r"^ماده 6- کل بهاي فروش", ["مبلغ فروش نقدی (عدد)", "مبلغ فروش نقدی (حروف)", "مبلغ فروش اقساطی (عدد)", "مبلغ فروش اقساطی (حروف)", "مبلغ پیش‌پرداخت (عدد)", "مبلغ پیش‌پرداخت (حروف)",
+                                   "مبلغ باقی‌مانده (عدد)", "مبلغ باقی‌مانده (حروف)", "تعداد اقساط", "مبلغ قسط (عدد)", "مبلغ قسط (حروف)", "تاریخ اولین قسط", "مبلغ قسط (عدد)", "مبلغ قسط (حروف)", "فاصله اقساط (ماه)"]),
+        (r"^\.{20,}$", ["شرح وثیقه"]),
+        (r"^آقاي / خانم", W_("نام", "نام پدر", "تاریخ تولد", "شماره شناسنامه")), (r"^\.+ شماره سریال شناسنامه", W_("محل صدور شناسنامه", "شماره سریال شناسنامه", "کد ملی", "کدپستی")),
+        (r"^نشانی\.+", W_("نشانی", "شماره تماس")), (r"^\.+ پست الکترونیک \.+", W_("تلفن همراه", "پست الکترونیک")),
+        (r"^شرکت \.+ ثبت شده", WC("نام", "شماره ثبت", "محل ثبت")), (r"^\.+ شناسه ملی", WC("کد اقتصادی", "شناسه ملی", "نام صاحب امضای 1", "نام پدر صاحب امضای 1")),
+        (r"^\.+تاریخ تولد", WC("شماره شناسنامه صاحب امضای 1", "تاریخ تولد صاحب امضای 1", "کد ملی صاحب امضای 1", "سمت صاحب امضای 1", "نام صاحب امضای 2", "نام پدر صاحب امضای 2")),
+        (r"^شناسنامه \.+", WC("شماره شناسنامه صاحب امضای 2", "تاریخ تولد صاحب امضای 2", "کد ملی صاحب امضای 2", "سمت صاحب امضای 2")),
+        (r"^\.+روزنامه رسمی", WC("شماره آگهی", "شماره روزنامه رسمی", "تاریخ روزنامه رسمی", "کدپستی")),
+        (r"^\.+ شماره تماس ثابت", WC("نشانی", "شماره تماس", "تلفن همراه")), (r"^الکترونیک \.+", WC("پست الکترونیک")),
+    ],
+}
+ROW_CELLS = ["مبلغ قسط (عدد)", "مبلغ قسط (حروف)", "روز", "ماه", "سال"]
+
+
+def ptext_of(p):
+    return "".join(t.text or "" for t in paragraph_runs(p))
+
+
+def label_tokens(p, labels, where):
+    text = ptext_of(p)
+    toks = list(TOKEN.finditer(text))
+    if len(toks) != len(labels):
+        raise SystemExit(f"{where}: {len(toks)} blanks, {len(labels)} labels: {[m.group(0)[:20] for m in toks]}\n{text[:300]}")
+    for m, l in reversed(list(zip(toks, labels))):
+        if l != "=":
+            apply_edit(paragraph_runs(p), m.start(), m.end(), f"«{l}»")
+
+
+def label_blanks(tid, doc):
+    for rx, labels in LINES.get(tid, []):
+        hit = [p for p in doc.iter(q("p")) if re.search(rx, ptext_of(p).strip())]
+        if len(hit) != 1:
+            raise SystemExit(f"{tid}: {len(hit)} lines match {rx}")
+        label_tokens(hit[0], labels, f"{tid} {rx}")
+    if tid in ("vq", "vqn"):  # a stage left over from the contract the template was made from
+        for p in doc.iter(q("p")):
+            i = ptext_of(p).find("(مرحله دوم)")
+            if i >= 0:
+                apply_edit(paragraph_runs(p), i, i + len("(مرحله دوم)"), "(«مرحله طرح»)")
+    if tid in ("iq", "vq", "vqn"):  # the instalment table
+        for tr in doc.iter(q("tr")):
+            cs = [p for c in cells(tr) for p in c.iter(q("p")) if re.fullmatch(BLANK, ptext_of(p).strip())]
+            if len(cs) == 5:
+                for p, l in zip(cs, ROW_CELLS):
+                    label_tokens(p, [l], f"{tid} instalments")
+
+
+def signature_strip(tid, tmp, labels):
+    """The names over the signature lines at the foot of each page (company, its signatories, the guarantors)."""
+    second = {"gm": "نام نایب رئیس هیئت مدیره شرکت", "iq": "نام عضو هیئت مدیره شرکت", "vq": "نام عضو هیئت مدیره شرکت", "vqn": "نام عضو هیئت مدیره شرکت"}.get(tid)
+    for part in os.listdir(os.path.join(tmp, "word")):
+        if not re.match(r"footer\d*\.xml$", part):
+            continue
+        full = os.path.join(tmp, "word", part)
+        doc = etree.parse(full)
+        names = ["نام شرکت", "نام مدیرعامل شرکت"] + ([second] if second else [])
+        roles = ["«نوع شرکت»", "مدیرعامل", "«سمت عضو هیئت مدیره شرکت»"]
+        guarantors, g = False, 0
+        for p in doc.iter(q("p")):
+            t = ptext_of(p).strip()
+            if t == "ضامنین":
+                guarantors = True
+            blank = re.fullmatch(r"[.…]{4,}|-{4,}", t)
+            if t in ("نام شرکت", "صاحب امضا") or (blank and not guarantors):
+                if names:
+                    apply_edit(paragraph_runs(p), 0, len(ptext_of(p)), f"«{names.pop(0)}»")
+            elif blank:
+                g += 1
+                if f"نام ضامن {g}" in labels:
+                    apply_edit(paragraph_runs(p), 0, len(ptext_of(p)), f"«نام ضامن {g}»")
+            elif re.fullmatch(r"\([.…]{4,}\)", t):
+                placed = (3 if second else 2) - len(names)
+                apply_edit(paragraph_runs(p), 0, len(ptext_of(p)), f"({roles[max(0, placed - 1)]})")
+        doc.write(full, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+SIGNATURE = re.compile(r"^[.…\s]+$")  # dotted lines to sign on, under the names
+
+
+def left_over(doc):
+    out = []
+    for p in doc.iter(q("p")):
+        t = FIELD.sub("", ptext_of(p)).strip()
+        if SIGNATURE.match(t):
+            continue
+        if re.search(r"[.…]{6,}|-{3,}|(\.\.|--)/|0{9,}|\bمرحله دوم\b", t):
+            out.append(t[:160])
+    return out
 
 
 def make_units(doc):
@@ -304,7 +442,12 @@ def build(tid, src, lines):
                         paired += 1
         for p in paras:
             consolidate(p)
+        label_blanks(tid, doc)
+        rest = left_over(doc)
+        if rest:
+            raise SystemExit(f"{tid}: blanks without a field: {rest}")
         header_fields(tmp)
+        signature_strip(tid, tmp, {f[1:-1] for p in doc.iter(q("p")) for f in FIELD.findall(ptext_of(p))})
         doc.write(dpath, xml_declaration=True, encoding="UTF-8", standalone=True)
         bad = fields_in_runs(doc)
         out = os.path.join(OUT, f"{tid}.docx")

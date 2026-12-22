@@ -663,6 +663,8 @@ export class LimitsService {
       if (!u) throw Errors.notFound("Usage");
       if (!u.active) throw err.state("Releasing", "already released");
       await q.query(`update limit_usages set active = false, released_by = $2, released_at = now(), release_reason = $3 where id = $1`, [usageId, req.user!.id, reason]);
+      // what was drawn from a multiple-use contract comes back with it (doc 10 C6)
+      if (u.source_type === "service_request") await q.query(`update framework_draws set released_at = now() where request_id = $1 and released_at is null`, [u.source_id]);
       await this.audit.append(q, { ...actor(req), orgId: u.org_id, action: "limit.usage_released", entityType: "limit_usage", entityId: usageId, after: { reason } });
       return this.limitStatus(q, u.org_id, true);
     });

@@ -89,13 +89,13 @@ export const FUND_FIELDS = [
 ] as const;
 const SYSTEM = new Set(["تاریخ قرارداد", "شماره قرارداد", "تاریخ امضا", "تعداد صفحات"]);
 /** Fields repeated on each row of a table (cheques, instalments). */
-export const ROW_FIELDS = new Set(["صادرکننده چک", "شماره چک", "بانک", "تاریخ سررسید", "مبلغ چک (ریال)", "روز", "ماه", "سال"]);
-const REQUEST_FIELDS = new Set(["عنوان طرح", "نوع ضمانت‌نامه", "مبلغ ضمانت‌نامه (عدد)", "تاریخ سررسید ضمانت‌نامه", "تاریخ نامه درخواست", "شماره نامه معاونت", "تاریخ نامه معاونت"]);
-const CALC = new Set(["مدت کل (ماه)", "تاریخ شروع", "تاریخ پایان", "ارزش اسمی دیون (عدد)", "ثمن معامله (عدد)", "مبلغ قسط (عدد)", "تاریخ اولین قسط", "تاریخ اولین پرداخت", "مبلغ قرض‌الحسنه (عدد)", "کارمزد ضمانت‌نامه (عدد)"]);
+export const ROW_FIELDS = new Set(["صادرکننده چک", "شماره چک", "بانک", "تاریخ سررسید", "مبلغ چک (ریال)", "تاریخ چک", "روز", "ماه", "سال"]);
+const REQUEST_FIELDS = new Set(["عنوان طرح", "نوع ضمانت‌نامه", "مبلغ ضمانت‌نامه (عدد)", "تاریخ سررسید ضمانت‌نامه", "تاریخ نامه درخواست", "شماره نامه درخواست", "نام مضمون‌له", "شناسه ملی مضمون‌له", "موضوع قرارداد پایه", "شماره نامه معاونت", "تاریخ نامه معاونت"]);
+const CALC = new Set(["مدت کل (ماه)", "تاریخ شروع", "تاریخ پایان", "ارزش اسمی دیون (عدد)", "ثمن معامله (عدد)", "مبلغ قسط (عدد)", "تاریخ اولین قسط", "تاریخ اولین پرداخت", "مبلغ قرض‌الحسنه (عدد)", "کارمزد ضمانت‌نامه (عدد)", "مبلغ باقی‌مانده (عدد)"]);
 const DEAL = /مبلغ|مدت|تعداد|نرخ|درصد|دوره|فاصله|سقف|ارزش|ثمن|سهم|آورده|سود|مرحله|کارمزد|موضوع مشارکت/;
 const PARTY = /ضامن|وثیقه|پلاک|بخش ثبتی|شهرستان ملک|نشانی ملک|مفروز/;
 /** «…» in a template that are names of laws or articles, not fields. */
-export const NOT_A_FIELD = /قانون|آیین|آئین|بانکداری|سفته‌ها|ماده/;
+export const NOT_A_FIELD = /قانون|آیین|آئین|بانکداری|سفته‌ها|ماده|خیار/;
 /** Terms the templates themselves put in «» (the parties' names in the contract), which are not blanks. */
 export const DEFINED_TERMS = new Set(["عامل", "سرمایه پذیر", "قرارداد صدور ضمانت‌نامه"]);
 /** Whether a «…» of a template is a blank to fill (laws, articles and defined terms are quotations). */
@@ -115,8 +115,16 @@ export function classifyField(label: string): FieldSource {
 }
 /** A money field (entered in toman on screen, written in rials in the contract). */
 export const isMoneyField = (l: string) => /مبلغ|ارزش|ثمن|آورده|سقف|سود پیش|سهم صندوق از سود|کارمزد ضمانت/.test(l) && !/درصد|حروف|تعداد|نرخ/.test(l);
-/** The committee's fields of a template, in template order. */
-export const committeeFields = (labels: readonly string[]) => labels.filter((l) => classifyField(l) === "committee");
+/**
+ * What the committee must give for a template, in template order. A template with an instalment table (or a first
+ * instalment date) also needs the count, the grace and the interval, even when its text has no blank for them.
+ */
+export function committeeFields(labels: readonly string[]): string[] {
+  const own = labels.filter((l) => classifyField(l) === "committee");
+  if (!labels.includes("روز") && !labels.includes("تاریخ اولین قسط")) return own;
+  const extra = [...(own.includes("تعداد") || own.includes("تعداد اقساط") ? [] : ["تعداد اقساط"]), "دوره تنفس (ماه)", "فاصله اقساط (ماه)"];
+  return [...own, ...extra.filter((x) => !own.includes(x))];
+}
 
 // ------------------------------------------------------------------ amounts in words, digits, dates
 
@@ -168,13 +176,15 @@ export interface ResolveInput {
   system: { no: string; date: string; signed_on?: string | null; pages?: number };
   fund: Record<string, string>;
   company: Record<string, string>;
-  request: { title?: string | null; amount?: bigint | null; guarantee_kind?: string | null; guarantee_due?: string | null; letter_date?: string | null; vp_letter_no?: string | null; vp_letter_date?: string | null };
+  request: { title?: string | null; amount?: bigint | null; letter_no?: string | null; beneficiary?: string | null; beneficiary_id?: string | null; base_contract?: string | null; guarantee_kind?: string | null; guarantee_due?: string | null; letter_date?: string | null; vp_letter_no?: string | null; vp_letter_date?: string | null };
   /** the committee's values; money as bigint rials, other numbers as strings */
   committee: Record<string, string | bigint>;
   /** debt purchase: the approved cheques and their totals */
   debt?: { cheques: Cheque[]; face: bigint; price: bigint; last_due: string | null };
   /** guarantee: deposit and fee */
   guarantee?: { deposit: bigint; fee: bigint; due_on: string; framework_until?: string | null };
+  /** a multiple-use contract's end date */
+  until?: string | null;
   /** what the staff typed (party, manual, and corrections of fund and company values) */
   manual: Record<string, string>;
 }
@@ -183,9 +193,9 @@ export interface ResolvedField { label: string; source: FieldSource; value: stri
 const num = (v: unknown) => { const n = Number(String(v ?? "").replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/[^\d.]/g, "")); return Number.isFinite(n) ? n : 0; };
 const big = (v: unknown): bigint => (typeof v === "bigint" ? v : BigInt(Math.round(num(v))));
 
-/** Instalment due dates: the first after operations and grace, then every `every` months. */
+/** Instalment due dates: the first after operations and grace (one interval when there is neither), then every `every` months. */
 export function instalmentDates(start: string, opts: { operationsMonths: number; graceMonths: number; count: number; everyMonths: number }): string[] {
-  const first = addJalaliMonthsClamped(addDays(start, 10), opts.operationsMonths + opts.graceMonths);
+  const first = addJalaliMonthsClamped(addDays(start, 10), opts.operationsMonths + opts.graceMonths || opts.everyMonths);
   return Array.from({ length: Math.max(0, opts.count) }, (_, i) => addJalaliMonthsClamped(first, i * opts.everyMonths));
 }
 
@@ -195,11 +205,12 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
   const n = (k: string) => num(c[k]);
   const start = x.system.signed_on ?? x.system.date;
   const ops = n("مدت عملیات (ماه)") || n("مدت پرداخت (ماه)");
-  const total = ops + n("دوره تنفس (ماه)") + n("مدت بازپرداخت (ماه)");
-  const count = n("تعداد اقساط") || n("تعداد") || 0, every = n("فاصله اقساط (ماه)") || 1;
+  const count = n("تعداد اقساط") || n("تعداد") || 0, every = n("فاصله اقساط (ماه)") || 1, grace = n("دوره تنفس (ماه)");
+  const total = n("مدت بازپرداخت (ماه)") ? ops + grace + n("مدت بازپرداخت (ماه)") : n("فاصله اقساط (ماه)") && count ? (ops + grace || every) + (count - 1) * every : ops + grace;
+  const remaining = () => (c["مبلغ فروش اقساطی (عدد)"] === undefined ? null : big(c["مبلغ فروش اقساطی (عدد)"]) - big(c["مبلغ پیش‌پرداخت (عدد)"] ?? 0n));
   const dates = count ? instalmentDates(start, { operationsMonths: ops || 0, graceMonths: n("دوره تنفس (ماه)"), count, everyMonths: every }) : [];
   const instalment = () => {
-    const base = c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n;
+    const base = remaining() ?? c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n;
     return count ? big(base) / BigInt(count) : null;
   };
   const raw = (label: string, src: FieldSource): string | string[] | bigint | null => {
@@ -212,6 +223,10 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
       case "company": return x.company[label] ?? "";
       case "request": {
         const r = x.request;
+        if (label === "شماره نامه درخواست") return r.letter_no ?? "";
+        if (label === "نام مضمون‌له") return r.beneficiary ?? "";
+        if (label === "شناسه ملی مضمون‌له") return faDigits(r.beneficiary_id ?? "");
+        if (label === "موضوع قرارداد پایه") return r.base_contract ?? "";
         return label === "عنوان طرح" ? r.title ?? "" : label === "نوع ضمانت‌نامه" ? r.guarantee_kind ?? "" : label === "مبلغ ضمانت‌نامه (عدد)" ? r.amount ?? null
           : label === "تاریخ سررسید ضمانت‌نامه" ? (r.guarantee_due ? jalaliText(r.guarantee_due) : "") : label === "تاریخ نامه درخواست" ? (r.letter_date ? jalaliText(r.letter_date) : "")
           : label === "شماره نامه معاونت" ? faDigits(r.vp_letter_no ?? "") : label === "تاریخ نامه معاونت" ? (r.vp_letter_date ? jalaliText(r.vp_letter_date) : "") : "";
@@ -229,13 +244,16 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
         if (label === "مبلغ قسط (عدد)") return instalment();
         if (label === "تاریخ شروع") return jalaliText(start);
         if (label === "تاریخ پایان") {
+          if (x.until) return jalaliText(x.until);
           if (x.debt) return x.debt.last_due ? jalaliText(x.debt.last_due) : "";
           if (x.guarantee) return jalaliText(x.guarantee.framework_until ?? x.guarantee.due_on);
+          if (dates.length && !n("مدت بازپرداخت (ماه)")) return jalaliText(dates[dates.length - 1]);
           const months = total || n("مدت مشارکت");
           return months ? jalaliText(addJalaliMonthsClamped(start, months)) : "";
         }
         if (label === "تاریخ اولین پرداخت") return jalaliText(addDays(start, 10));
         if (label === "تاریخ اولین قسط") return dates[0] ? jalaliText(dates[0]) : "";
+        if (label === "مبلغ باقی‌مانده (عدد)") return remaining();
         if (label === "مبلغ قرض‌الحسنه (عدد)") return x.guarantee?.deposit ?? null;
         if (label === "کارمزد ضمانت‌نامه (عدد)") return x.guarantee?.fee ?? null;
         return "";
@@ -252,11 +270,11 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
   return x.labels.map((label) => {
     const source = classifyField(label);
     let v = raw(label, source);
-    // a calculated value without its inputs (e.g. no duration in this template) is the expert's to type
-    const open = source === "calc" && (v === null || v === undefined || v === "");
-    if (open && x.manual[label] !== undefined) v = x.manual[label];
+    // a value the system does not have (no input for the calculation, nothing in the request, no rows) is the expert's to type
+    const open = ["calc", "request", "rows"].includes(source) && (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length));
+    if (open) v = source === "rows" ? (x.manual[label] ?? "").split(/[،,\n]/).map((t) => t.trim()).filter(Boolean) : x.manual[label] ?? "";
     const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : String(v);
-    const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? false : !value.trim());
+    const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? !value.length : !value.trim());
     return { label, source, value, missing, editable: EDITABLE_SOURCES.includes(source) || open };
   });
 }

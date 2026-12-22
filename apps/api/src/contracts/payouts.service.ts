@@ -24,7 +24,6 @@ import { CONFIG } from "../common/tokens.js";
 import type { AppConfig } from "../config.js";
 import { COBANK, type CobankProvider, type SettlementStatus, type TransferType } from "../integrations/cobank.js";
 import { ContractsService, err } from "./contracts.service.js";
-import { DebtService } from "./debt.service.js";
 
 const big = (x: unknown) => BigInt(String(x ?? "0"));
 const bankCode = (iban: string) => iban.slice(4, 7);
@@ -47,7 +46,6 @@ export class PayoutsService {
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
     private readonly contracts: ContractsService,
-    private readonly debt: DebtService,
     @Inject(COBANK) private readonly cobank: CobankProvider,
     @Inject(CONFIG) private readonly cfg: AppConfig,
   ) {}
@@ -78,8 +76,9 @@ export class PayoutsService {
   async due(q: Queryable, r: any): Promise<{ max: bigint; fixed: boolean; purpose: "debt_price" | "facility_first" }> {
     const paid = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status not in ('failed','cancelled')`, [r.id])).rows[0].s);
     if (r.service === "debt") {
-      const s = await this.debt.summary(q, r);
-      return { max: big(s.approved_price) - paid, fixed: true, purpose: "debt_price" };
+      // the price in the signed contract, not today's price (it moves with the days to maturity)
+      const terms = (await q.query(`select terms from contracts where request_id = $1 and status = 'final' and terms is not null limit 1`, [r.id])).rows[0]?.terms;
+      return { max: terms ? big(terms.price) - paid : 0n, fixed: true, purpose: "debt_price" };
     }
     return { max: big(r.approved_amount) - paid, fixed: false, purpose: "facility_first" };
   }
@@ -89,7 +88,10 @@ export class PayoutsService {
     if (!r) throw Errors.notFound("Service request");
     const rows = (await this.db.query(`select * from service_payouts where request_id = $1 order by created_at desc`, [requestId])).rows;
     const d = await this.due(this.db, r);
-    return { due: d.max.toString(), fixed: d.fixed, purpose: d.purpose, payouts: rows.map((p: any) => this.view(p)) };
+    const accounts = (await this.db.query(`select id, iban, bank_name from bank_accounts where org_id = $1 and status = 'verified' order by created_at`, [r.org_id])).rows;
+    // a facility's first stage as the committee set it in the contract, if it did
+    const first = (await this.db.query(`select committee->>'مبلغ پرداخت مرحله اول' as v from contracts where request_id = $1 and role = 'main' and status <> 'cancelled' limit 1`, [r.id])).rows[0]?.v;
+    return { due: d.max.toString(), suggested: d.fixed || !first || big(first) > d.max ? d.max.toString() : String(first), accounts, fixed: d.fixed, purpose: d.purpose, payouts: rows.map((p: any) => this.view(p)) };
   }
   async queue(status?: string) {
     const rows = (await this.db.query(

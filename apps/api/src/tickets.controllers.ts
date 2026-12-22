@@ -94,6 +94,13 @@ export class TicketsController {
     return this.tickets.fundUploadUrl(req, parse(zId, p).id, parse(z.object({ filename: z.string().trim().min(1).max(200), mime: z.string().max(120), size: z.number().int().positive().max(20 * 1024 * 1024) }), body));
   }
 
+  @Get("admin/tickets/:id/files/:docId")
+  @StaffOnly(...STAFF)
+  staffFile(@Req() req: AppRequest, @Param() p: unknown) {
+    const { id, docId } = parse(z.object({ id: zUuid, docId: zUuid }), p);
+    return this.tickets.staffFile(req, id, docId);
+  }
+
   @Post("admin/tickets/:id/upload-complete")
   @HttpCode(200)
   @StaffOnly(...STAFF)

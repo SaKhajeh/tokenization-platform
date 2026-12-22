@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeApp, TestApp, idem, staff, approvedOrg, stepUp, Session, uploadDoc, grantCreditLimit } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, stepUp, Session, uploadDoc, grantCreditLimit, contractInput } from "./helpers.js";
 import { VP_DOCS, addJalaliMonth } from "@tp/domain";
 
 let t: TestApp;
@@ -86,7 +86,7 @@ describe("VP letters (doc 09 S28)", () => {
     await staffPost(an, `service-requests/${id}/visit`, { visit_date: today(), findings: "کارگاه فعال است و قرارداد در حال اجراست." }).expect(200);
     const s1 = (await t.db.query(`select status from service_requests where id = $1`, [id])).rows[0].status;
     if (s1 === "predefense") await staffPost(an, `service-requests/${id}/predefense`, { outcome: "pass", meeting_on: today() }).expect(200);
-    const c = (await staffPost(fm, `service-requests/${id}/committee`, { decision: "approve", meeting_on: today(), approved_amount: B(15), collateral: ["ضمانت‌نامه‌ی بانکی"], commitments: ["اصل نامه‌ی معاونت"] }).expect(200)).body;
+    const c = (await staffPost(fm, `service-requests/${id}/committee`, { decision: "approve", meeting_on: today(), approved_amount: B(15), contract: await contractInput(t, fm, id, B(15)), collateral: ["ضمانت‌نامه‌ی بانکی"], commitments: ["اصل نامه‌ی معاونت"] }).expect(200)).body;
     expect(c.status).toBe("contract_draft");
     // doc 10 C1: a VP facility's contract follows the letter (jo'ale with a guarantor unless the letter says otherwise)
     expect((await t.db.query(`select template from contracts where request_id = $1`, [id])).rows.map((r: any) => r.template)).toEqual(["vj"]);

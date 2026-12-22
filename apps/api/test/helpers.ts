@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { isMoneyField } from "@tp/domain";
 import type { INestApplication } from "@nestjs/common";
 import { PGlite } from "@electric-sql/pglite";
 import request from "supertest";
@@ -235,4 +236,13 @@ export async function signedLetter(t: TestApp, admin: Session, org: Record<strin
   await t.http.patch(`/api/v1/service-requests/${r.id}`).set(admin.auth).set(org).send({ subject: "ضمانت حسن انجام تعهدات قرارداد", amount_rials: amount, collateral_offered: collateral }).expect(200);
   const su = await stepUp(t, admin, "POST", `/api/v1/service-requests/${r.id}/sign`, {});
   return (await t.http.post(`/api/v1/service-requests/${r.id}/sign`).set(admin.auth).set({ ...org, "x-step-up-token": su }).set(idem()).send({}).expect(200)).body;
+}
+
+/** The committee's numbers for a request's contract, as the form would send them (doc 10 C5): money = the amount, else "4". */
+export async function contractInput(t: TestApp, s: Session, requestId: string, amount: string, over: Record<string, string> = {}, template?: string) {
+  const o = (await t.http.get(`/api/v1/admin/service-requests/${requestId}/contract-options`).set(s.auth).expect(200)).body;
+  const id = template ?? o.default_template;
+  const fields: string[] = o.templates.find((x: any) => x.id === id).fields;
+  const values = Object.fromEntries(fields.filter((f) => !(f in o.defaults)).map((f) => [f, isMoneyField(f) ? amount : "4"]));
+  return { template: id, values: { ...values, ...over } };
 }
