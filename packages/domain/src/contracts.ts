@@ -87,7 +87,7 @@ export const FUND_FIELDS = [
   "نام عضو هیئت مدیره صندوق", "نام پدر عضو هیئت مدیره صندوق", "شماره شناسنامه عضو هیئت مدیره صندوق", "کد ملی عضو هیئت مدیره صندوق",
   "نام داور", "نام پدر داور", "کد ملی داور", "شماره قرارداد خط اعتباری", "تاریخ قرارداد خط اعتباری",
 ] as const;
-const SYSTEM = new Set(["تاریخ قرارداد", "شماره قرارداد", "تاریخ امضا", "تعداد صفحات"]);
+const SYSTEM = new Set(["تاریخ قرارداد", "شماره قرارداد", "تاریخ امضا"]);
 /** Fields repeated on each row of a table (cheques, instalments). */
 export const ROW_FIELDS = new Set(["صادرکننده چک", "شماره چک", "بانک", "تاریخ سررسید", "مبلغ چک (ریال)", "تاریخ چک", "روز", "ماه", "سال"]);
 const REQUEST_FIELDS = new Set(["عنوان طرح", "نوع ضمانت‌نامه", "مبلغ ضمانت‌نامه (عدد)", "تاریخ سررسید ضمانت‌نامه", "تاریخ نامه درخواست", "شماره نامه درخواست", "نام مضمون‌له", "شناسه ملی مضمون‌له", "موضوع قرارداد پایه", "شماره نامه معاونت", "تاریخ نامه معاونت"]);
@@ -103,6 +103,7 @@ export const isFieldLabel = (label: string) => !NOT_A_FIELD.test(label) && !DEFI
 
 export function classifyField(label: string): FieldSource {
   if (SYSTEM.has(label)) return "system";
+  if (label === "تعداد صفحات") return "manual"; // the expert reads it from the Word version; the system cannot count pages
   if (/روزنامه رسمی/.test(label)) return "company"; // the company's latest gazette notice
   if ((FUND_FIELDS as readonly string[]).includes(label) || /صندوق$|داور|خط اعتباری/.test(label)) return "fund";
   if (ROW_FIELDS.has(label)) return "rows";
@@ -173,7 +174,7 @@ export interface Cheque { issuer: string; sayad: string; bank: string; due_on: s
 export interface ResolveInput {
   labels: readonly string[];
   /** contract number and date; the signing date once signed */
-  system: { no: string; date: string; signed_on?: string | null; pages?: number };
+  system: { no: string; date: string; signed_on?: string | null; };
   fund: Record<string, string>;
   company: Record<string, string>;
   request: { title?: string | null; amount?: bigint | null; letter_no?: string | null; beneficiary?: string | null; beneficiary_id?: string | null; base_contract?: string | null; guarantee_kind?: string | null; guarantee_due?: string | null; letter_date?: string | null; vp_letter_no?: string | null; vp_letter_date?: string | null };
@@ -218,7 +219,7 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
     switch (src) {
       case "system":
         return label === "شماره قرارداد" ? x.system.no : label === "تاریخ قرارداد" ? jalaliText(start)
-          : label === "تاریخ امضا" ? (x.system.signed_on ? jalaliText(x.system.signed_on) : "") : faDigits(x.system.pages ?? 1);
+          : x.system.signed_on ? jalaliText(x.system.signed_on) : "";
       case "fund": return x.fund[label] ?? "";
       case "company": return x.company[label] ?? "";
       case "request": {
@@ -273,7 +274,7 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
     // a value the system does not have (no input for the calculation, nothing in the request, no rows) is the expert's to type
     const open = ["calc", "request", "rows"].includes(source) && (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length));
     if (open) v = source === "rows" ? (x.manual[label] ?? "").split(/[،,\n]/).map((t) => t.trim()).filter(Boolean) : x.manual[label] ?? "";
-    const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : String(v);
+    const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : source === "committee" && /^\d+(\.\d+)?$/.test(String(v)) ? faDigits(String(v)).replace(".", "٫") : String(v);
     const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? !value.length : !value.trim());
     return { label, source, value, missing, editable: EDITABLE_SOURCES.includes(source) || open };
   });

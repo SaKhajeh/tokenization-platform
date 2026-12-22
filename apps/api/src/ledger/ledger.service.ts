@@ -117,7 +117,8 @@ export class LedgerService {
     const available = by.get("org_available") ?? 0n;
     const reserved = by.get("org_reserved") ?? 0n;
     const hold = by.get("org_withdrawal_hold") ?? 0n;
-    return { available: available.toString(), reserved_total: reserved.toString(), withdrawal_hold: hold.toString(), total: (available + reserved + hold).toString() };
+    const deposit = by.get("org_guarantee_deposit") ?? 0n; // held until the guarantee is returned (doc 10 C11)
+    return { available: available.toString(), reserved_total: reserved.toString(), withdrawal_hold: hold.toString(), guarantee_deposit: deposit.toString(), total: (available + reserved + hold + deposit).toString() };
   }
 
   /** The org's own movements, newest first, as the org sees them (+ = money in). */

@@ -263,15 +263,16 @@ export function JalaliDateInput({ label, value, onValue, hint, error, disabled }
 
 // ------------------------------------------------------------------ a contract's text (doc 10 C7), printable
 export interface ContractSegment { text: string; field?: string; missing?: boolean }
-export type ContractBlock = { p: ContractSegment[]; center?: boolean; bold?: boolean } | { table: ContractSegment[][][] };
+export type ContractBlock = { p: ContractSegment[]; center?: boolean; bold?: boolean } | { table: ContractSegment[][][]; spans?: [number, number][][] };
 const Seg = ({ s, mark }: { s: ContractSegment; mark?: boolean }) =>
   s.missing ? <span className={mark ? "cf-missing" : "cf-line"}>{mark ? s.text : "................"}</span> : s.field ? <b className={mark ? "cf" : undefined}>{s.text}</b> : <>{s.text}</>;
 /** `mark` shows which passages were filled and which are still blank (the fund's draft); without it, the clean text. */
-export function ContractText({ blocks, mark }: { blocks: ContractBlock[]; mark?: boolean }) {
+export function ContractText({ blocks, mark, title, number }: { blocks: ContractBlock[]; mark?: boolean; title?: string; number?: string }) {
   return (
     <div className="contract-text">
+      {title && <div className="contract-head"><h2>قرارداد {title}</h2>{number && <span>شماره: <span className="ltr">{number}</span></span>}</div>}
       {blocks.map((b, i) => "table" in b
-        ? <table key={i}><tbody>{b.table.map((r, j) => <tr key={j}>{r.map((c, k) => <td key={k}>{c.map((s, n) => <Seg key={n} s={s} mark={mark} />)}</td>)}</tr>)}</tbody></table>
+        ? <div key={i} className="contract-table"><table><tbody>{b.table.map((r, j) => <tr key={j}>{r.map((c, k) => b.spans?.[j]?.[k]?.[1] === 0 ? null : <td key={k} colSpan={b.spans?.[j]?.[k]?.[0]} rowSpan={b.spans?.[j]?.[k]?.[1]}>{c.map((s, n) => <Seg key={n} s={s} mark={mark} />)}</td>)}</tr>)}</tbody></table></div>
         : <p key={i} style={{ textAlign: b.center ? "center" : undefined, fontWeight: b.bold ? 700 : undefined }}>{b.p.map((s, n) => <Seg key={n} s={s} mark={mark} />)}</p>)}
     </div>
   );

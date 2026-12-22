@@ -1,0 +1,159 @@
+// doc 10: a facility from the fund's own resources with a multiple-use services contract — letter, worksheet, review,
+// committee, two contracts, approval, signature, slots, in person, activation, payout; then a guarantee with its own
+// multiple-use contract and a second guarantee under it; the registers and the contract settings. Runs after t12.
+import { ADMIN, WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
+import { readFileSync } from "node:fs";
+import { AN, FM, SA, CM, FMG, FO, activate, api, approveContracts, buildContracts, committee, companySigns, fundWallet, jtext, letter, meetInPerson, payout, pdf, review, sendWorksheet, staffPage } from "./contract-steps.mjs";
+
+const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
+const b = await browser();
+const T = (toman) => String(toman * 10);
+const p = await page(b, { width: 390, height: 844 });
+await login(p, WEB, M);
+const an = await staffPage(b, AN), fm = await staffPage(b, FM), cm = await staffPage(b, CM), fmg = await staffPage(b, FMG), sa = await staffPage(b, SA), fin = await staffPage(b, FO);
+
+// the fund's identity in every contract, once, with OTP
+await sa.goto(`${ADMIN}/contract-settings`);
+await sa.locator(".fieldset-grid input").first().waitFor();
+await sa.waitForTimeout(600);
+const boxes = sa.locator(".fieldset-grid .field");
+for (let i = 0; i < await boxes.count(); i++) {
+  const inp = boxes.nth(i).locator("input");
+  if ((await inp.count()) && !(await inp.inputValue())) await inp.fill(/نرخ|درصد/.test(await boxes.nth(i).innerText()) ? "0.1" : "نمونه");
+}
+await shot(sa, "180-contract-settings");
+await stepUp(sa, SA, () => sa.getByRole("button", { name: "ثبت با رمز یکبارمصرف" }).click());
+await sa.getByText(/نسخه‌ی/).first().waitFor();
+
+// the internal facility
+await p.goto(`${WEB}/services`);
+await p.getByText("از منابع صندوق").waitFor();
+await shot(p, "181-services-families");
+const id = await letter(p, M, "internal", "خط بسته‌بندی هوشمند", "300000000", "182-internal");
+await sendWorksheet(p, M, id, {
+  project: "خط بسته‌بندی هوشمند", product: "دستگاه بسته‌بندی", site: "تهران، شهرک صنعتی", goal: "افزایش ظرفیت خط", opPlan: "خرید و نصب در ۶ ماه",
+  costs: { P1: { total: T(400000000), own: T(100000000) } },
+}, "182-internal");
+const url = `${ADMIN}/service-requests/${id}`;
+await review(an, url);
+await committee(fm, url, "300000000", "182-internal", async (x) => {
+  await x.locator(".check", { hasText: "شرکت مورد اعتماد است" }).locator("input").check();
+  await x.getByLabel("سقف قرارداد دفعات (تومان)").fill("600000000");
+  await x.getByLabel("اعتبار تا").fill(jtext(360));
+});
+await buildContracts(an, url, "182-internal");
+await approveContracts(cm, url, "182-internal");
+await companySigns(p, M, id, "182-internal");
+await meetInPerson(an, p, url, id, "182-internal");
+await activate(fm, url, "182-internal");
+await payout(fin, fmg, sa, p, url, id, "182-internal");
+await p.goto(`${WEB}/contracts`);
+await p.getByText(/مانده:/).first().waitFor();
+await shot(p, "183-company-contracts");
+await p.locator("ul.list a").first().click();
+await p.locator(".contract-text p").first().waitFor();
+await shot(p, "184-company-contract-text");
+if ((await p.locator(".contract-text").innerText()).includes("«")) console.log("check: guillemets left in the text are part of the template");
+await p.pdf({ path: `${DIR}/shots/184-contract.pdf`, format: "A4" });
+
+// a guarantee under its own multiple-use contract
+const G = {
+  contactName: "مریم رابط", contactMobile: "09121112233", companyPhone: "02188776655", repName: "علی نماینده", repNc: "0012345678",
+  gType: "performance", gAmount: T(100000000), gMonths: "12", project: "حسن انجام تعهدات قرارداد پالایشگاه", contractNo: "PR-1405-77", contractAmount: T(1000000000), changePct: "25",
+  beneficiary: "شرکت پالایش نفت", benNid: "10101234567", benKind: "gov", benPhone: "02166554433", feeMode: "fee",
+};
+const g1 = await letter(p, M, "guarantee", "ضمانت‌نامه‌ی پالایشگاه", "100000000", "185-gm");
+await sendWorksheet(p, M, g1, G, "185-gm");
+const gurl = `${ADMIN}/service-requests/${g1}`;
+await review(an, gurl);
+await committee(fm, gurl, "100000000", "185-gm", async (x) => {
+  await x.getByLabel("قرارداد ضمانت‌نامه").selectOption("gm");
+  await x.getByLabel("سقف قرارداد دفعات (تومان)").fill("300000000");
+  await x.getByLabel("اعتبار تا").fill(jtext(360));
+});
+await buildContracts(an, gurl, "185-gm");
+await approveContracts(cm, gurl, "185-gm");
+await companySigns(p, M, g1, "185-gm");
+await meetInPerson(an, p, gurl, g1, "185-gm");
+await activate(fm, gurl, "185-gm");
+await fundWallet(p, an, "3000000000");
+const payAndIssue = async (rid, no) => {
+  await p.goto(`${WEB}/services/requests/${rid}`);
+  await p.getByRole("button", { name: "پرداخت از کیف پول" }).waitFor();
+  await p.waitForTimeout(800);
+  await stepUp(p, M, () => p.getByRole("button", { name: "پرداخت از کیف پول" }).click());
+  await p.locator(".chip", { hasText: "صدور ضمانت‌نامه" }).first().waitFor();
+  await an.goto(`${ADMIN}/service-requests/${rid}`);
+  await an.getByLabel("شماره‌ی ضمانت‌نامه").fill(no);
+  await an.getByRole("button", { name: "ثبت صدور" }).click();
+  await an.locator(".chip", { hasText: "انجام شد" }).first().waitFor();
+};
+await payAndIssue(g1, "G-1405-0101");
+
+// the second one: only its form, the ceiling check, the deposit and the issue
+await p.goto(`${WEB}/contracts`);
+await p.getByRole("link", { name: "درخواست ضمانت‌نامه از این سقف" }).click();
+await p.getByLabel("نام رابط شرکت").waitFor();
+for (const [l, v] of [["نام رابط شرکت", "مریم رابط"], ["شماره‌ی همراه رابط", "09121112233"], ["شماره‌ی تلفن شرکت", "02188776655"], ["نام و نام خانوادگی", "علی نماینده"], ["کد ملی", "0012345678"],
+  ["مبلغ ضمانت‌نامه (تومان)", "100000000"], ["مدت ضمانت‌نامه (ماه)", "12"], ["موضوع قرارداد", "ساخت پست برق"], ["شماره‌ی قرارداد", "EL-1405-3"], ["مبلغ قرارداد (تومان)", "900000000"], ["درصد مجاز تغییرات مبلغ قرارداد", "25"],
+  ["نام ذی‌نفع", "شرکت برق منطقه‌ای"], ["شناسه‌ی ملی کارفرما", "10101234567"], ["شماره‌ی تماس رابط کارفرما", "02166554433"]]) await p.getByLabel(l).fill(v);
+await p.getByLabel("نوع ضمانت‌نامه").selectOption("performance");
+await p.getByLabel("نوع شخصیت حقوقی کارفرما").selectOption("gov");
+await p.getByLabel("نحوه‌ی پرداخت").selectOption("fee");
+await p.locator("main input[type=file]").first().setInputFiles(pdf("contract2.pdf"));
+await p.locator("main .chip", { hasText: "بارگذاری شد" }).first().waitFor();
+await shot(p, "186-guarantee-under");
+await stepUp(p, M, () => p.getByRole("button", { name: "ارسال درخواست" }).click());
+await p.waitForURL(/\/services\/requests\/[0-9a-f-]{36}$/);
+const g2 = p.url().split("/").pop();
+await an.goto(`${ADMIN}/service-requests/${g2}`);
+await an.getByRole("button", { name: "سنجش و تأیید" }).waitFor();
+await shot(an, "187-fw-check");
+await an.getByRole("button", { name: "سنجش و تأیید" }).click();
+await an.getByText("منتظر پرداخت ودیعه و کارمزد توسط شرکت").waitFor();
+await payAndIssue(g2, "G-1405-0102");
+
+// the registers; the first guarantee comes back and its deposit is released
+await an.goto(`${ADMIN}/contracts`);
+for (const [t, n] of [["قراردادها", 1], ["قراردادهای دفعات", 2], ["دفتر تضامین", 3], ["ضمانت‌نامه‌ها", 4]]) {
+  await an.getByRole("tab", { name: t, exact: true }).click();
+  await an.locator("tbody tr").first().waitFor();
+  await an.waitForTimeout(400);
+  await shot(an, `188-registers-${n}`);
+}
+const held = (await api(p, "GET", "/balances")).available;
+const row = an.locator("tbody tr", { hasText: "G-1405-0101" });
+await row.getByRole("button", { name: /آزادسازی ودیعه/ }).click();
+await row.getByRole("button", { name: "آزاد شود" }).click();
+await row.locator(".chip", { hasText: "برگشت شد" }).waitFor();
+if (BigInt((await api(p, "GET", "/balances")).available) <= BigInt(held)) throw new Error("the deposit was not released");
+
+// a ticket with a file from each side
+await p.goto(`${WEB}/tickets`);
+await p.getByRole("button", { name: "تیکت جدید" }).click();
+await p.locator("main input[type=file]").first().waitFor({ state: "attached" });
+await p.getByLabel("عنوان").fill("پرسش درباره‌ی قرارداد");
+await p.locator("main textarea").first().fill("نمونه‌ی متن را پیوست کردم؛ لطفاً بررسی کنید.");
+await p.locator("main input[type=file]").first().setInputFiles(pdf("question.pdf"));
+await p.locator(".chip", { hasText: "question.pdf" }).waitFor();
+await shot(p, "189-ticket-new");
+await p.getByRole("button", { name: "ارسال", exact: true }).click();
+await p.waitForTimeout(1500);
+const tk = (await api(p, "GET", "/tickets"));
+const tid = (Array.isArray(tk) ? tk : tk.items)[0].id;
+await an.goto(`${ADMIN}/tickets/${tid}`);
+await an.getByText("question.pdf").waitFor();
+await an.locator("main textarea").first().fill("بررسی شد؛ نسخه‌ی اصلاح‌شده پیوست است.");
+await an.locator("main input[type=file]").first().setInputFiles(pdf("answer.pdf"));
+await an.locator(".chip", { hasText: "answer.pdf" }).waitFor();
+await shot(an, "189-ticket-staff");
+await an.getByRole("button", { name: "ارسال پاسخ" }).click();
+await an.locator(".msg", { hasText: "answer.pdf" }).waitFor();
+await p.goto(`${WEB}/tickets/${tid}`);
+await p.getByText("answer.pdf").waitFor();
+await p.goto(`${WEB}/notifications`);
+await p.getByRole("tab", { name: "پیام‌ها" }).click();
+await p.locator("ul.list li").first().waitFor();
+await shot(p, "190-notifications-messages");
+console.log("T18 OK");
+await b.close();

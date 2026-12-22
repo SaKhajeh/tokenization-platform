@@ -57,9 +57,9 @@ export function DebtDesk({ id, status, defaultRate, onDone }: { id: string; stat
               const d = dec[c.id] ?? { decision: "", reason: "" };
               return (
                 <tr key={c.id}>
-                  <td>{c.issuer}{c.issuer_id && <div className="t-small t-muted ltr">{c.issuer_id}</div>}</td><td>{c.bank}<div className="t-small ltr">{c.sayad}</div></td>
+                  <td>{c.issuer}{c.issuer_id && <div className="t-small t-muted ltr">{c.issuer_id}</div>}</td><td>{c.bank}<div className="t-small"><span className="ltr">{c.sayad}</span></div></td>
                   <td>{jdate(c.due_on)}<div className="t-small t-muted">{fa(c.days)} روز</div></td><td className="num">{toman(c.amount)}</td><td className="num">{c.price ? toman(c.price) : "—"}</td>
-                  <td>{c.image_ids.map((i, n) => <button key={i} type="button" className="linklike" onClick={() => file.run(i)}>تصویر {fa(n + 1)} </button>)}</td>
+                  <td><div className="stack-sm">{c.image_ids.map((i, n) => <button key={i} type="button" className="linklike" onClick={() => file.run(i)}>تصویر {fa(n + 1)}</button>)}</div></td>
                   <td>{status === "cheque_review" && c.status === "sent" && can("contract.draft") ? (
                     <div className="stack-sm">
                       <Select label={<span className="sr-only">تصمیم چک {c.issuer}</span>} value={d.decision} placeholder="تصمیم" onValue={(v) => setDec({ ...dec, [c.id]: { ...d, decision: v } })} options={[["ok", "تأیید"], ["fix", "برگشت برای اصلاح"], ["out", "کنار گذاشتن"]]} />

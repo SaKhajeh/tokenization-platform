@@ -104,6 +104,7 @@ describe("contract templates (doc 10 C7)", () => {
       const values = Object.fromEntries(r.filter((f) => !f.missing).map((f) => [f.label, f.value]));
       expect(values["روز"], id).toHaveLength(n);
       const table = previewTemplate(id, values).find((b) => "table" in b && b.table.some((row) => row.flat().some((c) => c.field === "روز"))) as { table: any[][][] };
+      expect((table as any).spans.flat().some((x: number[]) => x[0] > 1 || x[1] !== 1), `${id}: merged header cells`).toBe(true);
       const rows = table.table.filter((row) => row.flat().some((c) => c.field === "روز"));
       expect(rows.length, id).toBe(n);
       expect(rows[n - 1][0].map((c: any) => c.text).join("").trim()).toBe(String(n));

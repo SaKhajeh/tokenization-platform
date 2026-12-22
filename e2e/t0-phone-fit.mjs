@@ -15,7 +15,7 @@ const sections = ["general", "knowledge_based", "locations", "board", "cvs", "wo
 const routes = ["/", "/kyb", "/bank", "/wallet", "/financing", "/case", ...sections.map((s) => `/case/form/${s}`), "/case/financials", "/case/documents",
   "/limit", "/applications/new", "/more", "/notifications", "/onboarding", "/tickets",
   // doc 09 service pages
-  "/opportunities", "/requests", "/account", "/services", "/services/guarantee", "/services/contract", "/services/inquiry", "/services/invest", "/services/consult", "/services/faq", "/services/vp"];
+  "/opportunities", "/requests", "/account", "/services", "/services/guarantee", "/services/contract", "/services/inquiry", "/services/invest", "/services/consult", "/services/faq", "/services/vp", "/services/internal", "/services/debt", "/contracts"];
 const bad = [];
 for (const r of routes) {
   await p.goto(`${WEB}${r}`);
@@ -27,6 +27,12 @@ for (const r of routes) {
 await p.goto(`${WEB}/financing`); await p.waitForTimeout(1200);
 const link = p.locator("ul.list a").first();
 if (await link.count()) { await link.click(); await p.waitForTimeout(1500); const w = await p.evaluate(() => document.documentElement.scrollWidth); if (w > 390) bad.push(`application tracker (${w}px)`); }
+// the first contract's text and the first request's page
+for (const [from, sel] of [["/contracts", "ul.list a"], ["/requests", ".v2-item"]]) {
+  await p.goto(`${WEB}${from}`); await p.waitForTimeout(1200);
+  const l = p.locator(sel).first();
+  if (await l.count()) { await l.click(); await p.waitForTimeout(1500); const w = await p.evaluate(() => document.documentElement.scrollWidth); if (w > 390) bad.push(`${from} → first (${w}px)`); }
+}
 console.log(bad.length ? `TOO WIDE: ${bad.join(", ")}` : `PHONE FIT OK (${routes.length + 1} pages)`);
 await b.close();
 process.exit(bad.length ? 1 : 0);

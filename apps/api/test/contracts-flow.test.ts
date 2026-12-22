@@ -136,6 +136,7 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect(f["نام شرکت"]).toMatchObject({ source: "company", value: "شرکت نمونه 901", editable: true });
     expect(f["مبلغ جعل (عدد)"]).toMatchObject({ source: "committee", editable: false });
     expect(f["مبلغ جعل (حروف)"].value).toContain("میلیارد");
+    expect(f["تعداد صفحات"]).toMatchObject({ source: "manual", value: "", missing: true, editable: true });
     expect(f["شماره قرارداد"].value).toMatch(/CT-\d{4}-\d{5}/);
     expect((await t.http.put(`${V}/admin/contracts/${ij.id}`).set(an.auth).send({ values: { "مبلغ جعل (عدد)": "1" } })).body.error.code).toBe("FIELD_LOCKED");
     expect((await t.http.get(`${V}/admin/service-requests/${id}/contracts`).set(a.admin.auth)).status).toBe(403);
@@ -218,6 +219,11 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect(later.blocks.flatMap((b: any) => b.p ?? b.table.flat(2)).filter((s: any) => s.field === "تاریخ قرارداد").every((s: any) => s.text === "۱۴۰۵/۰۱/۰۱")).toBe(true);
     expect((await t.http.get(`${V}/admin/contracts/${mine[0].id}/file`).set(cm.auth).expect(200)).body.url).toBeTruthy();
     expect((await t.http.get(`${V}/admin/contracts/${mine[0].id}/file`).set(a.admin.auth)).status).toBe(403);
+    // the finance roles alone can open the request they pay for, and see their tasks
+    for (const s of [fin, fmg]) {
+      await t.http.get(`${V}/admin/service-requests/${id}`).set(s.auth).expect(200);
+      await t.http.get(`${V}/admin/tasks`).set(s.auth).expect(200);
+    }
     const po = (await t.http.get(`${V}/admin/service-requests/${id}/payouts`).set(fin.auth).expect(200)).body;
     expect(po).toMatchObject({ due: B(2), suggested: B(1), fixed: false });
     expect(po.accounts.map((x: any) => x.id)).toEqual([a.acct.id]);
@@ -336,6 +342,8 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/guarantee/pay`)).body.status).toBe("paid");
     const w1 = await balances(a);
     expect(BigInt(w0.available) - BigInt(w1.available)).toBe(BigInt(g.deposit) + BigInt(g.fee));
+    expect(w1.guarantee_deposit).toBe(g.deposit); // shown in the wallet while it is held
+    expect(BigInt(w0.total) - BigInt(w1.total)).toBe(BigInt(g.fee));
     expect((await sp(an, id, "guarantee/issue", { guarantee_no: "G-1405-0001" }).expect(200)).body.status).toBe("issued");
     expect(await status(id)).toBe("completed");
     expect((await t.http.get(`${V}/frameworks`).set(a.admin.auth).set(a.org).expect(200)).body[0]).toMatchObject({ status: "active", used: B(1) });

@@ -2,7 +2,7 @@ import "reflect-metadata";
 import { loadConfig } from "./config.js";
 import { buildDeps, createApp } from "./app.module.js";
 import { migrate } from "./db/migrate.js";
-import { devSeedStaff } from "./dev-seed.js";
+import { devSeedFund, devSeedStaff } from "./dev-seed.js";
 
 async function main() {
   const config = loadConfig();
@@ -12,6 +12,7 @@ async function main() {
   if (config.env === "development") {
     const staff = await devSeedStaff(deps.db, process.env.DEV_STAFF);
     if (staff.length) console.log(`dev staff: ${staff.join("; ")}`);
+    if (await devSeedFund(deps.db, process.env.DEV_FUND_BALANCE)) console.log("dev fund organisation created");
   }
   const app = await createApp(deps);
   app.enableShutdownHooks();

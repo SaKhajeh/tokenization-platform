@@ -1,8 +1,10 @@
 // doc 09 phase 4, fund side: the Ghazal inquiry (record what Ghazal shows, open routes with a ceiling), the guarantee
-// worksheet t9 sent through screening, limit check, visit, committee, the company's commitments and the contract, and
+// worksheet t9 sent through screening, limit check, visit, committee, the contract (doc 10: built, approved, signed, slots, in
+// person), the deposit and fee from the wallet, the issue, and
 // the rates the fund manager sets with OTP (the company sees them). Runs after t9.
 import { ADMIN, WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
 import { readFileSync } from "node:fs";
+import { approveContracts, buildContracts, companySigns, fundWallet, meetInPerson } from "./contract-steps.mjs";
 
 const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const AN = "09350000001", FM = "09350000002", CM = "09350000004";
@@ -51,13 +53,14 @@ await login(fm, ADMIN, FM);
 await fm.goto(url);
 await fm.getByRole("heading", { name: "مصوبه‌ی کمیته" }).waitFor();
 await fm.getByLabel("مبلغ مصوب (تومان)").fill("500000000");
-await fm.getByLabel("چک", { exact: true }).check();
+await fm.getByLabel("نرخ وجه التزام روزانه").fill("0.1");
+await fm.locator(".coll-row", { hasText: "چک" }).first().locator("input[type=checkbox]").check();
+await fm.locator(".coll-row", { hasText: "چک" }).first().getByLabel("مبلغ (تومان)").fill("600000000");
 await fm.getByLabel("تعهدات و مدارک قرارداد (هر مورد در یک سطر)").fill("اصل قرارداد با کارفرما\nچک به مبلغ ۱۲۰٪ ضمانت‌نامه");
 await shot(fm, "123-staff-committee");
 await fm.getByRole("button", { name: "ثبت مصوبه" }).click();
-await fm.getByText("امضای تعهدات (شرکت)").first().waitFor();
+await fm.locator(".chip", { hasText: "تنظیم قرارداد" }).first().waitFor();
 
-// the company signs the commitments with OTP
 const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);
 await p.goto(`${WEB}/services/inquiry`);
@@ -68,18 +71,38 @@ await p.waitForTimeout(1200);
 await shot(p, "129b-company-services-open");
 await p.goto(`${WEB}/requests`);
 await p.locator(".v2-item", { hasText: "ضمانت‌نامه" }).first().click();
+await p.waitForURL(/\/services\/requests\/[0-9a-f-]{36}$/);
+const id = p.url().split("/").pop();
 await p.getByText("مصوبه‌ی کمیته").waitFor();
-await shot(p, "124-company-commitments");
-await stepUp(p, M, () => p.getByRole("button", { name: "امضای تعهدات" }).click());
-await p.getByText(/تعهدات در .* امضا شد/).waitFor();
+await shot(p, "124-company-approved");
 
-// the contract, followed in person (credit manager)
+// the contract, step by step (an expert, the credit manager, the company)
+await buildContracts(an, url, "125-guarantee");
 const cm = await page(b, { width: 1440, height: 900 });
 await login(cm, ADMIN, CM);
-await cm.goto(url);
-await cm.getByRole("button", { name: "قرارداد انجام شد" }).click();
-await cm.getByText("انجام شد", { exact: true }).first().waitFor();
-await shot(cm, "125-staff-completed");
+await approveContracts(cm, url, "125-guarantee");
+await p.goto(`${WEB}/notifications`);
+await p.getByRole("tab", { name: /نیاز به اقدام/ }).click();
+await p.getByRole("link", { name: "انجام" }).first().waitFor();
+await shot(p, "125-guarantee-notifications");
+await companySigns(p, M, id, "125-guarantee");
+await meetInPerson(an, p, url, id, "125-guarantee");
+
+// the deposit and the fee from the wallet with OTP, then the issue
+await fundWallet(p, an, "2000000000");
+await p.goto(`${WEB}/services/requests/${id}`);
+await p.getByRole("button", { name: "پرداخت از کیف پول" }).waitFor();
+await p.waitForTimeout(800);
+await shot(p, "125-guarantee-9-deposit");
+await stepUp(p, M, () => p.getByRole("button", { name: "پرداخت از کیف پول" }).click());
+await p.locator(".chip", { hasText: "صدور ضمانت‌نامه" }).first().waitFor();
+await an.goto(url);
+await an.getByLabel("شماره‌ی ضمانت‌نامه").fill("G-1405-0001");
+await an.getByRole("button", { name: "ثبت صدور" }).click();
+await an.locator(".chip", { hasText: "انجام شد" }).first().waitFor();
+await p.goto(`${WEB}/services/requests/${id}`);
+await p.getByText(/G-1405-0001/).waitFor();
+await shot(p, "125-guarantee-10-issued");
 
 // rates: the fund manager sets the guarantee fee with OTP; the company sees it
 await fm.goto(`${ADMIN}/service-rules`);

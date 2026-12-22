@@ -43,7 +43,7 @@ export default function TicketPage() {
             <Card>
               <div className="stack">
                 <textarea className="textarea" aria-label="پیام" value={text} onChange={(e) => setText(e.target.value)} />
-                <div className="row">{files.map((f) => <Chip key={f.id}>{f.name}</Chip>)}{files.length < 10 && <FilePick size="sm" label="پیوست فایل" category="ticket" onUploaded={(id, f) => setFiles((o) => [...o, { id, name: f.name }])} />}</div>
+                <div className="row">{files.map((f) => <Chip key={f.id}>{f.name}</Chip>)}{files.length < 10 && <FilePick size="sm" label="پیوست فایل" category="other" onUploaded={(id, f) => setFiles((o) => [...o, { id, name: f.name }])} />}</div>
                 <ErrorBanner error={reply.error ?? close.error} />
                 <div className="row">
                   <Button busy={reply.busy} disabled={!text.trim()} onClick={() => reply.run()}>ارسال</Button>

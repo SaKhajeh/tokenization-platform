@@ -17,7 +17,7 @@ export default function ContractPrint() {
         <ErrorBanner error={q.error} />
         {c && <>
           <div className="row"><Button variant="outline" onClick={() => window.print()}>چاپ</Button>{c.document_id && <WordLink id={id}>دریافت فایل Word</WordLink>}<span className="t-small t-muted ltr">{c.contract_no}</span></div>
-          <Card className="print-area"><ContractText blocks={c.blocks} mark={["draft", "review"].includes(c.status)} /></Card>
+          <Card className="print-area"><ContractText title={c.title} number={c.contract_no} blocks={c.blocks} mark={["draft", "review"].includes(c.status)} /></Card>
         </>}
       </div>
     </Shell>

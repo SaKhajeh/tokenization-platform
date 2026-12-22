@@ -58,7 +58,7 @@ Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund 
 - `contract_settings(version, data jsonb, note, created_by)`: the fund's identity and arbitrator for the templates, the default rates (daily penalty, late damages, deposit 10%, deposit instead of fee 20%). Versioned like the rates.
 - `contracts`:
   - links: org, request (or crowdfunding application);
-  - template id and version;
+  - template id and version, and `terms` (debt price, deposit, fee, due date) frozen when it leaves the draft (migration 028);
   - number `CT-<Jalali year>-nnnnn`;
   - status `draft → review → published → signed → final`, with `review → draft` for a return;
   - committee values (locked) and the expert's values;
@@ -108,7 +108,7 @@ fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | re
 |---|---|---|
 | A | Domain: families, the new kinds and states, contract templates and their fields, amounts in words, the instalment table, debt price, guarantee cost, payout and multiple-use contract machines; the general worksheet for internal facilities; migration 026 | done (01 §6 item 47) |
 | B | Templates: the Word files with every blank as a «field», their text for preview, filling a template into a Word file | done (01 §6 item 48) |
-| C | API: migration 027, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | done (01 §6 item 49); the crowdfunding contract (C1, ij) waits for phase D/E |
-| D | Company app: services by family, debt purchase and cheques, contracts (view, download, sign), time slot, payment receipt, deposit, the notification centre, ticket files | planned |
-| E | Fund panel: committee form, contract builder, contracts and approval, signing in person, activation, debt purchase stages, payouts, guarantees, multiple-use contracts, registers, templates, settings, ticket files | planned |
-| F | Browser walk-through of every flow; documents as built | planned |
+| C | API: migration 027, committee additions, contracts and versions, approval and signing, time slots and signing in person, activation, payouts through Cobank, debt purchase, guarantees and deposits, registers, settings, VP letter fields, ticket files, notifications done | done (01 §6 items 49–50; migration 028 freezes a contract's terms and adds the application's contract) |
+| D | Company app: services by family, debt purchase and cheques, contracts (view, download, sign), time slot, payment receipt, deposit, the notification centre, ticket files | done (01 §6 item 51) |
+| E | Fund panel: committee form, contract builder, contracts and approval, signing in person, activation, debt purchase stages, payouts, guarantees, multiple-use contracts, registers, templates, settings, ticket files | done (01 §6 item 51) |
+| F | Browser walk-through of every flow; documents as built | done (01 §6 item 51) |

@@ -23,14 +23,15 @@ export default function Registers() {
   const api = useApi();
   const { can } = useStaff();
   const [tab, setTab] = useState<Tab>("contracts");
-  const q = useQuery(`reg:${tab}`, () => api.get<any[]>(PATH[tab]));
+  const q = useQuery(`reg:${tab}`, async () => ({ tab, rows: await api.get<any[]>(PATH[tab]) }));
+  const rows = q.data?.tab === tab ? q.data.rows : null; // the previous tab's rows stay until the new ones arrive
   const back = useAction(async (idem, id: string) => { await api.post(`/admin/guarantees/${id}/return`, {}, { idem }); q.reload(); });
   const [sure, setSure] = useState<string | null>(null);
   const row = (x: any) => {
     if (tab === "contracts") return [<Link key="n" className="ltr" href={`/contracts/${x.id}`}>{x.contract_no}</Link>, x.org_name, x.title, x.application_id ? <Link key="r" href={`/applications/${x.application_id}`}>{x.request_no}</Link> : <Link key="r" href={`/service-requests/${x.request_id}`}>{x.request_no} — {SERVICE_FA[x.service as keyof typeof SERVICE_FA]}</Link>, fa(x.version), <Chip key="s" tone={CONTRACT_FA[x.status]?.[1]}>{CONTRACT_FA[x.status]?.[0]}</Chip>];
     if (tab === "frameworks") return [x.org_name, x.kind === "services" ? "خدمات مالی به دفعات" : "ضمانت‌نامه به دفعات", tomanShort(x.ceiling), tomanShort(x.used), tomanShort(BigInt(x.ceiling) - BigInt(x.used)), jdate(x.valid_to), <Chip key="s" tone={FW[x.status][1]}>{FW[x.status][0]}</Chip>];
     if (tab === "collateral") return [x.org_name, x.request_no ?? "—", COLLATERAL_KIND_FA[x.kind as keyof typeof COLLATERAL_KIND_FA] ?? x.kind, x.amount ? toman(x.amount) : x.qty ? fa(x.qty) : x.note ?? "—", jdatetime(x.received_at), x.status === "held" ? "نزد صندوق" : "بازگردانده شد"];
-    if (tab === "cheques") return [x.org_name, x.issuer, <span key="b">{x.bank}<div className="t-small ltr">{x.sayad}</div></span>, jdate(x.due_on), toman(x.amount)];
+    if (tab === "cheques") return [x.org_name, x.issuer, <span key="b">{x.bank}<div className="t-small"><span className="ltr">{x.sayad}</span></div></span>, jdate(x.due_on), toman(x.amount)];
     return [x.guarantee_no ?? "—", x.org_name, x.beneficiary ?? "—", toman(x.amount), toman(x.deposit), jdate(x.due_on), <Chip key="s" tone={G[x.status][1]}>{G[x.status][0]}</Chip>,
       x.status === "issued" && can("contract.draft") ? (sure === x.id ? <span key="a" className="row"><Button size="sm" variant="danger" busy={back.busy} onClick={() => { back.run(x.id); setSure(null); }}>آزاد شود</Button><Button size="sm" variant="ghost" onClick={() => setSure(null)}>انصراف</Button></span> : <Button key="a" size="sm" variant="outline" onClick={() => setSure(x.id)}>برگشت شد؛ آزادسازی ودیعه</Button>) : ""];
   };
@@ -39,10 +40,10 @@ export default function Registers() {
       <div className="stack">
         <Tabs tabs={[["contracts", "قراردادها"], ["frameworks", "قراردادهای دفعات"], ["guarantees", "ضمانت‌نامه‌ها"], ["collateral", "دفتر تضامین"], ["cheques", "چک‌های خریداری‌شده"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={q.error ?? back.error} />
-        <Card>{q.data?.length ? (
+        <Card>{rows?.length ? (
           <div className="table-wrap"><table className="table"><thead><tr>{HEAD[tab].map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-            <tbody>{q.data.map((x) => <tr key={x.id}>{row(x).map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody></table></div>
-        ) : q.data ? <Empty title="موردی نیست" /> : null}</Card>
+            <tbody>{rows.map((x) => <tr key={x.id}>{row(x).map((c, i) => <td key={i}>{c}</td>)}</tr>)}</tbody></table></div>
+        ) : rows ? <Empty title="موردی نیست" /> : null}</Card>
       </div>
     </Shell>
   );

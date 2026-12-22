@@ -7,7 +7,7 @@ import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { SERIES_FA, SUB_FA, ratePct, type Portfolio, type Subscription } from "@/lib/opportunities";
 
-interface Balances { available: string; reserved_total: string; withdrawal_hold: string; total: string }
+interface Balances { available: string; reserved_total: string; withdrawal_hold: string; guarantee_deposit: string; total: string }
 interface Instructions { payment_id: string; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
 interface Deposit { id: string; amount: string; status: string; source_iban: string | null; received_at?: string; created_at: string }
 interface Withdrawal { id: string; amount: string; status: string; iban?: string; bank_account_id: string; created_at: string; failure_reason?: string | null }
@@ -53,7 +53,7 @@ export default function WalletPage() {
               <span className="t-small t-muted">موجودی قابل استفاده</span>
               <span className="t-display">{bal.data ? toman(bal.data.available) : "—"}</span>
             </div>
-            <KV rows={[["رزرو شده", bal.data ? toman(bal.data.reserved_total) : "—"], ["در حال برداشت", bal.data ? toman(bal.data.withdrawal_hold) : "—"]]} />
+            <KV rows={[["رزرو شده", bal.data ? toman(bal.data.reserved_total) : "—"], ["در حال برداشت", bal.data ? toman(bal.data.withdrawal_hold) : "—"], ...(bal.data && bal.data.guarantee_deposit !== "0" ? [["ودیعه‌ی ضمانت‌نامه‌ها", toman(bal.data.guarantee_deposit)] as [string, string]] : [])]} />
           </div>
         </Card>
         <Tabs tabs={[["deposit", "واریز"], ["withdraw", "برداشت"], ["history", "گردش حساب"], ["investments", "سرمایه‌گذاری‌ها"]]} value={tab} onChange={setTab} />

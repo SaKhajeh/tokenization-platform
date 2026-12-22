@@ -155,7 +155,7 @@ export class ServicesController {
   decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decideInquiry(req, parse(zId, p).id, parse(zDecide, body)); }
 
   @Get("admin/service-requests")
-  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor", "finance_officer", "finance_manager")
   staffRequests() { return this.svc.staffRequests(); }
 
   @Post("admin/orgs/:id/crowdfunding")
@@ -258,7 +258,7 @@ export class WorksheetsController {
   sign(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.signCommitments(req, parse(zId, p).id); }
 
   @Get("admin/service-requests/:id")
-  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor")
+  @StaffOnly("analyst", "technical_expert", "credit_manager", "fund_manager", "compliance_officer", "auditor", "finance_officer", "finance_manager")
   staffGet(@Param() p: unknown) { return this.svc.staffGet(parse(zId, p).id); }
 
   @Get("admin/service-requests/:id/files/:docId/:action")
