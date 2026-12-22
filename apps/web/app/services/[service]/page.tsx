@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Chip, KV, Tracker, fa, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Chip, KV, fa, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
-import { AVAIL_FA, GJOURNEY, INFO, SERVICE_FA, rateText, stepsOf, type Catalog, type ServiceKind, type ServiceRequest } from "@/lib/services";
+import { AVAIL_FA, INFO, SERVICE_FA, rateText, stepsOf, type Catalog, type ServiceKind, type ServiceRequest } from "@/lib/services";
 
 /** One service: what it is for, its cap, the steps, the documents, and the way in (doc 09 S3–S5). */
 export default function ServicePage() {
@@ -51,11 +51,11 @@ export default function ServicePage() {
 
         <Card title="مراحل">
           <ol className="v2-steps">{stepsOf(s).map((x, i) => <li key={x}><span className="step-no">{fa(i + 1)}</span> {x}</li>)}</ol>
-          {isG && <Tracker steps={GJOURNEY} current={0} />}
+          
         </Card>
         <Card title="مدارکی که بعداً لازم است">
           <ul>{info.docs.map((d) => <li key={d}>{d}</li>)}</ul>
-          <p className="t-small t-muted">مدارک پس از تعیین حد اعتباری، در کاربرگ خواسته می‌شود.</p>
+          <p className="t-small t-muted">{s === "debt" ? "چک‌ها پس از تعیین نرخ، یکی‌یکی با تصویر ثبت می‌شوند." : "مدارک پس از تعیین حد اعتباری، در کاربرگ خواسته می‌شود."}</p>
         </Card>
       </div>
     </Shell>

@@ -21,11 +21,11 @@ export default function VpLetters() {
   const can = cap("vp.letters");
   const [tab, setTab] = useState<"todo" | "live" | "all" | "new">("todo");
   const q = useQuery("vp-letters", () => api.get<Row[]>("/admin/vp-letters"));
-  const [f, setF] = useState({ national_id: "", letter_no: "", letter_date: "", service: "growth", amount: "", mode: "limit", improver: false, improver_note: "", doc: "", docName: "" });
+  const [f, setF] = useState({ national_id: "", letter_no: "", letter_date: "", service: "growth", amount: "", mode: "limit", contract: "jo'ale", guarantor: "yes", improver: false, improver_note: "", doc: "", docName: "" });
   const save = useAction(async (idem) => {
     const r = await api.post<{ id: string }>("/admin/vp-letters", {
       national_id: latin(f.national_id).replace(/\D/g, ""), letter_no: f.letter_no.trim(), letter_date: f.letter_date, service: f.service,
-      amount_rials: (BigInt(latin(f.amount).replace(/\D/g, "") || "0") * 10n).toString(), mode: f.mode, improver_required: f.improver, improver_note: f.improver_note.trim() || null, letter_document_id: f.doc,
+      amount_rials: (BigInt(latin(f.amount).replace(/\D/g, "") || "0") * 10n).toString(), mode: f.mode, improver_required: f.improver, improver_note: f.improver_note.trim() || null, letter_document_id: f.doc, contract_type: f.contract, with_guarantor: f.guarantor === "yes",
     }, { idem });
     router.push(`/vp-letters/${r.id}`);
   });
@@ -43,9 +43,13 @@ export default function VpLetters() {
               <TextInput label="شناسه‌ی ملی شرکت" ltr digits value={f.national_id} onValue={(v) => setF({ ...f, national_id: v })} />
               <TextInput label="شماره‌ی نامه" value={f.letter_no} onValue={(v) => setF({ ...f, letter_no: v })} />
               <JalaliDateInput label="تاریخ نامه" value={f.letter_date} onValue={(v) => setF({ ...f, letter_date: v })} />
-              <Select label="خدمت" value={f.service} onValue={(v) => setF({ ...f, service: v })} options={SERVICES.map((s) => [s, SERVICE_FA[s]])} />
+              <Select label="خدمت" value={f.service} onValue={(v) => setF({ ...f, service: v })} options={SERVICES.filter((s) => s !== "internal" && s !== "debt").map((s) => [s, SERVICE_FA[s]])} />
               <TextInput label="مبلغ (تومان)" ltr digits value={f.amount} onValue={(v) => setF({ ...f, amount: v })} />
               <Select label="نوع تأمین طبق نامه" value={f.mode} onValue={(v) => setF({ ...f, mode: v })} options={[["limit", "با حد اعتباری صندوق — فرایند تعیین حد"], ["specified", "با تضامین مشخص — پرونده‌ی کوتاه، بدون حد"]]} />
+              {f.service !== "guarantee" && <>
+                <Select label="نوع قرارداد طبق نامه" value={f.contract} onValue={(v) => setF({ ...f, contract: v })} options={[["jo'ale", "جعاله"], ["qard", "قرض‌الحسنه"]]} />
+                <Select label="ضامن" value={f.guarantor} onValue={(v) => setF({ ...f, guarantor: v })} options={[["yes", "با ضامن"], ["no", "بدون ضامن"]]} />
+              </>}
             </div>
             <Check checked={f.improver} onValue={(v) => setF({ ...f, improver: v })}>بهبوددهنده‌ی اعتباری لازم است (مهلت یک ماه)</Check>
             {f.improver && <TextInput label="شرط بهبوددهنده طبق نامه" value={f.improver_note} onValue={(v) => setF({ ...f, improver_note: v })} placeholder="مثلاً ضمانت بانکی معادل ۳۰٪ مبلغ" />}

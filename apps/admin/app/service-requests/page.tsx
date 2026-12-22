@@ -8,8 +8,8 @@ import { useStaff } from "@/lib/me";
 import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type ServiceKind } from "@/lib/services";
 
 interface Row { id: string; request_no: string | null; service: ServiceKind; status: string; amount_rials: string | null; legal_name: string; updated_at: string }
-const REVIEW = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov"];
-const AFTER = ["commitments", "contract"];
+const REVIEW = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "debt_scoring", "debt_rate", "cheque_review", "fw_check"];
+const AFTER = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue", "commitments", "contract"];
 
 /** Service requests (doc 09 S21–S24): my stage first, then every stage, then the company's side and the closed ones. */
 export default function ServiceRequests() {
@@ -19,13 +19,13 @@ export default function ServiceRequests() {
   const q = useQuery("service-requests", () => api.get<Row[]>("/admin/service-requests"));
   const pick = (r: Row) => tab === "mine" ? !!STAGE_CAP[r.status] && can(STAGE_CAP[r.status])
     : tab === "review" ? REVIEW.includes(r.status) : tab === "after" ? AFTER.includes(r.status)
-    : tab === "company" ? ["limit", "limit_short", "worksheet", "returned"].includes(r.status) : ["completed", "rejected", "cancelled"].includes(r.status);
+    : tab === "company" ? ["limit", "limit_short", "worksheet", "returned", "cheques"].includes(r.status) : ["completed", "rejected", "cancelled"].includes(r.status);
   const rows = q.data?.filter(pick) ?? [];
   return (
     <Shell title="درخواست‌های خدمات">
       <div className="stack">
         <p className="t-small t-muted">نامه‌های امضاشده و کاربرگ‌ها. «کار من» درخواست‌هایی است که مرحله‌ی فعلی‌شان با نقش شماست.</p>
-        <Tabs tabs={[["mine", "کار من"], ["review", "در بررسی صندوق"], ["after", "تعهدات و قرارداد"], ["company", "در دست شرکت"], ["closed", "بسته‌شده"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["mine", "کار من"], ["review", "در بررسی صندوق"], ["after", "قرارداد و پرداخت"], ["company", "در دست شرکت"], ["closed", "بسته‌شده"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={q.error} />
         {q.data && rows.length === 0 && <Empty title="موردی نیست" />}
         {!!rows.length && (

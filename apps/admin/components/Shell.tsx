@@ -24,13 +24,14 @@ const NAV: [string | null, Item[]][] = [
   ["خدمات", [
     ["/inquiries", "استعلام غزال", ["inq.view"]],
     ["/service-requests", "درخواست‌های خدمات", ["sr.view"]],
+    ["/contracts", "قراردادها و دفاتر", ["contract.view"]],
     ["/vp-letters", "معرفی‌نامه‌های معاونت", ["vp.view"]],
     ["/consultations", "مشاوره و تقویم", ["consult.view", "param.calendar"]],
     ["/service-rules", "قواعد و نرخ خدمات", ["param.rules", "param.rates", "param.view"]],
   ]],
   ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["inv.view"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["series.view"]]]],
-  ["مالی", [["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
-  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]],
+  ["مالی", [["/payouts", "پرداخت‌های پس از قرارداد", ["srpay.prepare", "srpay.approve"]], ["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
+  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]], ["/contract-settings", "مشخصات صندوق در قراردادها", ["contract.settings", "contract.draft"]],
     ["/ops", "عملیات و ممیزی", ["chain.ops", "ledger.view", "jobs.run"]],
     ["/access", "کاربران، نقش‌ها و زنجیره‌ها", ["admin.users"]]]],
 ];

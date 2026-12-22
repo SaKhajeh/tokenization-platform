@@ -59,3 +59,9 @@
 .table.perm td:first-child, .table.perm th:first-child { text-align: start; white-space: normal; min-width: 220px; }
 .table.perm td.changed { background: #fff6d6; }
 .stack-sm { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+/* contracts (doc 10) */
+.coll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; margin-top: 6px; }
+.coll-row { display: flex; flex-direction: column; gap: 4px; }
+.slot-row { display: grid; grid-template-columns: minmax(160px, 1.4fr) 1fr 1fr auto; gap: 8px; align-items: start; }
+.slot-row .btn { margin-top: 28px; }
+input[aria-invalid="true"].input { background: var(--warning-100); }

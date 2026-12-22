@@ -5,14 +5,14 @@ import { useApi } from "@tp/client/react";
 import { Button } from "@tp/ui";
 
 /** A staff upload through the given endpoints (presigned PUT + SHA-256), returning the document id. */
-export function StaffUpload({ urlPath, completePath, label = "انتخاب فایل", onUploaded }: { urlPath: string; completePath: string; label?: string; onUploaded: (id: string, f: File) => void }) {
+export function StaffUpload({ urlPath, completePath, label = "انتخاب فایل", accept = ".pdf,.jpg,.jpeg,.png", onUploaded }: { urlPath: string; completePath: string; label?: string; accept?: string; onUploaded: (id: string, f: File) => void }) {
   const api = useApi();
   const ref = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   return (
     <span className="row">
-      <input ref={ref} type="file" hidden accept=".pdf,.jpg,.jpeg,.png" onChange={async (e) => {
+      <input ref={ref} type="file" hidden accept={accept} onChange={async (e) => {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
         setBusy(true); setErr(null);

@@ -1,0 +1,247 @@
+"use client";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
+import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
+import { SOURCE_FA, type CollateralItem, type FieldSource } from "@tp/domain/contracts";
+import { CollateralInput, R, cleanCollateral, collateralText } from "@/components/CommitteeContract";
+import { useStaff } from "@/lib/me";
+
+export interface CField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
+export interface SContract { id: string; contract_no: string; template: string; title: string; role: "main" | "framework"; status: string; version: number; document_id: string | null; collateral: CollateralItem[]; return_note: string | null; prepared_by: string | null; approved_at: string | null; signed_at: string | null; fields: CField[]; versions: { version: number; created_at: string }[]; framework: { id: string; kind: string; ceiling: string; valid_to: string; status: string } | null }
+interface List { status: string; slots: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen: number | null; contracts: SContract[] }
+export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["برای امضای شرکت", "info"], signed: ["امضای دیجیتال شد", "info"], final: ["نهایی", "success"] };
+const ORDER: FieldSource[] = ["party", "manual", "company", "fund", "rows", "request", "calc", "committee", "system"];
+const text = (v: string | string[]) => (Array.isArray(v) ? v.join("، ") : v);
+
+/** Downloads a version's Word file; every download is logged. */
+export function WordLink({ id, version, children }: { id: string; version?: number; children: React.ReactNode }) {
+  const api = useApi();
+  const go = useAction(async () => { const r = await api.get<{ url: string }>(`/admin/contracts/${id}/file${version ? `?version=${version}` : ""}`); window.location.href = r.url; });
+  return <><button type="button" className="linklike" disabled={go.busy} onClick={() => go.run()}>{children}</button><ErrorBanner error={go.error} /></>;
+}
+
+/** The contract builder (doc 10 C7): values by source; the expert fills what the system cannot, then saves a Word version. */
+export function ContractEditor({ c, canEdit, onSaved }: { c: SContract; canEdit: boolean; onSaved: () => void }) {
+  const api = useApi();
+  const [v, setV] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(false);
+  useEffect(() => setV({}), [c.version, c.status]);
+  const edit = canEdit && c.status === "draft";
+  const save = useAction(async (idem) => {
+    if (Object.keys(v).length) await api.put(`/admin/contracts/${c.id}`, { values: v });
+    await api.post(`/admin/contracts/${c.id}/versions`, {}, { idem });
+    onSaved();
+  });
+  const cur = (f: CField) => v[f.label] ?? text(f.value);
+  const missing = c.fields.filter((f) => f.missing && !cur(f).trim());
+  const groups = ORDER.map((s) => [s, c.fields.filter((f) => f.source === s)] as const).filter(([, l]) => l.length);
+  return (
+    <Card title={<div><h2 className="t-h3">{c.title}{c.role === "framework" ? " — قرارداد دفعات" : ""}</h2><span className="t-small t-muted ltr">{c.contract_no}</span></div>}
+      action={<div className="row"><Link className="linklike" href={`/contracts/${c.id}`} target="_blank">متن و چاپ</Link>{c.version > 0 && <WordLink id={c.id}>فایل Word (نسخه‌ی {fa(c.version)})</WordLink>}<Chip tone={CONTRACT_FA[c.status]?.[1]}>{CONTRACT_FA[c.status]?.[0]}</Chip></div>}>
+      <div className="stack">
+        {c.return_note && c.status === "draft" && <Banner tone="danger"><b>برای اصلاح برگشت:</b> {c.return_note}</Banner>}
+        {c.framework && <KV rows={[["سقف قرارداد دفعات", toman(c.framework.ceiling)], ["اعتبار تا", jdate(c.framework.valid_to)]]} />}
+        {c.collateral?.length > 0 && <KV rows={[["وثایق مصوب", c.collateral.map(collateralText).join("، ")]]} />}
+        {edit && (missing.length ? <Banner tone="warning">{fa(missing.length)} فیلد خالی است. اگر موردی در این قرارداد نیست، خط تیره (—) بگذارید.</Banner> : <Banner tone="success">همه‌ی فیلدها پر است.</Banner>)}
+        {groups.map(([s, list]) => {
+          const mine = edit ? list.filter((f) => f.editable) : [], rest = edit ? list.filter((f) => !f.editable) : list;
+          const blank = mine.filter((f) => !cur(f).trim());
+          if (!edit && !open) return null;
+          return (
+            <section key={s} className="ws-section">
+              {(mine.length > 0 || (open && rest.length > 0)) && <div className="row-between"><h3>{SOURCE_FA[s]}</h3>{blank.length > 1 && <Button size="sm" variant="ghost" onClick={() => setV({ ...v, ...Object.fromEntries(blank.map((f) => [f.label, "—"])) })}>خالی‌های این بخش: ندارد (—)</Button>}</div>}
+              {mine.length > 0 && <div className="fieldset-grid">{mine.map((f) => <TextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} aria-invalid={!cur(f).trim() || undefined} hint={f.source === "rows" ? "چند مقدار را با ویرگول جدا کنید" : undefined} />)}</div>}
+              {open && rest.length > 0 && <KV rows={rest.map((f) => [f.label, text(f.value) || "—"])} />}
+            </section>
+          );
+        })}
+        <div className="row">
+          {edit && <Button busy={save.busy} onClick={() => save.run()}>{c.version ? "ذخیره و ساخت نسخه‌ی تازه" : "ذخیره و ساخت نسخه‌ی Word"}</Button>}
+          <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? "بستن مقدارهای خودکار و قفل" : "دیدن مقدارهای خودکار و قفل"}</Button>
+          {c.versions.length > 1 && <span className="t-small t-muted">نسخه‌ها: {c.versions.map((x, i) => <span key={x.version}>{i ? "، " : ""}<WordLink id={c.id} version={x.version}>{fa(x.version)}</WordLink></span>)}</span>}
+        </div>
+        <ErrorBanner error={save.error} />
+      </div>
+    </Card>
+  );
+}
+
+const complete = (cs: SContract[]) => cs.length > 0 && cs.every((c) => c.version > 0 && !c.fields.some((f) => f.missing));
+/** The credit manager's decision on the contracts (never the preparer). */
+export function ContractDecision({ path, preparedByMe, onDone }: { path: string; preparedByMe: boolean; onDone: (m: string) => void }) {
+  const api = useApi();
+  const [note, setNote] = useState("");
+  const go = useAction(async (idem, decision: "approve" | "return") => { await api.post(path, { decision, ...(decision === "return" ? { note: note.trim() } : {}) }, { idem }); onDone(decision === "approve" ? "قرارداد تأیید و برای امضا به شرکت فرستاده شد" : "برای اصلاح برگشت"); });
+  return (
+    <Card title="تأیید قرارداد" highlight>
+      <div className="stack">
+        {preparedByMe ? <Banner tone="warning">این قرارداد را خود شما تهیه کرده‌اید؛ تأیید با همکار دیگری است.</Banner> : <>
+          <p className="t-small t-muted">متن و فایل Word هر قرارداد را بخوانید. با تأیید، همین نسخه بدون تغییر برای امضا به شرکت فرستاده می‌شود.</p>
+          <TextArea label="برای برگشت: چه چیزی باید اصلاح شود؟" rows={2} value={note} onValue={setNote} />
+          <ErrorBanner error={go.error} />
+          <div className="row"><Button busy={go.busy} onClick={() => go.run("approve")}>تأیید و ارسال برای امضا</Button><Button variant="outline" busy={go.busy} disabled={note.trim().length < 3} onClick={() => go.run("return")}>برگشت برای اصلاح</Button></div>
+        </>}
+      </div>
+    </Card>
+  );
+}
+export function InPerson({ path, proposed, when, onDone }: { path: string; proposed: CollateralItem[]; when?: string; onDone: (m: string) => void }) {
+  const api = useApi();
+  const [got, setGot] = useState<CollateralItem[]>(proposed);
+  const go = useAction(async (idem) => { await api.post(path, { received: cleanCollateral(got) }, { idem }); onDone("امضای حضوری ثبت شد"); });
+  return (
+    <Card title="امضای حضوری و تحویل وثایق" highlight>
+      <div className="stack">
+        {when && <Banner tone="info">قرار: {when}</Banner>}
+        <CollateralInput value={got} onValue={setGot} label="آنچه تحویل گرفته شد (در دفتر تضامین ثبت می‌شود)" />
+        <ErrorBanner error={go.error} />
+        <div><Button busy={go.busy} onClick={() => go.run()}>قرارداد امضا و وثایق تحویل شد</Button></div>
+      </div>
+    </Card>
+  );
+}
+
+const HOURS = Array.from({ length: 8 }, (_, i) => `${String(8 + i).padStart(2, "0")}:00`);
+function Slots({ id, onDone }: { id: string; onDone: (m: string) => void }) {
+  const api = useApi();
+  const [place, setPlace] = useState("دفتر صندوق");
+  const [s, setS] = useState([{ date: "", from: "10:00", to: "11:00" }, { date: "", from: "10:00", to: "11:00" }]);
+  const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/slots`, { slots: s, place: place.trim() || null }, { idem }); onDone("زمان‌ها برای شرکت فرستاده شد"); });
+  const upd = (i: number, p: Partial<(typeof s)[0]>) => setS(s.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  return (
+    <Card title="پیشنهاد زمان امضای حضوری" highlight>
+      <div className="stack">
+        <p className="t-small t-muted">۲ تا ۴ زمان در روزهای کاری آینده (نه پنجشنبه، جمعه و تعطیلات صندوق)؛ شرکت یکی را انتخاب می‌کند.</p>
+        <TextInput label="محل" value={place} onValue={setPlace} />
+        {s.map((x, i) => (
+          <div key={i} className="slot-row">
+            <JalaliDateInput label={`تاریخ ${fa(i + 1)}`} value={x.date} onValue={(v) => upd(i, { date: v })} />
+            <Select label="از" value={x.from} options={HOURS.slice(0, -1).map((h) => [h, fa(h)])} onValue={(v) => upd(i, { from: v, to: x.to > v ? x.to : HOURS[HOURS.indexOf(v) + 1] })} />
+            <Select label="تا" value={x.to} options={HOURS.filter((h) => h > x.from).map((h) => [h, fa(h)])} onValue={(v) => upd(i, { to: v })} />
+            {s.length > 2 && <Button size="sm" variant="ghost" onClick={() => setS(s.filter((_, j) => j !== i))}>حذف</Button>}
+          </div>
+        ))}
+        {s.length < 4 && <div><Button size="sm" variant="outline" onClick={() => setS([...s, { date: "", from: "10:00", to: "11:00" }])}>افزودن زمان</Button></div>}
+        <ErrorBanner error={go.error} />
+        <div><Button busy={go.busy} disabled={s.some((x) => !x.date)} onClick={() => go.run()}>ارسال زمان‌ها به شرکت</Button></div>
+      </div>
+    </Card>
+  );
+}
+
+const PAYOUT_FA: Record<string, [string, "warning" | "info" | "success" | "danger" | "neutral"]> = { prepared: ["در انتظار تأیید مالی", "warning"], approved: ["آماده‌ی ارسال", "warning"], sent: ["در راه بانک", "info"], completed: ["پرداخت شد", "success"], failed: ["ناموفق", "danger"], cancelled: ["لغو شد", "neutral"] };
+export interface Payout { id: string; request_id: string; request_no?: string; org_name?: string; amount: string; iban: string; status: string; prepared_by: string; failure: string | null; created_at: string }
+/** The payout orders with each person's action: finance manager approves (not the preparer), finance officer sends. */
+export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: () => void; link?: boolean }) {
+  const api = useApi();
+  const stepUp = useStepUp();
+  const { me, can } = useStaff();
+  const act = useAction(async (idem, p: Payout, a: "approve" | "send" | "cancel") => {
+    if (a === "cancel") await api.post(`/admin/service-payouts/${p.id}/cancel`, { reason: "لغو توسط واحد مالی" }, { idem });
+    else await stepUp("POST", `/admin/service-payouts/${p.id}/${a}`, {}, { idem, title: a === "approve" ? "تأیید دستور پرداخت" : "ارسال به بانک", summary: <span>{toman(p.amount)} به <span className="ltr">{p.iban}</span></span> });
+    reload();
+  });
+  return (<>
+    <ErrorBanner error={act.error} />
+    <div className="table-wrap"><table className="table">
+      <thead><tr>{link && <><th>درخواست</th><th>شرکت</th></>}<th>مبلغ</th><th>به حساب</th><th>زمان</th><th>وضعیت</th><th /></tr></thead>
+      <tbody>{rows.map((p) => (
+        <tr key={p.id}>
+          {link && <><td className="ltr"><Link href={`/service-requests/${p.request_id}`}>{p.request_no}</Link></td><td>{p.org_name}</td></>}
+          <td className="num">{toman(p.amount)}</td><td className="ltr">{p.iban}</td><td>{jdatetime(p.created_at)}</td>
+          <td><Chip tone={PAYOUT_FA[p.status]?.[1]}>{PAYOUT_FA[p.status]?.[0]}</Chip>{p.failure && <div className="t-small field-error">{p.failure}</div>}</td>
+          <td><div className="row">
+            {p.status === "prepared" && can("srpay.approve") && (p.prepared_by === me?.id ? <span className="t-small t-muted">تأیید با همکار دیگر</span> : <Button size="sm" busy={act.busy} onClick={() => act.run(p, "approve")}>تأیید</Button>)}
+            {p.status === "approved" && can("srpay.prepare") && <Button size="sm" busy={act.busy} onClick={() => act.run(p, "send")}>ارسال به بانک</Button>}
+            {["prepared", "approved"].includes(p.status) && can("srpay.prepare") && <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(p, "cancel")}>لغو</Button>}
+          </div></td>
+        </tr>
+      ))}</tbody>
+    </table></div>
+  </>);
+}
+function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (m: string) => void }) {
+  const api = useApi();
+  const { can } = useStaff();
+  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; accounts: { id: string; iban: string; bank_name: string | null }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
+  const [acc, setAcc] = useState("");
+  const [amt, setAmt] = useState("");
+  const x = q.data;
+  useEffect(() => { if (x) { setAcc((a) => a || x.accounts[0]?.id || ""); setAmt((a) => a || (BigInt(x.suggested) / 10n).toString()); } }, [x]);
+  const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/payouts`, { bank_account_id: acc, ...(x!.fixed ? {} : { amount: R(amt) }) }, { idem }); q.reload(); onDone("دستور پرداخت برای تأیید مدیر مالی فرستاده شد"); });
+  if (!x) return <ErrorBanner error={q.error} />;
+  if (status !== "payout" && !x.payouts.length) return null;
+  const open = x.payouts.some((p) => ["prepared", "approved", "sent"].includes(p.status));
+  return (
+    <Card title={x.fixed ? "پرداخت بهای خرید دین" : "پرداخت مرحله‌ی اول"} highlight={status === "payout"}>
+      <div className="stack">
+        {x.payouts.length > 0 && <PayoutTable rows={x.payouts} reload={() => { q.reload(); onDone("انجام شد"); }} />}
+        {status === "payout" && !open && can("srpay.prepare") && (x.accounts.length ? <>
+          <div className="fieldset-grid">
+            <Select label="حساب تأییدشده‌ی شرکت" value={acc} onValue={setAcc} options={x.accounts.map((a) => [a.id, `${a.iban}${a.bank_name ? ` — ${a.bank_name}` : ""}`])} />
+            {x.fixed ? <TextInput label="مبلغ طبق قرارداد" value={toman(x.due)} onValue={() => {}} disabled /> : <TextInput label="مبلغ (تومان)" ltr digits value={amt} onValue={setAmt} hint={`حداکثر ${toman(x.due)}`} error={R(amt) && BigInt(R(amt)) > BigInt(x.due) ? "بیش از مبلغ مصوب است." : undefined} />}
+          </div>
+          <ErrorBanner error={go.error} />
+          <div><Button busy={go.busy} disabled={!acc || (!x.fixed && (!R(amt) || BigInt(R(amt)) > BigInt(x.due)))} onClick={() => go.run()}>ثبت دستور پرداخت</Button></div>
+        </> : <Banner tone="warning">شرکت حساب بانکی تأییدشده ندارد؛ پس از تأیید حساب، پرداخت ممکن است.</Banner>)}
+        {status === "payout" && !open && !can("srpay.prepare") && <p className="t-muted">دستور پرداخت را کارشناس مالی ثبت می‌کند.</p>}
+      </div>
+    </Card>
+  );
+}
+
+/** Everything after the committee for one request, with the current person's step on top (doc 10 C7–C11). */
+export function ContractDesk({ id, status, service, onDone }: { id: string; status: string; service: string; onDone: (m: string) => void }) {
+  const api = useApi();
+  const stepUp = useStepUp();
+  const { me, can } = useStaff();
+  const q = useQuery(`contracts:${id}:${status}`, () => api.get<List>(`/admin/service-requests/${id}/contracts`));
+  const [gno, setGno] = useState("");
+  const done = (m: string) => { q.reload(); onDone(m); };
+  const submit = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/contracts/submit`, {}, { idem }); done("برای تأیید مدیر اعتبارات فرستاده شد"); });
+  const activate = useAction(async (idem, f: string) => { await stepUp("POST", `/admin/frameworks/${f}/activate`, {}, { idem, title: "فعال‌سازی قرارداد دفعات" }); done("قرارداد دفعات فعال شد"); });
+  const issue = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/guarantee/issue`, { guarantee_no: gno.trim() }, { idem }); done("ضمانت‌نامه صادر شد"); });
+  const x = q.data;
+  if (!x) return <ErrorBanner error={q.error} />;
+  const cs = x.contracts;
+  const fw = cs.find((c) => c.framework)?.framework;
+  const chosen = x.slots && x.slot_chosen !== null ? x.slots.items[x.slot_chosen] : null;
+  const draft = can("contract.draft");
+  const WAIT: Record<string, string> = { signing: "منتظر امضای دیجیتال شرکت", slot_pick: "منتظر انتخاب زمان توسط شرکت", deposit: "منتظر پرداخت ودیعه و کارمزد توسط شرکت" };
+  return (
+    <>
+      {WAIT[status] && <Banner tone="info">{WAIT[status]}{status === "slot_pick" && x.slots ? `: ${x.slots.items.map((s) => `${jdate(s.date)} ساعت ${fa(s.from)}`).join("، ")}` : ""}</Banner>}
+      {status === "contract_draft" && draft && (
+        <Card title="تنظیم قرارداد" highlight>
+          <p className="t-small t-muted">فیلدهای خالی هر قرارداد را پر کنید، نسخه‌ی Word بسازید و برای تأیید مدیر اعتبارات بفرستید.</p>
+          <ErrorBanner error={submit.error} />
+          <Button busy={submit.busy} disabled={!complete(cs)} onClick={() => submit.run()}>ارسال برای تأیید</Button>
+          {!complete(cs) && <p className="t-small t-muted">هر قرارداد باید کامل باشد و دست‌کم یک نسخه داشته باشد.</p>}
+        </Card>
+      )}
+      {status === "contract_review" && can("contract.approve") && <ContractDecision path={`/admin/service-requests/${id}/contracts/decision`} preparedByMe={cs.some((c) => c.prepared_by === me?.id)} onDone={done} />}
+      {status === "slots" && draft && <Slots id={id} onDone={done} />}
+      {status === "in_person" && draft && <InPerson path={`/admin/service-requests/${id}/in-person`} proposed={cs[0]?.collateral ?? []} when={chosen ? `${jdate(chosen.date)}، ساعت ${fa(chosen.from)} تا ${fa(chosen.to)}${x.slots?.place ? ` — ${x.slots.place}` : ""}` : undefined} onDone={done} />}
+      {status === "activation" && fw && (
+        <Card title="فعال‌سازی قرارداد دفعات" highlight>
+          <KV rows={[["نوع", fw.kind === "services" ? "خدمات مالی به دفعات" : "ضمانت‌نامه به دفعات"], ["سقف", toman(fw.ceiling)], ["اعتبار تا", jdate(fw.valid_to)]]} />
+          <ErrorBanner error={activate.error} />
+          {can("contract.activate") ? <div style={{ marginTop: 12 }}><Button busy={activate.busy} onClick={() => activate.run(fw.id)}>فعال‌سازی با رمز یکبارمصرف</Button></div> : <p className="t-muted">فعال‌سازی با مدیر صندوق است.</p>}
+        </Card>
+      )}
+      {status === "issue" && draft && (
+        <Card title="صدور ضمانت‌نامه" highlight>
+          <div className="stack">
+            <p className="t-small t-muted">شرکت ودیعه و کارمزد را پرداخته است.</p>
+            <TextInput label="شماره‌ی ضمانت‌نامه" ltr value={gno} onValue={setGno} />
+            <ErrorBanner error={issue.error} />
+            <div><Button busy={issue.busy} disabled={gno.trim().length < 2} onClick={() => issue.run()}>ثبت صدور</Button></div>
+          </div>
+        </Card>
+      )}
+      {service !== "guarantee" && ["payout", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
+      {cs.map((c) => <ContractEditor key={c.id} c={c} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}
+    </>
+  );
+}

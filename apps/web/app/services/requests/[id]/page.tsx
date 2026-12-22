@@ -7,6 +7,8 @@ import { Banner, Button, Card, Check, Chip, KV, TextInput, fa, jdate, jdatetime,
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { Worksheet, WORKSHEET_STATUSES } from "@/components/Worksheet";
+import { ContractSteps } from "@/components/ContractSteps";
+import { DebtPurchase } from "@/components/DebtPurchase";
 import { COLLATERAL_FA, REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
 
 const TOMAN = 10n;
@@ -75,7 +77,7 @@ export default function RequestPage() {
             <div className="stack">
               <TextInput label="موضوع طرح یا درخواست" value={subject} onValue={setSubject} />
               <TextInput label="مبلغ درخواستی (تومان)" digits value={amount} onValue={setAmount}
-                hint={max ? `سقف برای شما: ${tomanShort(max)}${row?.cap && d.service !== "guarantee" ? ` · بیش از ${tomanShort(row.cap.free)} با مصوبه‌ی کمیته‌ی نوآوری` : ""}` : undefined}
+                hint={d.service === "debt" ? "جمع مبلغ اسمی چک‌هایی که می‌خواهید بفروشید؛ مشخصات و تصویر هر چک پس از تعیین نرخ گرفته می‌شود." : max ? `سقف برای شما: ${tomanShort(max)}${row?.cap && d.service !== "guarantee" ? ` · بیش از ${tomanShort(row.cap.free)} با مصوبه‌ی کمیته‌ی نوآوری` : ""}` : undefined}
                 error={over ? "مبلغ از سقف این خدمت بیشتر است." : undefined} />
               <div>
                 <div className="t-small" style={{ marginBottom: 6 }}>وثایقی که می‌توانید ارائه کنید</div>
@@ -116,7 +118,11 @@ export default function RequestPage() {
             ) : <div className="t-small">انتخاب با مدیر یا تأییدکننده‌ی شرکت است.</div>}
           </Banner>
         )}
-        {WORKSHEET_STATUSES.includes(d.status) && <Worksheet id={d.id} />}
+        <ContractSteps d={d} reload={() => { r.reload(); cat.reload(); }} />
+        {d.status === "fw_check" && <Banner tone="info">کارشناس صندوق مبلغ را با مانده‌ی سقف قرارداد دفعات و حد اعتباری شما می‌سنجد؛ سپس ودیعه و کارمزد را می‌پردازید.</Banner>}
+        {d.service === "debt" && !["letter", "limit", "limit_short", "cancelled"].includes(d.status) && <DebtPurchase d={d} reload={() => { r.reload(); cat.reload(); }} />}
+        {d.service === "debt" && d.status === "rejected" && <Banner tone="danger">درخواست پذیرفته نشد؛ دلیل در اعلان‌ها آمده است.</Banner>}
+        {d.service !== "debt" && WORKSHEET_STATUSES.includes(d.status) && <Worksheet key={d.status} id={d.id} />}
 
         {d.events && d.events.length > 0 && (
           <Card title="سابقه">

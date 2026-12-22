@@ -13,7 +13,7 @@ export interface Inquiry {
 export type Availability = "inquiry_needed" | "waiting" | "open" | "closed" | "not_eligible";
 export interface ServiceRow { service: ServiceKind; status: Availability; max_rials?: string | null; note?: string | null; cap: { free: string; max: string } | null; request: { id: string; status: string; request_no: string | null } | null }
 export interface Catalog { sales_last_year: string | null; sales_band: 1 | 2 | 3 | null; inquiry: Inquiry | null; services: ServiceRow[]; rates?: { version: number; bps: Record<ServiceKind, number> }; rules: { band1: string; band2: string; midExcluded: string[]; caps: Record<string, { free: string; max: string }> } }
-export interface ServiceRequest { id: string; request_no: string | null; service: ServiceKind; status: string; subject: string; amount_rials: string | null; collateral_offered: string[]; signed_at: string | null; limit_capacity: string | null; created_at: string; updated_at: string; events?: { from_status: string | null; to_status: string; at: string }[] }
+export interface ServiceRequest { id: string; request_no: string | null; service: ServiceKind; status: string; subject: string; amount_rials: string | null; collateral_offered: string[]; signed_at: string | null; limit_capacity: string | null; approved_amount?: string | null; slots?: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen?: number | null; slot_at?: string | null; framework_id?: string | null; vp_letter?: boolean; created_at: string; updated_at: string; events?: { from_status: string | null; to_status: string; at: string }[] }
 
 export const FACILITIES: ServiceKind[] = ["prototype", "preindustrial", "industrial", "growth", "contract", "leasing", "istisna"];
 export const COLLATERAL_FA: Record<string, string> = { cheque: "چک", promissory: "سفته", property: "وثیقه‌ی ملکی (سند)", bank_guarantee: "ضمانت‌نامه‌ی بانکی", securities: "سهام یا اوراق بهادار" };
@@ -26,9 +26,18 @@ export const REQUEST_FA: Record<string, [string, string]> = {
   submitted: ["ارسال شد", "info"], screening: ["غربالگری", "info"], returned: ["نیاز به رفع نقص", "danger"], limitcheck: ["بررسی حد طرح", "info"],
   visit: ["بازدید", "info"], predefense: ["پیش‌دفاع", "warning"], committee: ["کمیته", "info"], innov: ["تأییدیه‌ی صندوق نوآوری", "warning"],
   commitments: ["امضای تعهدات", "warning"], contract: ["قرارداد — پیگیری حضوری", "success"], completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
+  // debt purchase, the contract steps, payment and guarantees (doc 10)
+  debt_scoring: ["امتیازدهی صندوق", "info"], debt_rate: ["تعیین نرخ", "info"], cheques: ["چک‌ها را ثبت کنید", "warning"], cheque_review: ["بررسی چک‌ها", "info"],
+  contract_draft: ["تهیه‌ی قرارداد", "info"], contract_review: ["تأیید قرارداد در صندوق", "info"], signing: ["قرارداد آماده‌ی امضاست", "warning"], slots: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان امضا را انتخاب کنید", "warning"],
+  in_person: ["امضای حضوری", "info"], activation: ["فعال‌سازی قرارداد دفعات", "info"], payout: ["پرداخت", "info"], deposit: ["ودیعه و کارمزد را بپردازید", "warning"], issue: ["صدور ضمانت‌نامه", "info"], fw_check: ["بررسی سقف قرارداد دفعات", "info"],
 };
-export const JOURNEY = ["درخواست بررسی", "بررسی غزال و باز شدن خدمات", "نامه‌ی درخواست", "تعیین حد اعتباری", "تکمیل کاربرگ", "بررسی، کمیته و قرارداد"];
-export const GJOURNEY = ["نامه‌ی درخواست", "تعیین حد اعتباری", "فرم ضمانت‌نامه و مدارک", "بررسی و کمیته", "صدور ضمانت‌نامه"];
+/** What waits for the company, with the words of its one next step. */
+export const COMPANY_TURN: Record<string, { title: string; label: string }> = {
+  signing: { title: "قرارداد آماده‌ی امضای شماست", label: "خواندن و امضا" }, slot_pick: { title: "زمان امضای حضوری را انتخاب کنید", label: "انتخاب زمان" },
+  cheques: { title: "چک‌های خرید دین را ثبت کنید", label: "ثبت چک‌ها" }, deposit: { title: "ودیعه و کارمزد ضمانت‌نامه را بپردازید", label: "پرداخت از کیف پول" },
+};
+export const JOURNEY = ["درخواست بررسی", "بررسی غزال و باز شدن خدمات", "نامه‌ی درخواست", "تعیین حد اعتباری", "تکمیل کاربرگ", "بررسی و کمیته", "قرارداد، امضا و پرداخت"];
+export const GJOURNEY = ["نامه‌ی درخواست", "تعیین حد اعتباری", "فرم ضمانت‌نامه و مدارک", "بررسی و کمیته", "قرارداد و امضا", "ودیعه و صدور ضمانت‌نامه"];
 
 /** What each service is for and what it asks for (from the fund's forms; the simulator approved on 2026-12-07). */
 export const INFO: Record<ServiceKind, { need: string; fit: string; docs: string[] }> = {
@@ -46,7 +55,7 @@ export const INFO: Record<ServiceKind, { need: string; fit: string; docs: string
     docs: ["پیش‌فاکتور یا قرارداد فروش", "تصویر محصول با شماره‌ی سریال", "جدول قیمت‌گذاری محصول", "جداول هزینه‌کرد", "تصویر محل فعالیت خریدار"] },
   istisna: { need: "خریدار ساخت محصولی را سفارش داده و ساخت آن باید تکمیل شود", fit: "برای تأمین مالی خریدار در تکمیل ساخت محصول سفارشی؛ پرداخت مرحله‌ای طبق برنامه‌ی ساخت و نظارت. فروشنده و خریدار هر دو حد اعتباری لازم دارند.",
     docs: ["پیش‌فاکتور یا قرارداد", "تصویر محصول در جریان ساخت", "برنامه‌ی اجرایی ساخت", "جدول قیمت‌گذاری", "برنامه‌ی نظارتی", "تصویر محل فعالیت خریدار"] },
-  internal: { need: "برای طرحم تسهیلات از منابع خود صندوق می‌خواهم", fit: "تسهیلات داخلی صندوق (جعاله، مشارکت مدنی، فروش اقساطی یا قرض‌الحسنه) برای همه‌ی شرکت‌ها؛ با کاربرگ عمومی، بدون استعلام غزال.",
+  internal: { need: "برای طرحم تسهیلات از منابع خود صندوق می‌خواهم", fit: "تسهیلات داخلی صندوق (جعاله، مشارکت مدنی، فروش اقساطی یا قرض‌الحسنه) با کاربرگ عمومی و بدون استعلام غزال.",
     docs: ["جداول هزینه‌کرد با پیش‌فاکتورها", "برنامه‌ی اجرای طرح", "تصویر محل اجرای طرح"] },
   debt: { need: "چک‌های مدت‌دار مشتریانم را دارم و نقدینگی می‌خواهم", fit: "صندوق چک‌های تجاری صیادی مشتریان شما را به نرخ تنزیل ماهانه می‌خرد؛ مبلغ اسمی از سقف تسهیلات حد اعتباری کم می‌شود.",
     docs: ["تصویر چک‌های صیادی و ثبت در سامانه‌ی صیاد", "فاکتور یا قرارداد فروش مرتبط با هر چک"] },
@@ -55,18 +64,22 @@ export const INFO: Record<ServiceKind, { need: string; fit: string; docs: string
 };
 
 export function stepsOf(s: ServiceKind): string[] {
-  if (s === "guarantee") return ["نامه‌ی درخواست: مبلغ و وثایق قابل ارائه (بدون استعلام غزال)", "تعیین حد اعتباری (یک بار برای شرکت)", "فرم ضمانت‌نامه و مدارک", "بررسی کارشناس و کمیته: مبلغ مصوب و وثایق", "صدور ضمانت‌نامه — پیگیری حضوری کارشناسان"];
+  if (s === "guarantee") return ["نامه‌ی درخواست: مبلغ و وثایق قابل ارائه (بدون استعلام غزال)", "تعیین حد اعتباری (یک بار برای شرکت)", "فرم ضمانت‌نامه و مدارک", "بررسی کارشناس و کمیته: مبلغ مصوب و وثایق", "قرارداد: امضای دیجیتال، سپس امضای حضوری در زمانی که انتخاب می‌کنید", "پرداخت ودیعه و کارمزد از کیف پول و صدور ضمانت‌نامه"];
+  if (s === "debt") return ["نامه‌ی درخواست: جمع مبلغ اسمی چک‌ها", "تعیین حد اعتباری (یک بار برای شرکت)", "امتیازدهی و کمیته: سقف خرید و مدت", "تعیین نرخ ماهانه", "ثبت چک‌ها و تصویر آن‌ها؛ کارشناس هر چک را بررسی می‌کند", "قرارداد: امضای دیجیتال، سپس امضای حضوری و تحویل چک‌ها", "پرداخت بهای چک‌ها به حساب شما"];
+  if (s === "internal") return ["نامه‌ی درخواست: مبلغ و وثایق قابل ارائه", "تعیین حد اعتباری (یک بار برای شرکت)", "کاربرگ عمومی: طرح، هزینه‌ها و مدارک", "بررسی کارشناسی، بازدید و کمیته", "قرارداد: امضای دیجیتال، سپس امضای حضوری", "پرداخت مرحله‌ی اول به حساب شما"];
   return ["درخواست بررسی غزال و تعیین خدمات قابل دریافت (یک بار)", "نامه‌ی درخواست: مبلغ و وثایق قابل ارائه", s === "leasing" || s === "istisna" ? "حد اعتباری فروشنده (شما) و خریدار" : "تعیین حد اعتباری (یک بار برای شرکت)",
-    "تکمیل کاربرگ و مدارک", "بررسی کارشناسی و بازدید", "کمیته: مبلغ مصوب و وثایق", "قرارداد و پرداخت — پیگیری حضوری کارشناسان"];
+    "تکمیل کاربرگ و مدارک", "بررسی کارشناسی و بازدید", "کمیته: مبلغ مصوب و وثایق", "قرارداد: امضای دیجیتال، سپس امضای حضوری", "پرداخت مرحله‌ی اول به حساب شما"];
 }
 
 /** Where the facilities journey stands (0-based index into JOURNEY). */
 export function journeyAt(cat: Catalog | null | undefined, requests: ServiceRequest[] | null | undefined): number {
   if (!cat?.inquiry) return 0;
-  const decided = cat.services.some((s) => s.service !== "guarantee" && (s.status === "open" || s.status === "closed"));
+  const decided = cat.services.some((s) => FACILITIES.includes(s.service) && (s.status === "open" || s.status === "closed"));
   if (!decided) return 1;
-  const rs = (requests ?? []).filter((r) => r.service !== "guarantee" && r.status !== "cancelled");
-  if (rs.some((r) => r.status === "worksheet")) return 4;
+  const rs = (requests ?? []).filter((r) => FACILITIES.includes(r.service) && r.status !== "cancelled");
+  if (rs.some((r) => ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "commitments", "contract"].includes(r.status))) return 6;
+  if (rs.some((r) => ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov"].includes(r.status))) return 5;
+  if (rs.some((r) => r.status === "worksheet" || r.status === "returned")) return 4;
   if (rs.some((r) => r.status === "limit" || r.status === "limit_short")) return 3;
   return 2;
 }
@@ -80,5 +93,5 @@ export const PROVINCES = ["تهران", "البرز", "اصفهان", "خراس�
 export function rateText(s: ServiceKind, bps: number | undefined): string | null {
   if (bps === undefined) return null;
   const p = `${(bps / 100).toLocaleString("fa-IR")}٪`;
-  return s === "prototype" ? `کارمزد ${p}` : s === "guarantee" ? `کارمزد ${p} سالانه` : `نرخ سود ${p}`;
+  return s === "prototype" ? `کارمزد ${p}` : s === "guarantee" ? `کارمزد ${p} سالانه` : s === "debt" ? `نرخ تنزیل ${p} ماهانه` : `نرخ سود ${p}`;
 }
