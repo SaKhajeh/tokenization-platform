@@ -313,6 +313,7 @@ export class ServicesService {
     return {
       id: r.id, request_no: r.request_no, service: r.service, status: r.status, subject: r.subject, amount_rials: r.amount_rials === null ? null : String(r.amount_rials),
       collateral_offered: r.collateral_offered, signed_at: r.signed_at, limit_capacity: r.limit_capacity === null ? null : String(r.limit_capacity), created_at: r.created_at, updated_at: r.updated_at,
+      slots: r.slots ?? null, slot_chosen: r.slot_chosen ?? null, slot_at: r.slot_at ?? null, approved_amount: r.approved_amount == null ? null : String(r.approved_amount), framework_id: r.framework_id ?? null, vp_letter: !!r.vp_letter_id,
     };
   }
 

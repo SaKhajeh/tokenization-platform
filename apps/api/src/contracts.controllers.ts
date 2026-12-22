@@ -68,6 +68,60 @@ export class ContractsController {
   @StaffOnly(...CONTRACT_STAFF)
   preview(@Param() p: unknown) { return this.svc.staffPreview(parse(zId, p).id); }
 
+  /** The Word file of a saved version (the latest by default). */
+  @Get("admin/contracts/:id/file")
+  @StaffOnly(...CONTRACT_STAFF)
+  file(@Req() req: AppRequest, @Param() p: unknown, @Query() qs: unknown) {
+    return this.svc.staffFile(req, parse(zId, p).id, parse(z.object({ version: z.coerce.number().int().positive().optional() }), qs).version);
+  }
+
+  /** What the committee's form needs for a request: templates and their numbers, defaults, the active multiple-use contract. */
+  @Get("admin/service-requests/:id/contract-options")
+  @StaffOnly(...CONTRACT_STAFF)
+  options(@Param() p: unknown) { return this.svc.options(parse(zId, p).id); }
+
+  // a crowdfunding application's contract (C1)
+  @Get("admin/applications/:id/contract")
+  @StaffOnly(...CONTRACT_STAFF)
+  appGet(@Param() p: unknown) { return this.svc.appGet(parse(zId, p).id); }
+
+  @Post("admin/applications/:id/contract")
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  appCreate(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ values: zValues.optional(), collateral: zCollateral.optional() }), body);
+    return this.svc.appCreate(req, parse(zId, p).id, b as any);
+  }
+
+  @Post("admin/applications/:id/contract/submit")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  appSubmit(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.appSubmit(req, parse(zId, p).id); }
+
+  @Post("admin/applications/:id/contract/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  appDecide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.appDecide(req, parse(zId, p).id, parse(z.object({ decision: z.enum(["approve", "return"]), note: z.string().trim().max(2000).nullish() }), body));
+  }
+
+  @Post("admin/applications/:id/contract/in-person")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  appInPerson(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.appInPerson(req, parse(zId, p).id, parse(z.object({ received: zCollateral }), body).received as any);
+  }
+
+  @Post("applications/:id/contract/sign")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  appSign(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.appSign(req, parse(zId, p).id); }
+
   @Post("admin/service-requests/:id/contracts/submit")
   @HttpCode(200)
   @StaffOnly("analyst")

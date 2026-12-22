@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, signedLetter } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, signedLetter, contractInput } from "./helpers.js";
 
 let t: TestApp;
 let co: Session, an: Session, fm: Session, cm: Session;
@@ -83,7 +83,7 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     // committee: approved amount ≤ request; the collateral and commitments; deducted from the limit
     expect((await staffPost(an, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(1) })).status).toBe(403);
     expect((await staffPost(fm, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(2) })).body.error.code).toBe("APPROVED_ABOVE_REQUEST");
-    await staffPost(fm, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: String(BigInt(B(1)) - 1_000_000_000n), collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] }).expect(200);
+    await staffPost(fm, a.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: String(BigInt(B(1)) - 1_000_000_000n), contract: await contractInput(t, fm, a.id, B(1)), collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] }).expect(200);
     const view = (await t.http.get(`${V}/service-requests/${a.id}/worksheet`).set(a.admin.auth).set(a.org).expect(200)).body;
     expect(view.status).toBe("contract_draft"); // doc 10 C4: the contract tail follows the committee
     expect(view.outcome.committee).toMatchObject({ decision: "approve", collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] });
@@ -156,7 +156,7 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     expect((await staffPost(an, r.id, "visit", { visit_date: today(), findings: "خط تولید فعال است." }).expect(200)).body.status).toBe("predefense");
     await staffPost(an, r.id, "predefense", { outcome: "pass", meeting_on: today() }).expect(200);
     // 3 bn toman > the free cap of working capital (2 bn) → the Innovation Fund's approval
-    await staffPost(fm, r.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(3), collateral: ["وثیقه‌ی ملکی درجه ۱"], commitments: ["گزارش ماهانه‌ی مصرف"] }).expect(200);
+    await staffPost(fm, r.id, "committee", { decision: "approve", meeting_on: today(), approved_amount: B(3), contract: await contractInput(t, fm, r.id, B(1)), collateral: ["وثیقه‌ی ملکی درجه ۱"], commitments: ["گزارش ماهانه‌ی مصرف"] }).expect(200);
     expect((await t.http.get(`${V}/service-requests/${r.id}/worksheet`).set(a.admin.auth).set(a.org)).body.status).toBe("innov");
     await staffPost(cm, r.id, "innov", { approved: true, letter_no: "ص ن/۱۴۰۵/۱۲۳" }).expect(200);
     expect((await t.http.get(`${V}/service-requests/${r.id}/worksheet`).set(a.admin.auth).set(a.org)).body.status).toBe("contract_draft");

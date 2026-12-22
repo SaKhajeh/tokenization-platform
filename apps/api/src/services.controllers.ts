@@ -314,7 +314,7 @@ export class WorksheetsController {
     return this.svc.committee(req, parse(zId, p).id, parse(z.object({
       decision: z.enum(["approve", "reject"]), meeting_on: zDate, approved_amount: zRial.optional(), collateral: z.array(zText(2, 200)).max(10).optional(),
       commitments: z.array(zText(3, 500)).max(20).optional(), conditions: z.string().trim().max(2000).nullish(), note: z.string().trim().max(2000).nullish(),
-      contract: zContractInput.optional(), framework: zFrameworkInput.optional(),
+      contract: zContractInput.optional(), framework: zFrameworkInput.optional(), use_framework: z.boolean().optional(),
     }), body) as any);
   }
 

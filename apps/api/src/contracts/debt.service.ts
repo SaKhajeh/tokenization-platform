@@ -60,7 +60,8 @@ export class DebtService {
       if (c.status === "ok") { face += big(c.amount); price += p?.price ?? 0n; }
       return { ...this.view(c), days, price: p ? p.price.toString() : null };
     });
-    return { terms: r.debt ?? null, approved_amount: r.approved_amount ? String(r.approved_amount) : null, cheques: items, approved_face: face.toString(), approved_price: price.toString() };
+    const signed = (await q.query(`select terms from contracts where request_id = $1 and status in ('review','published','signed','final') and terms is not null limit 1`, [r.id])).rows[0]?.terms ?? null;
+    return { contract: signed, terms: r.debt ? { ceiling: r.debt.ceiling, max_months: r.debt.max_months, valid_to: r.debt.valid_to, rate_bps: r.debt.rate_bps ?? null } : null, approved_amount: r.approved_amount ? String(r.approved_amount) : null, cheques: items, approved_face: face.toString(), approved_price: price.toString() };
   }
 
   async companyGet(req: AppRequest, requestId: string) {
@@ -71,7 +72,7 @@ export class DebtService {
   async staffGet(requestId: string) {
     const r = (await this.db.query(`select * from service_requests where id = $1 and service = 'debt'`, [requestId])).rows[0];
     if (!r) throw Errors.notFound("Service request");
-    return { status: r.status, ...(await this.summary(this.db, r)) };
+    return { status: r.status, note: r.debt?.note ?? null, letter_amount: String(r.amount_rials), ...(await this.summary(this.db, r)) };
   }
 
   /** The expert's scoring: the ceiling, the longest maturity and how long the terms are valid. */

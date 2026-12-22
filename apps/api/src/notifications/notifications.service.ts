@@ -90,7 +90,7 @@ export const TEMPLATES = {
   "service.inquiry_done": { title: "خدمات قابل دریافت شما مشخص شد", sms: true, link: () => "/services/inquiry", body: (p) => `صندوق اطلاعات شرکت را بررسی کرد؛ ${p.n} خدمت برای شما باز شد.` },
   "service.inquiry_declined": { title: "نتیجه‌ی بررسی غزال", sms: true, link: () => "/services/inquiry", body: (p) => `در حال حاضر خدمتی برای شرکت باز نشد. ${p.message}` },
   "service.debt_scoring": { title: "حد اعتباری با درخواست خرید دین می‌خواند", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست ${p.no} برای امتیازدهی به کارشناس صندوق رفت.` },
-  "contract.published": { title: "قرارداد آماده‌ی امضاست", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `قرارداد درخواست ${p.no} تأیید شد؛ پس از مطالعه، آن را امضا کنید.` },
+  "contract.published": { title: "قرارداد آماده‌ی امضاست", sms: true, link: (p) => (p.link ? String(p.link) : `/services/requests/${p.id}`), body: (p) => `قرارداد درخواست ${p.no} تأیید شد؛ پس از مطالعه، آن را امضا کنید.` },
   "contract.slots": { title: "زمان امضای حضوری را انتخاب کنید", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `کارشناس صندوق برای امضای حضوری درخواست ${p.no} چند زمان پیشنهاد داد.` },
   "framework.active": { title: "قرارداد دفعات فعال شد", sms: true, link: () => "/services", body: (p) => `قرارداد دفعات شما با سقف ${rial(p.ceiling)} ریال فعال شد.` },
   "guarantee.deposit_due": { title: "ودیعه و کارمزد ضمانت‌نامه", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `برای صدور ضمانت‌نامه‌ی ${p.no}، ودیعه (${rial(p.deposit)} ریال) و کارمزد (${rial(p.fee)} ریال) را از کیف پول بپردازید.` },

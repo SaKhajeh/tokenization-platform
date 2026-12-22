@@ -147,7 +147,20 @@ export class TicketsService {
       `select m.*, u.full_name from ticket_messages m join users u on u.id = m.author_id where m.ticket_id = $1 order by m.created_at`,
       [id],
     );
-    return r.rows.map((m: any) => ({ id: m.id, side: m.side, author_name: m.full_name, body: m.body, attachment_doc_ids: m.attachment_doc_ids, created_at: m.created_at }));
+    const ids = r.rows.flatMap((m: any) => m.attachment_doc_ids ?? []);
+    const names = ids.length ? Object.fromEntries((await q.query(`select id, filename from documents where id = any($1::uuid[])`, [ids])).rows.map((d: any) => [d.id, d.filename])) : {};
+    return r.rows.map((m: any) => ({
+      id: m.id, side: m.side, author_name: m.full_name, body: m.body, attachment_doc_ids: m.attachment_doc_ids, created_at: m.created_at,
+      files: (m.attachment_doc_ids ?? []).map((d: string) => ({ id: d, filename: names[d] ?? "فایل" })),
+    }));
+  }
+
+  /** A file attached to the ticket, for the staff (logged). */
+  async staffFile(req: AppRequest, id: string, docId: string) {
+    const d = (await this.db.query(`select d.* from documents d where d.id = $2 and d.status = 'uploaded' and exists (select 1 from ticket_messages m where m.ticket_id = $1 and $2 = any(m.attachment_doc_ids))`, [id, docId])).rows[0];
+    if (!d) throw Errors.notFound("File");
+    await this.db.query(`insert into document_access_log (id, document_id, user_id, org_id, action, ip) values ($1,$2,$3,null,'download',$4)`, [uuidv7(), docId, req.user!.id, req.ip ?? null]);
+    return { url: await this.storage.presignGet(d.storage_key, d.filename, this.cfg.documentUrlTtlSec, { disposition: "attachment", mime: d.mime }), filename: d.filename, expires_in: this.cfg.documentUrlTtlSec };
   }
 
   /** A message from the applicant (re)opens the ticket for the fund and restarts the response clock. */

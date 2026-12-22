@@ -242,7 +242,8 @@ export class WorksheetsService {
   /** A worksheet document in the reviewer's viewer, or downloaded — only documents the worksheet refers to; logged. */
   async openFile(req: AppRequest, id: string, docId: string, action: "view" | "download") {
     const r = (await this.db.query(`select worksheet from service_requests where id = $1`, [id])).rows[0];
-    if (!r || !worksheetDocIds(r.worksheet ?? {}).includes(docId)) throw Errors.notFound("File");
+    const cheque = !!(await this.db.query(`select 1 from debt_cheques where request_id = $1 and $2 = any(image_ids)`, [id, docId])).rows[0];
+    if (!r || (!cheque && !worksheetDocIds(r.worksheet ?? {}).includes(docId))) throw Errors.notFound("File");
     const d = (await this.db.query(`select storage_key, filename, mime, status from documents where id = $1`, [docId])).rows[0];
     if (!d || d.status !== "uploaded") throw Errors.notFound("File");
     await this.db.query(`insert into document_access_log (id, document_id, user_id, org_id, action, ip) values ($1,$2,$3,null,$4,$5)`, [uuidv7(), docId, req.user!.id, action, req.ip ?? null]);
@@ -365,7 +366,7 @@ export class WorksheetsService {
    */
   async committee(req: AppRequest, id: string, input: {
     decision: "approve" | "reject"; meeting_on: string; approved_amount?: string; collateral?: string[]; commitments?: string[]; conditions?: string | null; note?: string | null;
-    contract?: ContractInput; framework?: FrameworkInput;
+    contract?: ContractInput; framework?: FrameworkInput; use_framework?: boolean;
   }) {
     return this.db.tx(async (q) => {
       const r = await this.lock(q, id);
@@ -378,6 +379,7 @@ export class WorksheetsService {
       const amount = big(input.approved_amount);
       // debt purchase has no worksheet: the letter's amount (the cheques' face value) is the request (doc 10 C9)
       if (amount <= 0n || amount > big(r.service === "debt" ? r.amount_rials : r.worksheet_amount)) throw err.approved();
+      if (r.service === "debt") await this.contracts.checkCommittee(q, "debt", amount, input.contract?.values ?? {});
       const lc = r.review?.limitcheck;
       const holder = TWO_PARTY.includes(r.service) ? r.buyer_org_id : r.org_id;
       const vp = await this.vp(q, r);
@@ -402,7 +404,7 @@ export class WorksheetsService {
         await staffTask(q, { title: `نرخ خرید دین ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "fund_manager", key: "debt.rate", dueInHours: 48 });
       } else {
         // doc 10 C4–C5: the committee's contracts (template, locked numbers, collateral; a multiple-use contract if decided)
-        await this.contracts.createForCommittee(q, req, r, amount, input.contract, input.framework);
+        await this.contracts.createForCommittee(q, req, r, amount, input.contract, input.framework, input.use_framework);
         const needsInnov = !vp && r.service !== "guarantee" && r.service !== "internal" && capCheck(r.service as FacilityRoute, amount, rules) === "innovation_approval";
         if (needsInnov) {
           await this.move(q, r, "innov", req.user!.id);
