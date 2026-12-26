@@ -3,8 +3,9 @@
  *
  *   stages        part of the approved amount is unpaid: the company may ask for the next payment (OTP) with a progress
  *                 report, what it spent of the earlier payments, and its documents
- *   stage_review  the expert confirms the progress and the amount (→ payout, by the same finance steps as the first), or
- *                 returns the request with a reason (→ stages)
+ *   stage_review  the expert confirms the progress and the amount (→ stage_approval), or returns it with a reason (→ stages)
+ *   stage_approval the credit manager or the fund manager (never who confirmed) approves (→ payout, by the same finance
+ *                 steps as the first), or sends it back to the expert with a note
  *   completed     everything is paid, or the credit manager / fund manager ends the remaining stages with a reason; the
  *                 credit limit and the multiple-use contract then keep only what was paid
  */
@@ -26,6 +27,7 @@ const E = {
   progress: (min: number) => new ApiError(422, "PROGRESS_INVALID", "Progress cannot be less than already confirmed", "درصد پیشرفت نمی‌تواند از درصد تأییدشده‌ی مرحله‌ی قبل کمتر باشد.", { min }),
   docs: () => new ApiError(422, "DOCUMENT_INVALID", "Attach this company's uploaded documents", "دست‌کم یک مدرک بارگذاری‌شده‌ی همین شرکت را پیوست کنید."),
   above: (max: bigint) => new ApiError(422, "ABOVE_REQUEST", "Above what the company asked for", "مبلغ تأییدشده نمی‌تواند از مبلغ درخواست‌شده بیشتر باشد.", { max: max.toString() }),
+  self: () => new ApiError(403, "SELF_APPROVAL", "Whoever confirmed the stage cannot approve it", "کسی که این مرحله را بررسی و تأیید کرده، نمی‌تواند تأیید نهایی را هم انجام دهد."),
   reason: () => new ApiError(422, "REASON_REQUIRED", "A reason is required", "دلیل برگشت را بنویسید."),
 };
 export interface StageInput { amount: string; spent: string; progress_pct: number; report: string; document_ids: string[] }
@@ -51,24 +53,25 @@ export class StagesService {
     s.status = to;
   }
   private async openStage(q: Queryable, requestId: string) {
-    return (await q.query(`select * from payment_stages where request_id = $1 and status in ('submitted','returned','approved') for update`, [requestId])).rows[0];
+    return (await q.query(`select * from payment_stages where request_id = $1 and status in ('submitted','returned','confirmed','approved') for update`, [requestId])).rows[0];
   }
 
   /** What was approved, paid and left, the stages the contract foresaw, and every request so far. */
   async summary(q: Queryable, r: any, staff: boolean) {
     const paid = await this.paid(q, r.id);
     const rows = (await q.query(
-      `select s.*, u.full_name as reviewer, coalesce((select json_agg(json_build_object('id', d.id, 'filename', d.filename)) from documents d where d.id = any(s.document_ids)), '[]') as files
-       from payment_stages s left join users u on u.id = s.reviewed_by where s.request_id = $1 order by s.seq`, [r.id])).rows;
+      `select s.*, u.full_name as reviewer, m.full_name as approver, coalesce((select json_agg(json_build_object('id', d.id, 'filename', d.filename)) from documents d where d.id = any(s.document_ids)), '[]') as files
+       from payment_stages s left join users u on u.id = s.reviewed_by left join users m on m.id = s.approved_by where s.request_id = $1 order by s.seq`, [r.id])).rows;
     const planned = Number((await q.query(`select committee->>'تعداد مراحل پرداخت' as n from contracts where request_id = $1 and role = 'main' and status <> 'cancelled' limit 1`, [r.id])).rows[0]?.n) || null;
     const c = r.stages_closed;
     return {
       status: r.status, approved_amount: String(r.approved_amount ?? "0"), paid: paid.toString(), left: (big(r.approved_amount) - paid).toString(), planned,
       closed: c ? { at: c.at, reason: c.reason, unpaid: c.unpaid } : null,
-      stages: rows.map((s: any) => ({
+      // until the manager approves, the company sees the request as under review, without the expert's figures
+      stages: rows.map((s: any) => (!staff && s.status === "confirmed" ? { ...s, status: "submitted", approved_amount: null, confirmed_pct: null } : s)).map((s: any) => ({
         id: s.id, seq: s.seq, amount: String(s.amount), spent: String(s.spent), progress_pct: s.progress_pct, report: s.report, files: s.files, status: s.status,
         approved_amount: s.approved_amount === null ? null : String(s.approved_amount), confirmed_pct: s.confirmed_pct, return_reason: s.return_reason,
-        requested_at: s.requested_at, reviewed_at: s.reviewed_at, ...(staff ? { review_note: s.review_note, reviewer: s.reviewer } : {}),
+        requested_at: s.requested_at, reviewed_at: s.reviewed_at, ...(staff ? { review_note: s.review_note, reviewer: s.reviewer, reviewed_by: s.reviewed_by, approver: s.approver, manager_note: s.manager_note } : {}),
       })),
     };
   }
@@ -119,7 +122,7 @@ export class StagesService {
     });
   }
 
-  /** The expert: progress and amount confirmed (finance pays it), or returned with a reason. */
+  /** The expert: progress and amount confirmed (the manager then approves), or returned with a reason. */
   async review(req: AppRequest, requestId: string, input: StageDecision) {
     return this.db.tx(async (q) => {
       const r = await this.contracts.lockRequest(q, requestId);
@@ -136,15 +139,42 @@ export class StagesService {
       } else {
         const amount = big(input.amount);
         if (amount <= 0n || amount > big(s.amount)) throw E.above(big(s.amount));
-        await this.move(q, s, "approved");
-        await q.query(`update payment_stages set approved_amount = $2, confirmed_pct = $3, review_note = $4, reviewed_by = $5, reviewed_at = now() where id = $1`, [s.id, amount.toString(), input.confirmed_pct, input.note ?? null, req.user!.id]);
+        await this.move(q, s, "confirmed");
+        await q.query(`update payment_stages set approved_amount = $2, confirmed_pct = $3, review_note = $4, reviewed_by = $5, reviewed_at = now(), manager_note = null where id = $1`, [s.id, amount.toString(), input.confirmed_pct, input.note ?? null, req.user!.id]);
         const main = (await q.query(`select id from contracts where request_id = $1 and role = 'main' and status = 'final' limit 1`, [r.id])).rows[0];
         if (input.received?.length) await this.contracts.receive(q, req, r.org_id, r.id, main?.id ?? null, input.received);
+        await this.contracts.move(q, r, "stage_approval", req.user!.id);
+        await staffTask(q, { title: `تأیید مرحله‌ی ${s.seq} پرداخت ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "credit_manager", key: "stage.approve", dueInHours: 48 });
+      }
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `stage.${input.decision === "approve" ? "confirmed" : "returned"}`, entityType: "payment_stage", entityId: s.id, after: { ...input } });
+      return this.summary(q, r, true);
+    });
+  }
+
+  /** The credit manager or the fund manager, never who confirmed: to finance, or back to the expert with a note. */
+  async decide(req: AppRequest, requestId: string, input: { decision: "approve" | "return"; note?: string | null }) {
+    return this.db.tx(async (q) => {
+      const r = await this.contracts.lockRequest(q, requestId);
+      if (r.status !== "stage_approval") throw err.state("Approving the payment stage", r.status);
+      const s = await this.openStage(q, r.id);
+      const note = input.note?.trim() || null;
+      if (input.decision === "approve") {
+        if (s.reviewed_by === req.user!.id) throw E.self();
+        await this.move(q, s, "approved");
+        await q.query(`update payment_stages set approved_by = $2, approved_at = now() where id = $1`, [s.id, req.user!.id]);
+        await closeWorkflowTasks(q, "service_request", r.id, req.user!.id);
         await this.contracts.move(q, r, "payout", req.user!.id);
         await staffTask(q, { title: `دستور پرداخت مرحله‌ی ${s.seq} ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "finance_officer", key: "payout.prepare", dueInHours: 48 });
-        await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "stage.approved", params: { no: r.request_no ?? "", id: r.id, amount: amount.toString() } });
+        await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "stage.approved", params: { no: r.request_no ?? "", id: r.id, amount: String(s.approved_amount) } });
+      } else {
+        if (!note) throw E.reason();
+        await this.move(q, s, "submitted");
+        await q.query(`update payment_stages set manager_note = $2 where id = $1`, [s.id, note]);
+        await closeWorkflowTasks(q, "service_request", r.id, req.user!.id);
+        await this.contracts.move(q, r, "stage_review", req.user!.id, note);
+        await staffTask(q, { title: `بررسی دوباره‌ی مرحله‌ی ${s.seq} پرداخت ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "stage.review", dueInHours: 48 });
       }
-      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `stage.${input.decision === "approve" ? "approved" : "returned"}`, entityType: "payment_stage", entityId: s.id, after: { ...input } });
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: input.decision === "approve" ? "stage.approved" : "stage.sent_back", entityType: "payment_stage", entityId: s.id, after: { note } });
       return this.summary(q, r, true);
     });
   }
@@ -153,7 +183,7 @@ export class StagesService {
   async close(req: AppRequest, requestId: string, reason: string) {
     return this.db.tx(async (q) => {
       const r = await this.contracts.lockRequest(q, requestId);
-      if (r.status !== "stages" && r.status !== "stage_review") throw err.state("Ending the payment stages", r.status);
+      if (!["stages", "stage_review", "stage_approval"].includes(r.status)) throw err.state("Ending the payment stages", r.status);
       const paid = await this.paid(q, r.id);
       const s = await this.openStage(q, r.id);
       if (s) await this.move(q, s, "closed");

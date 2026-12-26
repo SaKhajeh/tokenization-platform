@@ -285,7 +285,18 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect((await otp(a.admin, a.org, "POST", S, ask())).body.stages).toMatchObject([{ seq: 2, status: "submitted" }]);
     expect((await t.http.get(`${V}/admin/service-requests/${id}/files/${doc}/view`).set(an.auth).expect(200)).body.url).toBeTruthy();
     expect((await sp(an, id, "stages/review", { decision: "approve", amount: B(2), confirmed_pct: 40 })).body.error.code).toBe("ABOVE_REQUEST");
-    expect((await sp(an, id, "stages/review", { decision: "approve", amount: half, confirmed_pct: 40, received: [{ kind: "promissory", amount: B(1) }] }).expect(200)).body.status).toBe("payout");
+    expect((await sp(an, id, "stages/review", { decision: "approve", amount: half, confirmed_pct: 40, received: [{ kind: "promissory", amount: B(1) }] }).expect(200)).body.status).toBe("stage_approval");
+    // the manager's approval: finance waits, the company sees no figures yet, the expert may not approve
+    expect((await sp(fin, id, "payouts", { bank_account_id: a.acct.id })).body.error.code).toBe("WRONG_STATE");
+    expect((await t.http.get(S).set(a.admin.auth).set(a.org).expect(200)).body.stages[0]).toMatchObject({ status: "submitted", approved_amount: null, confirmed_pct: null });
+    expect((await sp(an, id, "stages/decision", { decision: "approve" })).status).toBe(403);
+    expect((await sp(cm, id, "stages/decision", { decision: "return" })).body.error.code).toBe("REASON_REQUIRED");
+    expect((await sp(cm, id, "stages/decision", { decision: "return", note: "درصد پیشرفت را دوباره بسنجید" }).expect(200)).body).toMatchObject({ status: "stage_review", stages: [{ status: "submitted", manager_note: "درصد پیشرفت را دوباره بسنجید" }] });
+    expect(JSON.stringify((await t.http.get(S).set(a.admin.auth).set(a.org).expect(200)).body)).not.toContain("دوباره بسنجید");
+    // a credit manager who does the expert's review cannot also approve it; the fund manager can
+    await sp(cm, id, "stages/review", { decision: "approve", amount: half, confirmed_pct: 40 }).expect(200);
+    expect((await sp(cm, id, "stages/decision", { decision: "approve" })).body.error.code).toBe("SELF_APPROVAL");
+    expect((await sp(fm, id, "stages/decision", { decision: "approve" }).expect(200)).body).toMatchObject({ status: "payout", stages: [{ status: "approved", approved_amount: half }] });
     expect((await t.http.get(`${V}/admin/registers?kind=collateral`).set(cm.auth).expect(200)).body.filter((r: any) => r.org_id === a.orgId)).toHaveLength(3);
     expect((await t.http.get(`${V}/admin/service-requests/${id}/payouts`).set(fin.auth).expect(200)).body).toMatchObject({ due: half, fixed: true, purpose: "facility_stage", stage: 2 });
     const p2 = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(1) }).expect(201)).body;

@@ -345,8 +345,8 @@ export type PayoutStatus = "prepared" | "approved" | "sent" | "completed" | "fai
 export const SERVICE_PAYOUT: Machine<PayoutStatus> = { prepared: ["approved", "cancelled"], approved: ["sent", "cancelled"], sent: ["completed", "failed"], completed: [], failed: [], cancelled: [] };
 
 /** The company's request for a facility's next payment (doc 10 C14). */
-export type PaymentStageStatus = "submitted" | "returned" | "approved" | "paid" | "closed";
-export const PAYMENT_STAGE: Machine<PaymentStageStatus> = { submitted: ["returned", "approved", "closed"], returned: ["submitted", "closed"], approved: ["paid"], paid: [], closed: [] };
+export type PaymentStageStatus = "submitted" | "returned" | "confirmed" | "approved" | "paid" | "closed";
+export const PAYMENT_STAGE: Machine<PaymentStageStatus> = { submitted: ["returned", "confirmed", "closed"], confirmed: ["approved", "submitted", "closed"], returned: ["submitted", "closed"], approved: ["paid"], paid: [], closed: [] };
 /**
  * A facility's first payment: the contract's «مبلغ پرداخت مرحله اول» is its ceiling when the template has one; when the
  * contract only says in how many stages it is paid, an equal share is suggested. The rest is paid in later stages.

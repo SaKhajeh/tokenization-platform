@@ -6,22 +6,23 @@ import type { CollateralItem } from "@tp/domain/contracts";
 import { CollateralInput, R, cleanCollateral } from "@/components/CommitteeContract";
 import { useStaff } from "@/lib/me";
 
-interface Stage { id: string; seq: number; amount: string; spent: string; progress_pct: number; report: string; files: { id: string; filename: string }[]; status: string; approved_amount: string | null; confirmed_pct: number | null; return_reason: string | null; review_note: string | null; reviewer: string | null; requested_at: string }
+interface Stage { id: string; seq: number; amount: string; spent: string; progress_pct: number; report: string; files: { id: string; filename: string }[]; status: string; approved_amount: string | null; confirmed_pct: number | null; return_reason: string | null; review_note: string | null; reviewer: string | null; reviewed_by: string | null; approver: string | null; manager_note: string | null; requested_at: string }
 interface Summary { approved_amount: string; paid: string; left: string; planned: number | null; closed: { at: string; reason: string; unpaid: string } | null; stages: Stage[] }
-const ST: Record<string, [string, "warning" | "neutral" | "info" | "success"]> = { submitted: ["برای بررسی", "warning"], returned: ["نزد شرکت برای اصلاح", "neutral"], approved: ["تأیید شد؛ در دست پرداخت", "info"], paid: ["پرداخت شد", "success"], closed: ["بسته شد", "neutral"] };
+const ST: Record<string, [string, "warning" | "neutral" | "info" | "success"]> = { submitted: ["برای بررسی", "warning"], returned: ["نزد شرکت برای اصلاح", "neutral"], confirmed: ["منتظر تأیید مدیر", "warning"], approved: ["تأیید شد؛ در دست پرداخت", "info"], paid: ["پرداخت شد", "success"], closed: ["بسته شد", "neutral"] };
 
 /** A facility's payments after the first (doc 10 C14): the expert's review of the company's request, and ending the rest. */
 export function StageDesk({ id, status, onDone }: { id: string; status: string; onDone: (m: string) => void }) {
   const api = useApi();
-  const { can } = useStaff();
+  const { me, can } = useStaff();
   const q = useQuery(`stages:${id}:${status}`, () => api.get<Summary>(`/admin/service-requests/${id}/stages`));
   const x = q.data;
   const cur = x?.stages.find((s) => s.status === "submitted");
-  const [f, setF] = useState({ amount: "", pct: "", note: "", reason: "", end: "" });
+  const conf = x?.stages.find((s) => s.status === "confirmed");
+  const [f, setF] = useState({ amount: "", pct: "", note: "", reason: "", back: "", end: "" });
   const [ending, setEnding] = useState(false);
   const [got, setGot] = useState<CollateralItem[]>([]);
   useEffect(() => { if (cur) setF((o) => ({ ...o, amount: (BigInt(cur.amount) / 10n).toString(), pct: String(cur.progress_pct) })); }, [cur?.id, cur?.requested_at]); // eslint-disable-line react-hooks/exhaustive-deps
-  const post = useAction(async (idem, what: string, body: object, m: string) => { await api.post(`/admin/service-requests/${id}/stages/${what}`, body, { idem }); q.reload(); onDone(m); });
+  const post = useAction(async (idem, what: string, body: object, m: string) => { await api.post(`/admin/service-requests/${id}/stages/${what}`, body, { idem }); setGot([]); q.reload(); onDone(m); });
   const file = useAction(async (_k, doc: string) => { const r = await api.get<{ url: string }>(`/admin/service-requests/${id}/files/${doc}/view`); window.open(r.url, "_blank", "noopener"); });
   if (!x) return <ErrorBanner error={q.error} />;
   if (x.paid === "0" || (x.left === "0" && !x.stages.length)) return null;
@@ -34,6 +35,7 @@ export function StageDesk({ id, status, onDone }: { id: string; status: string; 
         <Card title={`بررسی مرحله‌ی ${fa(cur.seq)} پرداخت`} highlight>
           <div className="stack">
             <KV rows={[["مبلغ درخواستی", toman(cur.amount)], ["هزینه‌کرد تا امروز", `${toman(cur.spent)} از ${toman(x.paid)}`], ["پیشرفت اعلامی", `${fa(cur.progress_pct)}٪`], ["گزارش شرکت", <span key="r" style={{ whiteSpace: "pre-wrap" }}>{cur.report}</span>], ["مدارک", <span key="f" className="row">{files(cur)}</span>]]} />
+            {cur.manager_note && <Banner tone="danger"><b>برگشت از مدیر:</b> {cur.manager_note}</Banner>}
             {can("stage.review") ? <>
               <div className="fieldset-grid">
                 <TextInput label="مبلغ تأییدشده (تومان)" ltr digits value={f.amount} onValue={(v) => setF({ ...f, amount: v })} hint={amt ? toman(amt) : undefined} error={over ? "بیش از مبلغ درخواستی است." : undefined} />
@@ -41,10 +43,23 @@ export function StageDesk({ id, status, onDone }: { id: string; status: string; 
               </div>
               <TextArea label="یادداشت بررسی (شرکت نمی‌بیند)" rows={2} value={f.note} onValue={(v) => setF({ ...f, note: v })} />
               <CollateralInput value={got} onValue={setGot} label="وثایق تازه‌ای که برای این مرحله تحویل شد" />
-              <div><Button busy={post.busy} disabled={!amt || over || f.pct === "" || pct > 100} onClick={() => post.run("review", { decision: "approve", amount: amt, confirmed_pct: pct, note: f.note.trim() || null, received: cleanCollateral(got) }, "تأیید شد؛ دستور پرداخت با واحد مالی است")}>تأیید و ارسال به واحد مالی</Button></div>
+              <div><Button busy={post.busy} disabled={!amt || over || f.pct === "" || pct > 100} onClick={() => post.run("review", { decision: "approve", amount: amt, confirmed_pct: pct, note: f.note.trim() || null, received: cleanCollateral(got) }, "برای تأیید مدیر اعتبارات فرستاده شد")}>تأیید و ارسال به مدیر اعتبارات</Button></div>
               <TextInput label="برای برگشت: چه چیزی باید اصلاح شود؟" value={f.reason} onValue={(v) => setF({ ...f, reason: v })} />
               <div><Button variant="outline" busy={post.busy} disabled={f.reason.trim().length < 3} onClick={() => post.run("review", { decision: "return", reason: f.reason.trim() }, "برای اصلاح به شرکت برگشت")}>برگشت به شرکت</Button></div>
             </> : <p className="t-muted">بررسی با کارشناس صندوق است.</p>}
+          </div>
+        </Card>
+      )}
+      {status === "stage_approval" && conf && (
+        <Card title={`تأیید مرحله‌ی ${fa(conf.seq)} پرداخت`} highlight>
+          <div className="stack">
+            <KV rows={[["مبلغ تأییدشده‌ی کارشناس", <b key="a">{toman(conf.approved_amount ?? "0")}</b>], ["مبلغ درخواستی شرکت", toman(conf.amount)], ["پیشرفت تأییدشده", `${fa(conf.confirmed_pct ?? 0)}٪ (اعلام شرکت: ${fa(conf.progress_pct)}٪)`], ["هزینه‌کرد", `${toman(conf.spent)} از ${toman(x.paid)}`], ["گزارش شرکت", <span key="r" style={{ whiteSpace: "pre-wrap" }}>{conf.report}</span>], ["مدارک", <span key="f" className="row">{files(conf)}</span>], ["بررسی", `${conf.reviewer ?? "کارشناس صندوق"}${conf.review_note ? ` — ${conf.review_note}` : ""}`]]} />
+            {!can("stage.approve") ? <p className="t-muted">تأیید با مدیر اعتبارات یا مدیر صندوق است.</p> : <>
+              {conf.reviewed_by === me?.id ? <Banner tone="warning">بررسی این مرحله را خود شما انجام داده‌اید؛ تأیید با همکار دیگری است.</Banner>
+                : <div><Button busy={post.busy} onClick={() => post.run("decision", { decision: "approve" }, "تأیید شد؛ دستور پرداخت با واحد مالی است")}>تأیید و ارسال به واحد مالی</Button></div>}
+              <TextInput label="برای برگشت به کارشناس: چه چیزی باید دوباره بررسی شود؟" value={f.back} onValue={(v) => setF({ ...f, back: v })} />
+              <div><Button variant="outline" busy={post.busy} disabled={f.back.trim().length < 3} onClick={() => post.run("decision", { decision: "return", note: f.back.trim() }, "به کارشناس برگشت")}>برگشت به کارشناس</Button></div>
+            </>}
           </div>
         </Card>
       )}
@@ -58,9 +73,9 @@ export function StageDesk({ id, status, onDone }: { id: string; status: string; 
             <thead><tr><th>مرحله</th><th>درخواست</th><th>تأییدشده</th><th>پیشرفت</th><th>مدارک</th><th>بررسی</th><th>وضعیت</th></tr></thead>
             <tbody>{x.stages.map((s) => (
               <tr key={s.id}><td>{fa(s.seq)}</td><td>{toman(s.amount)}<div className="t-small t-muted">{jdate(s.requested_at)}</div></td><td>{s.approved_amount ? toman(s.approved_amount) : "—"}</td><td>{fa(s.confirmed_pct ?? s.progress_pct)}٪</td>
-                <td><div className="stack-sm">{files(s)}</div></td><td>{s.reviewer ?? "—"}{(s.return_reason ?? s.review_note) && <div className="t-small">{s.return_reason ?? s.review_note}</div>}</td><td><Chip tone={ST[s.status]?.[1]}>{ST[s.status]?.[0]}</Chip></td></tr>
+                <td><div className="stack-sm">{files(s)}</div></td><td>{[s.reviewer, s.approver].filter(Boolean).join("، ") || "—"}{(s.return_reason ?? s.review_note) && <div className="t-small">{s.return_reason ?? s.review_note}</div>}</td><td><Chip tone={ST[s.status]?.[1]}>{ST[s.status]?.[0]}</Chip></td></tr>
             ))}</tbody></table></div>}
-          {["stages", "stage_review"].includes(status) && can("stage.close") && (ending ? (
+          {["stages", "stage_review", "stage_approval"].includes(status) && can("stage.close") && (ending ? (
             <div className="stack">
               <TextInput label="دلیل پایان پرداخت‌ها (برای شرکت)" value={f.end} onValue={(v) => setF({ ...f, end: v })} hint={`${toman(x.left)} دیگر پرداخت نمی‌شود و از حد اعتباری و قرارداد دفعات آزاد می‌شود. این کار برگشت ندارد.`} />
               <div className="row"><Button variant="danger" busy={post.busy} disabled={f.end.trim().length < 5} onClick={() => post.run("close", { reason: f.end.trim() }, "پرداخت‌ها پایان یافت")}>پایان دادن به پرداخت‌ها</Button><Button variant="ghost" onClick={() => setEnding(false)}>انصراف</Button></div>

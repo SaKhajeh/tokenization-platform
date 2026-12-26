@@ -672,7 +672,7 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
 
 
-## Services and contracts (doc 10, migrations 026–029)
+## Services and contracts (doc 10, migrations 026–030)
 
 Migration 026: `service_requests.service` gains `internal` and `debt`; the status check gains `debt_scoring, debt_rate, cheques,
 cheque_review, contract_draft, contract_review, signing, slots, slot_pick, in_person, activation, payout, deposit, issue, fw_check`;
@@ -711,8 +711,8 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
   `GET admin/service-requests/:id/contract-options` (templates with the committee's fields, defaults, active services contract, limit);
   `GET|POST admin/applications/:id/contract`, `POST admin/applications/:id/contract/submit|decision|in-person`, `POST† applications/:id/contract/sign`.
   Previews are blocks of paragraphs and tables; a table carries each cell's column and row span. `GET balances` adds `guarantee_deposit`.
-- Payment stages (029): `GET service-requests/:id/stages`, `POST† service-requests/:id/stages` `{amount, spent, progress_pct, report, document_ids}`;
-  `GET admin/service-requests/:id/stages`, `POST …/stages/review` `{decision: approve|return, …}`, `POST …/stages/close` `{reason}`.
+- Payment stages (029–030): `GET service-requests/:id/stages`, `POST† service-requests/:id/stages` `{amount, spent, progress_pct, report, document_ids}`;
+  `GET admin/service-requests/:id/stages`, `POST …/stages/review` `{decision: approve|return, …}`, `POST …/stages/decision` `{decision: approve|return, note}`, `POST …/stages/close` `{reason}`.
 - Development only: `DEV_FUND_BALANCE` (rials) creates the fund's organisation with that much in its wallet.
 - Company: `GET contracts(?request_id)`, `GET contracts/:id/preview`; `POST† service-requests/:id/contracts/sign`; `POST service-requests/:id/slot`
   (`index` or `none`); `GET service-requests/:id/debt`, `POST service-requests/:id/cheques`, `PUT|DELETE service-requests/:id/cheques/:chequeId`,
