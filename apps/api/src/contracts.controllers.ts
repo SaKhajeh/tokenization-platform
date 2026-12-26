@@ -343,6 +343,12 @@ export class StagesController {
   @Idempotent()
   review(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.review(req, parse(zId, p).id, parse(zStageReview, body) as any); }
 
+  @Post("admin/service-requests/:id/stages/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decide(req, parse(zId, p).id, parse(z.object({ decision: z.enum(["approve", "return"]), note: z.string().trim().max(1000).nullish() }), body)); }
+
   @Post("admin/service-requests/:id/stages/close")
   @HttpCode(200)
   @StaffOnly("credit_manager", "fund_manager")

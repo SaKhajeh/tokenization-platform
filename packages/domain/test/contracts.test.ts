@@ -171,8 +171,9 @@ describe("payments after the first (doc 10 C14)", () => {
   });
   it("a payment leads to the next stage or the end; an approved stage can only be paid", () => {
     expect(SR.payout).toEqual(["stages", "completed"]);
-    expect(SR.stage_review).toEqual(["payout", "stages", "completed"]);
+    expect(SR.stage_review).toEqual(["stage_approval", "stages", "completed"]);
+    expect(SR.stage_approval).toEqual(["payout", "stage_review", "completed"]);
     expect(PAYMENT_STAGE.approved).toEqual(["paid"]);
-    expect(NL).toEqual(expect.arrayContaining(["stages", "stage_review"])); // does not block a new request
+    expect(NL).toEqual(expect.arrayContaining(["stages", "stage_review", "stage_approval"])); // does not block a new request
   });
 });

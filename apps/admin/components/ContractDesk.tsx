@@ -244,8 +244,8 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
           </div>
         </Card>
       )}
-      {!["guarantee", "debt"].includes(service) && ["payout", "stages", "stage_review", "completed"].includes(status) && <StageDesk id={id} status={status} onDone={onDone} />}
-      {service !== "guarantee" && ["payout", "stages", "stage_review", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
+      {!["guarantee", "debt"].includes(service) && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(status) && <StageDesk id={id} status={status} onDone={onDone} />}
+      {service !== "guarantee" && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
       {cs.map((c) => <ContractEditor key={c.id} c={c} others={cs.filter((x) => x.id !== c.id)} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}
     </>
   );

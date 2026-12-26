@@ -29,7 +29,7 @@ export const REQUEST_FA: Record<string, [string, string]> = {
   // debt purchase, the contract steps, payment and guarantees (doc 10)
   debt_scoring: ["امتیازدهی صندوق", "info"], debt_rate: ["تعیین نرخ", "info"], cheques: ["چک‌ها را ثبت کنید", "warning"], cheque_review: ["بررسی چک‌ها", "info"],
   contract_draft: ["تهیه‌ی قرارداد", "info"], contract_review: ["تأیید قرارداد در صندوق", "info"], signing: ["قرارداد آماده‌ی امضاست", "warning"], slots: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان امضا را انتخاب کنید", "warning"],
-  in_person: ["امضای حضوری", "info"], activation: ["فعال‌سازی قرارداد دفعات", "info"], payout: ["پرداخت", "info"], stages: ["در جریان؛ مرحله‌ی بعد با شما", "info"], stage_review: ["بررسی مرحله‌ی بعد", "info"], deposit: ["ودیعه و کارمزد را بپردازید", "warning"], issue: ["صدور ضمانت‌نامه", "info"], fw_check: ["بررسی سقف قرارداد دفعات", "info"],
+  in_person: ["امضای حضوری", "info"], activation: ["فعال‌سازی قرارداد دفعات", "info"], payout: ["پرداخت", "info"], stages: ["در جریان؛ مرحله‌ی بعد با شما", "info"], stage_review: ["بررسی مرحله‌ی بعد", "info"], stage_approval: ["بررسی مرحله‌ی بعد", "info"], deposit: ["ودیعه و کارمزد را بپردازید", "warning"], issue: ["صدور ضمانت‌نامه", "info"], fw_check: ["بررسی سقف قرارداد دفعات", "info"],
 };
 /** What waits for the company, with the words of its one next step. */
 export const COMPANY_TURN: Record<string, { title: string; label: string }> = {
@@ -77,7 +77,7 @@ export function journeyAt(cat: Catalog | null | undefined, requests: ServiceRequ
   const decided = cat.services.some((s) => FACILITIES.includes(s.service) && (s.status === "open" || s.status === "closed"));
   if (!decided) return 1;
   const rs = (requests ?? []).filter((r) => FACILITIES.includes(r.service) && r.status !== "cancelled");
-  if (rs.some((r) => ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "commitments", "contract"].includes(r.status))) return 6;
+  if (rs.some((r) => ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "stage_approval", "commitments", "contract"].includes(r.status))) return 6;
   if (rs.some((r) => ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov"].includes(r.status))) return 5;
   if (rs.some((r) => r.status === "worksheet" || r.status === "returned")) return 4;
   if (rs.some((r) => r.status === "limit" || r.status === "limit_short")) return 3;

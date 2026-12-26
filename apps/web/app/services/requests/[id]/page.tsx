@@ -119,7 +119,7 @@ export default function RequestPage() {
             ) : <div className="t-small">انتخاب با مدیر یا تأییدکننده‌ی شرکت است.</div>}
           </Banner>
         )}
-        {!["guarantee", "debt"].includes(d.service) && ["payout", "stages", "stage_review", "completed"].includes(d.status) && <PaymentStages d={d} reload={() => { r.reload(); cat.reload(); }} />}
+        {!["guarantee", "debt"].includes(d.service) && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(d.status) && <PaymentStages d={d} reload={() => { r.reload(); cat.reload(); }} />}
         <ContractSteps d={d} reload={() => { r.reload(); cat.reload(); }} />
         {d.status === "fw_check" && <Banner tone="info">کارشناس صندوق مبلغ را با مانده‌ی سقف قرارداد دفعات و حد اعتباری شما می‌سنجد؛ سپس ودیعه و کارمزد را می‌پردازید.</Banner>}
         {d.service === "debt" && !["letter", "limit", "limit_short", "cancelled"].includes(d.status) && <DebtPurchase d={d} reload={() => { r.reload(); cat.reload(); }} />}

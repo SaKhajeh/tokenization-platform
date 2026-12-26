@@ -9,7 +9,7 @@ import type { ServiceRequest } from "@/lib/services";
 
 interface Stage { id: string; seq: number; amount: string; spent: string; progress_pct: number; report: string; files: { id: string; filename: string }[]; status: "submitted" | "returned" | "approved" | "paid" | "closed"; approved_amount: string | null; confirmed_pct: number | null; return_reason: string | null; requested_at: string }
 interface Summary { status: string; approved_amount: string; paid: string; left: string; planned: number | null; closed: { reason: string; unpaid: string } | null; stages: Stage[] }
-const ST: Record<Stage["status"], [string, "info" | "danger" | "success" | "neutral"]> = { submitted: ["در بررسی کارشناس", "info"], returned: ["نیاز به اصلاح", "danger"], approved: ["تأیید شد؛ در دست پرداخت", "info"], paid: ["پرداخت شد", "success"], closed: ["بسته شد", "neutral"] };
+const ST: Record<Stage["status"], [string, "info" | "danger" | "success" | "neutral"]> = { submitted: ["در بررسی صندوق", "info"], returned: ["نیاز به اصلاح", "danger"], approved: ["تأیید شد؛ در دست پرداخت", "info"], paid: ["پرداخت شد", "success"], closed: ["بسته شد", "neutral"] };
 const digits = (s: string) => latin(s).replace(/\D/g, "");
 const rial = (t: string) => (BigInt(digits(t) || "0") * 10n).toString();
 const T = (r: string) => (BigInt(r) / 10n).toString();
