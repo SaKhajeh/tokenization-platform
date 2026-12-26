@@ -160,3 +160,19 @@ describe("internal facilities' general worksheet (doc 10 C3)", () => {
     expect(worksheetSteps("debt")).toEqual([]);
   });
 });
+
+import { PAYMENT_STAGE, SERVICE_REQUEST as SR, NOT_LIVE as NL, firstPayment } from "../src/index.js";
+describe("payments after the first (doc 10 C14)", () => {
+  it("the first payment follows the contract: its own amount, an equal share, or everything", () => {
+    expect(firstPayment(900n, { "مبلغ پرداخت مرحله اول": "300" })).toEqual({ max: 300n, suggested: 300n });
+    expect(firstPayment(900n, { "مبلغ پرداخت مرحله اول": "1000" })).toEqual({ max: 900n, suggested: 900n });
+    expect(firstPayment(900n, { "تعداد مراحل پرداخت": "4" })).toEqual({ max: 900n, suggested: 225n });
+    expect(firstPayment(900n, {})).toEqual({ max: 900n, suggested: 900n });
+  });
+  it("a payment leads to the next stage or the end; an approved stage can only be paid", () => {
+    expect(SR.payout).toEqual(["stages", "completed"]);
+    expect(SR.stage_review).toEqual(["payout", "stages", "completed"]);
+    expect(PAYMENT_STAGE.approved).toEqual(["paid"]);
+    expect(NL).toEqual(expect.arrayContaining(["stages", "stage_review"])); // does not block a new request
+  });
+});

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 /**
  * Doc 10: the tail after the committee — contract builder, approval, digital signature, time slots, signing in person,
  * the multiple-use contract and its activation, payment through Cobank; debt purchase; guarantees with deposit and fee,
@@ -225,7 +226,7 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
       await t.http.get(`${V}/admin/tasks`).set(s.auth).expect(200);
     }
     const po = (await t.http.get(`${V}/admin/service-requests/${id}/payouts`).set(fin.auth).expect(200)).body;
-    expect(po).toMatchObject({ due: B(2), suggested: B(1), fixed: false });
+    expect(po).toMatchObject({ due: B(1), suggested: B(1), fixed: false, purpose: "facility_first", stage: null }); // the contract's first stage
     expect(po.accounts.map((x: any) => x.id)).toEqual([a.acct.id]);
 
     // payout: finance prepares; a finance manager (never the preparer) approves; finance sends; Cobank confirms
@@ -242,11 +243,67 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect(held.withdrawal_hold).toBe(B(1));
     expect((await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`)).body.status).toBe("sent");
     expect(await settle(p.id)).toMatchObject({ completed: 1 });
-    expect(await status(id)).toBe("completed");
+    expect(await status(id)).toBe("stages"); // half of the approved amount is still unpaid
     expect((await balances(fund)).withdrawal_hold).toBe("0");
     const paid = (await t.http.get(`${V}/service-requests/${id}/payouts`).set(a.admin.auth).set(a.org).expect(200)).body;
     expect(paid).toMatchObject([{ status: "completed", amount: B(1) }]);
     expect((await t.db.query(`select body from notifications where org_id = $1 and event_key = 'payout.sent'`, [a.orgId])).rows[0].body).toContain("کد پیگیری");
+
+    // migration 029 opens again what the old rule completed after a part payment, and only that
+    const sql = readFileSync(new URL("../src/db/migrations/029_payment_stages.sql", import.meta.url), "utf8");
+    const reopen = sql.slice(sql.indexOf("with paid as"));
+    await t.db.query(`update service_requests set status = 'completed' where id = $1`, [id]);
+    const done = async () => (await t.db.query(`select count(*)::int as n from service_requests where status = 'completed'`)).rows[0].n;
+    const n0 = await done();
+    await t.db.query(reopen);
+    expect(await status(id)).toBe("stages");
+    expect(await done()).toBe(n0 - 1);
+    await t.db.query(reopen); // nothing left to open
+    expect(await done()).toBe(n0 - 1);
+
+    // the next stage (doc 10 C14): asked with OTP and documents, returned, corrected, confirmed for less, paid, then ended
+    const S = `${V}/service-requests/${id}/stages`;
+    const doc = await uploadDoc(t, a.prep, a.orgId);
+    const half = (BigInt(B(1)) / 2n).toString();
+    const ask = (over: object = {}) => ({ amount: B(1), spent: B(1), progress_pct: 45, report: "خرید تجهیزات انجام شد و نصب در جریان است.", document_ids: [doc], ...over });
+    const x = await company(913);
+    expect((await t.http.get(S).set(x.admin.auth).set(x.org)).status).toBe(404);
+    expect((await otp(x.admin, x.org, "POST", S, ask())).status).toBe(404);
+    expect((await t.http.post(S).set(a.admin.auth).set(a.org).set(idem()).send(ask())).status).toBe(403); // no OTP
+    expect((await t.http.get(S).set(a.prep.auth).set(a.org).expect(200)).body).toMatchObject({ approved_amount: B(2), paid: B(1), left: B(1), stages: [], closed: null });
+    expect((await otp(a.admin, a.org, "POST", S, ask({ amount: B(2) }))).body.error.code).toBe("AMOUNT_INVALID");
+    expect((await otp(a.admin, a.org, "POST", S, ask({ spent: B(2) }))).body.error.code).toBe("SPENT_INVALID");
+    expect((await otp(a.admin, a.org, "POST", S, ask({ document_ids: [await uploadDoc(t, x.prep, x.orgId)] }))).body.error.code).toBe("DOCUMENT_INVALID");
+    expect((await otp(a.admin, a.org, "POST", S, ask())).body).toMatchObject({ status: "stage_review", stages: [{ seq: 2, status: "submitted" }] });
+    expect((await sp(fin, id, "payouts", { bank_account_id: a.acct.id })).body.error.code).toBe("WRONG_STATE");
+    expect((await sp(fin, id, "stages/review", { decision: "return", reason: "x" })).status).toBe(403);
+    expect((await sp(an, id, "stages/review", { decision: "return" })).body.error.code).toBe("REASON_REQUIRED");
+    expect((await sp(an, id, "stages/review", { decision: "return", reason: "فاکتورها ناقص است" }).expect(200)).body.status).toBe("stages");
+    const back = (await t.http.get(S).set(a.prep.auth).set(a.org).expect(200)).body;
+    expect(back.stages[0]).toMatchObject({ status: "returned", return_reason: "فاکتورها ناقص است" });
+    expect(back.stages[0].reviewer).toBeUndefined(); // the reviewer's name and note are the fund's
+    expect((await otp(a.admin, a.org, "POST", S, ask())).body.stages).toMatchObject([{ seq: 2, status: "submitted" }]);
+    expect((await t.http.get(`${V}/admin/service-requests/${id}/files/${doc}/view`).set(an.auth).expect(200)).body.url).toBeTruthy();
+    expect((await sp(an, id, "stages/review", { decision: "approve", amount: B(2), confirmed_pct: 40 })).body.error.code).toBe("ABOVE_REQUEST");
+    expect((await sp(an, id, "stages/review", { decision: "approve", amount: half, confirmed_pct: 40, received: [{ kind: "promissory", amount: B(1) }] }).expect(200)).body.status).toBe("payout");
+    expect((await t.http.get(`${V}/admin/registers?kind=collateral`).set(cm.auth).expect(200)).body.filter((r: any) => r.org_id === a.orgId)).toHaveLength(3);
+    expect((await t.http.get(`${V}/admin/service-requests/${id}/payouts`).set(fin.auth).expect(200)).body).toMatchObject({ due: half, fixed: true, purpose: "facility_stage", stage: 2 });
+    const p2 = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(1) }).expect(201)).body;
+    expect(p2.amount).toBe(half); // as confirmed, whatever finance types
+    await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p2.id}/approve`);
+    await otp(fin, null, "POST", `${V}/admin/service-payouts/${p2.id}/send`);
+    await settle(p2.id);
+    expect((await t.http.get(S).set(a.admin.auth).set(a.org).expect(200)).body).toMatchObject({ status: "stages", left: half, stages: [{ status: "paid", confirmed_pct: 40 }] });
+    expect((await otp(a.admin, a.org, "POST", S, ask({ amount: half, progress_pct: 30 }))).body.error.code).toBe("PROGRESS_INVALID");
+    expect((await sp(an, id, "stages/close", { reason: "پایان همکاری" })).status).toBe(403);
+    expect((await sp(cm, id, "stages/close", { reason: "طرح با همین مبلغ به پایان رسید" }).expect(200)).body).toMatchObject({ status: "completed", closed: { unpaid: half } });
+    // only what was paid stays on the credit limit and on the multiple-use contract
+    const kept = (BigInt(B(1)) + BigInt(half)).toString();
+    expect(String((await t.db.query(`select u.amount_rials from limit_usages u join service_requests r on r.usage_id = u.id where r.id = $1`, [id])).rows[0].amount_rials)).toBe(kept);
+    expect((await t.http.get(`${V}/admin/frameworks?org_id=${a.orgId}`).set(fm.auth).expect(200)).body[0].used).toBe(kept);
+    expect((await t.db.query(`select count(*)::int as n from notifications where org_id = $1 and action_key = $2 and done_at is null`, [a.orgId, `stage:${id}`])).rows[0].n).toBe(0);
+    await t.db.query(`update framework_draws set amount = $2 where request_id = $1`, [id, B(2)]); // the checks below count from the whole draw
+
     // a later service is drawn from the contract: over what is left it is refused; its release gives the ceiling back
     const next = await toCommittee(a, "internal", B(2), internalWs);
     const opt = (await t.http.get(`${V}/admin/service-requests/${next}/contract-options`).set(fm.auth).expect(200)).body;

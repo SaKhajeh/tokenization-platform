@@ -11,6 +11,7 @@ import { ApiError } from "./common/errors.js";
 import { ContractsService } from "./contracts/contracts.service.js";
 import { DebtService } from "./contracts/debt.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
+import { StagesService } from "./contracts/stages.service.js";
 import { GuaranteesService } from "./contracts/guarantees.service.js";
 
 const zId = z.object({ id: zUuid });
@@ -308,6 +309,45 @@ export class PayoutsController {
   @Get("service-requests/:id/payouts")
   @OrgRoute()
   mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyList(req, parse(zId, p).id); }
+}
+
+const zStage = z.object({ amount: zRial, spent: z.string().regex(/^\d{1,18}$/), progress_pct: z.number().int().min(0).max(100), report: zText(10, 5000), document_ids: z.array(zUuid).min(1).max(20) });
+const zStageReview = z.discriminatedUnion("decision", [
+  z.object({ decision: z.literal("approve"), amount: zRial, confirmed_pct: z.number().int().min(0).max(100), note: z.string().trim().max(2000).nullish(), received: zCollateral.optional() }),
+  z.object({ decision: z.literal("return"), reason: z.string().trim().max(1000).nullish() }),
+]);
+
+/** A facility's payments after the first (doc 10 C14). */
+@Controller()
+export class StagesController {
+  constructor(private readonly svc: StagesService) {}
+
+  @Get("service-requests/:id/stages")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.forCompany(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/stages")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  request(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.request(req, parse(zId, p).id, parse(zStage, body)); }
+
+  @Get("admin/service-requests/:id/stages")
+  @StaffOnly(...CONTRACT_STAFF)
+  list(@Param() p: unknown) { return this.svc.forStaff(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/stages/review")
+  @HttpCode(200)
+  @StaffOnly("analyst", "technical_expert")
+  @Idempotent()
+  review(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.review(req, parse(zId, p).id, parse(zStageReview, body) as any); }
+
+  @Post("admin/service-requests/:id/stages/close")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @Idempotent()
+  close(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.close(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 500) }), body).reason); }
 }
 
 @Controller()

@@ -344,6 +344,19 @@ export type PayoutStatus = "prepared" | "approved" | "sent" | "completed" | "fai
 /** doc 10 C10: like a disbursement (doc 09 S18). */
 export const SERVICE_PAYOUT: Machine<PayoutStatus> = { prepared: ["approved", "cancelled"], approved: ["sent", "cancelled"], sent: ["completed", "failed"], completed: [], failed: [], cancelled: [] };
 
+/** The company's request for a facility's next payment (doc 10 C14). */
+export type PaymentStageStatus = "submitted" | "returned" | "approved" | "paid" | "closed";
+export const PAYMENT_STAGE: Machine<PaymentStageStatus> = { submitted: ["returned", "approved", "closed"], returned: ["submitted", "closed"], approved: ["paid"], paid: [], closed: [] };
+/**
+ * A facility's first payment: the contract's «مبلغ پرداخت مرحله اول» is its ceiling when the template has one; when the
+ * contract only says in how many stages it is paid, an equal share is suggested. The rest is paid in later stages.
+ */
+export function firstPayment(approved: bigint, committee: Record<string, unknown>): { max: bigint; suggested: bigint } {
+  const first = String(committee["مبلغ پرداخت مرحله اول"] ?? ""), n = String(committee["تعداد مراحل پرداخت"] ?? "");
+  if (/^[1-9]\d*$/.test(first)) { const f = BigInt(first) < approved ? BigInt(first) : approved; return { max: f, suggested: f }; }
+  return { max: approved, suggested: /^[1-9]\d?$/.test(n) ? approved / BigInt(n) : approved };
+}
+
 export type GuaranteeStatus = "pending_payment" | "paid" | "issued" | "returned";
 export const GUARANTEE: Machine<GuaranteeStatus> = { pending_payment: ["paid"], paid: ["issued"], issued: ["returned"], returned: [] };
 

@@ -1,16 +1,17 @@
 /**
- * Paying a company after its contracts (doc 10 C10): the debt-purchase price, or a facility's first stage.
+ * Paying a company after its contracts (doc 10 C10): the debt-purchase price, a facility's first payment, or a later stage
+ * the fund confirmed (doc 10 C14).
  *
  *   prepared  the finance officer prepares the order to a verified account of the company
  *   approved  a finance manager (or the fund manager) approves — never the preparer; the amount moves from the fund
  *             organisation's wallet to its hold (fund org_available → org_withdrawal_hold)
  *   sent      the finance officer sends it through Jibit Cobank (track id = the payout id; before the transaction)
  *   completed the worker sees it transferred: hold → collection_bank; the company is told with the track id and the
- *             request is completed
+ *             request is completed — or waits for the next stage when part of the approved amount is unpaid
  *   failed    hold → back to the fund's available; the finance officer is told
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { SERVICE_PAYOUT, transition, type PayoutStatus } from "@tp/domain";
+import { PAYMENT_STAGE, SERVICE_PAYOUT, firstPayment, transition, type PayoutStatus } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -73,14 +74,24 @@ export class PayoutsService {
   }
 
   /** What is due to the company now: the debt price of the approved cheques, or up to the approved amount. */
-  async due(q: Queryable, r: any): Promise<{ max: bigint; fixed: boolean; purpose: "debt_price" | "facility_first" }> {
+  async due(q: Queryable, r: any): Promise<{ max: bigint; suggested: bigint; fixed: boolean; purpose: "debt_price" | "facility_first" | "facility_stage"; stage: { id: string; seq: number } | null }> {
     const paid = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status not in ('failed','cancelled')`, [r.id])).rows[0].s);
     if (r.service === "debt") {
       // the price in the signed contract, not today's price (it moves with the days to maturity)
       const terms = (await q.query(`select terms from contracts where request_id = $1 and status = 'final' and terms is not null limit 1`, [r.id])).rows[0]?.terms;
-      return { max: terms ? big(terms.price) - paid : 0n, fixed: true, purpose: "debt_price" };
+      const max = terms ? big(terms.price) - paid : 0n;
+      return { max, suggested: max, fixed: true, purpose: "debt_price", stage: null };
     }
-    return { max: big(r.approved_amount) - paid, fixed: false, purpose: "facility_first" };
+    // a later stage is paid as the expert confirmed it
+    const s = (await q.query(`select id, seq, approved_amount from payment_stages where request_id = $1 and status = 'approved'`, [r.id])).rows[0];
+    if (s) {
+      const open = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where stage_id = $1 and status not in ('failed','cancelled')`, [s.id])).rows[0].s);
+      const max = big(s.approved_amount) - open;
+      return { max, suggested: max, fixed: true, purpose: "facility_stage", stage: { id: s.id, seq: s.seq } };
+    }
+    if (paid > 0n) return { max: 0n, suggested: 0n, fixed: false, purpose: "facility_first", stage: null };
+    const c = (await q.query(`select committee from contracts where request_id = $1 and role = 'main' and status <> 'cancelled' limit 1`, [r.id])).rows[0]?.committee ?? {};
+    return { ...firstPayment(big(r.approved_amount), c), fixed: false, purpose: "facility_first", stage: null };
   }
 
   async listForRequest(requestId: string) {
@@ -89,9 +100,7 @@ export class PayoutsService {
     const rows = (await this.db.query(`select * from service_payouts where request_id = $1 order by created_at desc`, [requestId])).rows;
     const d = await this.due(this.db, r);
     const accounts = (await this.db.query(`select id, iban, bank_name from bank_accounts where org_id = $1 and status = 'verified' order by created_at`, [r.org_id])).rows;
-    // a facility's first stage as the committee set it in the contract, if it did
-    const first = (await this.db.query(`select committee->>'مبلغ پرداخت مرحله اول' as v from contracts where request_id = $1 and role = 'main' and status <> 'cancelled' limit 1`, [r.id])).rows[0]?.v;
-    return { due: d.max.toString(), suggested: d.fixed || !first || big(first) > d.max ? d.max.toString() : String(first), accounts, fixed: d.fixed, purpose: d.purpose, payouts: rows.map((p: any) => this.view(p)) };
+    return { due: d.max.toString(), suggested: d.suggested.toString(), accounts, fixed: d.fixed, purpose: d.purpose, stage: d.stage?.seq ?? null, payouts: rows.map((p: any) => this.view(p)) };
   }
   async queue(status?: string) {
     const rows = (await this.db.query(
@@ -112,8 +121,8 @@ export class PayoutsService {
       if (!acct) throw E.account();
       const id = uuidv7();
       await q.query(
-        `insert into service_payouts (id, org_id, request_id, purpose, amount, bank_account_id, iban, prepared_by) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-        [id, r.org_id, r.id, d.purpose, amount.toString(), acct.id, acct.iban, req.user!.id],
+        `insert into service_payouts (id, org_id, request_id, purpose, amount, bank_account_id, iban, prepared_by, stage_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [id, r.org_id, r.id, d.purpose, amount.toString(), acct.id, acct.iban, req.user!.id, d.stage?.id ?? null],
       );
       await closeWorkflowTasks(q, "service_request", r.id, req.user!.id);
       await staffTask(q, { title: `تأیید دستور پرداخت ${r.request_no ?? ""}`.trim(), linkedType: "service_payout", linkedId: id, role: "finance_manager", key: "sr_payout.approve", dueInHours: 24 });
@@ -212,7 +221,15 @@ export class PayoutsService {
       const track = st.bankReferenceNumber ?? p.id.slice(-12);
       await this.notifications.notify(q, { to: { orgId: p.org_id, orgRoles: ["org_admin", "approver"] }, event: "payout.sent", params: { amount: amount.toString(), no: r.request_no ?? "", id: r.id, track }, dedupeKey: `service_payout:${p.id}` });
       if (r.status === "payout") {
-        await this.contracts.move(q, r, "completed", null, `paid ${amount} (${track})`);
+        if (p.stage_id) {
+          const s = (await q.query(`select id, status from payment_stages where id = $1 for update`, [p.stage_id])).rows[0];
+          transition("payment_stage", PAYMENT_STAGE, s.status, "paid");
+          await q.query(`update payment_stages set status = 'paid' where id = $1`, [s.id]);
+        }
+        const paid = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [r.id])).rows[0].s);
+        const left = p.purpose === "debt_price" ? 0n : big(r.approved_amount) - paid;
+        await this.contracts.move(q, r, left > 0n ? "stages" : "completed", null, `paid ${amount} (${track})`);
+        if (left > 0n) await this.notifications.notify(q, { to: { orgId: p.org_id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "stage.open", params: { no: r.request_no ?? "", id: r.id, left: left.toString() }, action: `stage:${r.id}`, dedupeKey: `stage_open:${p.id}` });
       }
       await this.audit.append(q, { actorType: "system", orgId: p.org_id, action: "payout.completed", entityType: "service_payout", entityId: p.id, after: { bank_reference: st.bankReferenceNumber } });
     } else if (["FAILED", "FAILED_WRONG", "CANCELLED"].includes(st.state)) {

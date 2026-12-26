@@ -24,7 +24,7 @@ interface Detail {
   vp: { letter_no: string; mode: "limit" | "specified" } | null;
 }
 const OFFERED_FA: Record<string, string> = { cheque: "چک", promissory: "سفته", property: "ملک", bank_guarantee: "ضمانت‌نامه‌ی بانکی", securities: "اوراق بهادار" };
-const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue", "completed"];
+const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "deposit", "issue", "completed"];
 const STAGE_FA: Record<string, string> = { screening: "غربالگری", limitcheck: "بررسی حد طرح", visit: "بازدید", predefense: "پیش‌دفاع", committee: "کمیته", innov: "صندوق نوآوری" };
 const OUTCOME_FA: Record<string, string> = { pass: "تأیید", return: "برگشت برای رفع نقص", reject: "رد" };
 const today = () => new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10);

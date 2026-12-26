@@ -46,6 +46,7 @@ Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund 
 | C11 | **Guarantee.** The committee chooses single or multiple (ceiling ≤ limit). After the contract the company pays the **deposit** (10%, or 20% instead of the fee) and the **fee** (annual rate, doc 09 S25) **from its wallet with OTP**. The deposit is held for the company until the guarantee is returned. The expert issues the guarantee (number). A later guarantee under an active multiple-use contract skips the letter and the worksheet: request form → check against the ceiling → deposit and fee → issue. |
 | C12 | **Notifications.** Every event and every message reaches the company's notification centre, not the home screen. A notice that asks for an action gets a tick «انجام شد» once the company has done it. The centre has three tabs: all, needs action (waiting / done), messages. |
 | C13 | **Support.** Tickets as built, with **files in both directions**: the company attaches documents; the staff attach files the company can open. No live chat for now. |
+| C14 | **Later payment stages of a facility** (2026-12-26). The contracts make every payment depend on the company's written request, the right spending of the earlier stages, progress confirmed by the fund and enough collateral, and let the fund split or stop the remaining stages. So: request with OTP, report and documents → expert's review (confirm up to the asked amount, or return) → the same finance steps as C10; the credit manager or fund manager may end the rest, which frees the unpaid part of the limit and of the multiple-use contract. |
 
 ## 2. Data (migrations `026_service_families.sql` — the two new services, the new statuses and the live-request index — and `027_contracts.sql` — the rest)
 
@@ -68,6 +69,7 @@ Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund 
 - `debt_cheques`: request, issuer, bank, sayad number, due date, face amount, image documents, status `draft | sent | ok | fix | out | collected | bounced`, reason, reviewer.
 - `collateral_receipts`: request, contract, type, amount or quantity, note, received by and when, status `held | returned`.
 - `service_payouts`: request, amount, verified account and IBAN, purpose `debt_price | facility_first`, status `prepared → approved → sent → completed | failed | cancelled`, preparer, approver (≠ preparer), sender, Jibit state, hold, send and fail entries.
+- `payment_stages` (migration 029): request, seq (from 2), amount asked, spent, progress, report, documents, status `submitted → returned | approved → paid | closed`, approved amount, confirmed progress, reviewer; `service_payouts.stage_id`, purpose `facility_stage`; `service_requests.stages_closed`.
 - `guarantees`: request, framework, kind, amount, beneficiary, due date, deposit and fee and their entries, guarantee number, issued by, status `pending_payment → paid → issued → returned`.
 - `vp_letters`: `contract_type` (jo'ale / qard) and `with_guarantor`.
 - `notifications`: `action_key`, `done_at`.
@@ -87,7 +89,8 @@ contract_draft ─▶ contract_review ─▶ contract_draft | signing
 signing ─▶ slots ─▶ slot_pick ─▶ in_person | slots
 in_person ─▶ activation | payout | deposit
 activation ─▶ payout | deposit | completed
-payout ─▶ completed            deposit ─▶ issue ─▶ completed
+payout ─▶ stages | completed   deposit ─▶ issue ─▶ completed
+stages ─▶ stage_review ─▶ payout | stages | completed      stages ─▶ completed (the fund ends the rest)
 fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | rejected
 ```
 

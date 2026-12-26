@@ -478,7 +478,7 @@ export class ContractsService {
     await this.setContract(q, c, "published");
     await q.query(`update contracts set version = $2, document_id = $3, approved_by = $4, approved_at = now() where id = $1`, [c.id, version, f.docId, req.user!.id]);
   }
-  private async receive(q: Queryable, req: AppRequest, orgId: string, requestId: string | null, contractId: string | null, items: CollateralItem[]) {
+  async receive(q: Queryable, req: AppRequest, orgId: string, requestId: string | null, contractId: string | null, items: CollateralItem[]) {
     for (const it of items) {
       await q.query(
         `insert into collateral_receipts (id, org_id, request_id, contract_id, kind, amount, qty, note, received_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
