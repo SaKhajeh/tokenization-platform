@@ -242,7 +242,8 @@ export class WorksheetsService {
   /** A worksheet document in the reviewer's viewer, or downloaded — only documents the worksheet refers to; logged. */
   async openFile(req: AppRequest, id: string, docId: string, action: "view" | "download") {
     const r = (await this.db.query(`select worksheet from service_requests where id = $1`, [id])).rows[0];
-    const cheque = !!(await this.db.query(`select 1 from debt_cheques where request_id = $1 and $2 = any(image_ids)`, [id, docId])).rows[0];
+    // cheque images and the documents of a payment stage belong to the request too
+    const cheque = !!(await this.db.query(`select 1 from debt_cheques where request_id = $1 and $2 = any(image_ids) union all select 1 from payment_stages where request_id = $1 and $2 = any(document_ids)`, [id, docId])).rows[0];
     if (!r || (!cheque && !worksheetDocIds(r.worksheet ?? {}).includes(docId))) throw Errors.notFound("File");
     const d = (await this.db.query(`select storage_key, filename, mime, status from documents where id = $1`, [docId])).rows[0];
     if (!d || d.status !== "uploaded") throw Errors.notFound("File");

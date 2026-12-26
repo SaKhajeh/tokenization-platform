@@ -366,5 +366,5 @@ export function GuaranteeUnder({ frameworkId, left, onDone }: { frameworkId: str
   );
 }
 
-const DOC10 = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
+const DOC10 = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "deposit", "issue"];
 export const WORKSHEET_STATUSES = [...DOC10, "worksheet", "submitted", "screening", "returned", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract", "completed", "rejected"];

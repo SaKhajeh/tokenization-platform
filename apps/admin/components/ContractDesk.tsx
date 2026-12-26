@@ -5,6 +5,7 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { SOURCE_FA, type CollateralItem, type FieldSource } from "@tp/domain/contracts";
 import { CollateralInput, R, cleanCollateral, collateralText } from "@/components/CommitteeContract";
+import { StageDesk } from "@/components/StageDesk";
 import { useStaff } from "@/lib/me";
 
 export interface CField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
@@ -167,7 +168,7 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
 function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (m: string) => void }) {
   const api = useApi();
   const { can } = useStaff();
-  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; accounts: { id: string; iban: string; bank_name: string | null }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
+  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; purpose: string; stage: number | null; accounts: { id: string; iban: string; bank_name: string | null }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
   const [acc, setAcc] = useState("");
   const [amt, setAmt] = useState("");
   const x = q.data;
@@ -177,13 +178,13 @@ function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (
   if (status !== "payout" && !x.payouts.length) return null;
   const open = x.payouts.some((p) => ["prepared", "approved", "sent"].includes(p.status));
   return (
-    <Card title={x.fixed ? "پرداخت بهای خرید دین" : "پرداخت مرحله‌ی اول"} highlight={status === "payout"}>
+    <Card title={x.purpose === "debt_price" ? "پرداخت بهای خرید دین" : x.stage ? `پرداخت مرحله‌ی ${fa(x.stage)}` : status === "payout" ? "پرداخت مرحله‌ی اول" : "پرداخت‌ها"} highlight={status === "payout"}>
       <div className="stack">
         {x.payouts.length > 0 && <PayoutTable rows={x.payouts} reload={() => { q.reload(); onDone("انجام شد"); }} />}
         {status === "payout" && !open && can("srpay.prepare") && (x.accounts.length ? <>
           <div className="fieldset-grid">
             <Select label="حساب تأییدشده‌ی شرکت" value={acc} onValue={setAcc} options={x.accounts.map((a) => [a.id, `${a.iban}${a.bank_name ? ` — ${a.bank_name}` : ""}`])} />
-            {x.fixed ? <TextInput label="مبلغ طبق قرارداد" value={toman(x.due)} onValue={() => {}} disabled /> : <TextInput label="مبلغ (تومان)" ltr digits value={amt} onValue={setAmt} hint={`حداکثر ${toman(x.due)}`} error={R(amt) && BigInt(R(amt)) > BigInt(x.due) ? "بیش از مبلغ مصوب است." : undefined} />}
+            {x.fixed ? <TextInput label={x.stage ? "مبلغ تأییدشده‌ی کارشناس" : "مبلغ طبق قرارداد"} value={toman(x.due)} onValue={() => {}} disabled /> : <TextInput label="مبلغ (تومان)" ltr digits value={amt} onValue={setAmt} hint={`حداکثر ${toman(x.due)} طبق مصوبه و قرارداد`} error={R(amt) && BigInt(R(amt)) > BigInt(x.due) ? "بیش از مبلغ مجاز این مرحله است." : undefined} />}
           </div>
           <ErrorBanner error={go.error} />
           <div><Button busy={go.busy} disabled={!acc || (!x.fixed && (!R(amt) || BigInt(R(amt)) > BigInt(x.due)))} onClick={() => go.run()}>ثبت دستور پرداخت</Button></div>
@@ -243,7 +244,8 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
           </div>
         </Card>
       )}
-      {service !== "guarantee" && ["payout", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
+      {!["guarantee", "debt"].includes(service) && ["payout", "stages", "stage_review", "completed"].includes(status) && <StageDesk id={id} status={status} onDone={onDone} />}
+      {service !== "guarantee" && ["payout", "stages", "stage_review", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
       {cs.map((c) => <ContractEditor key={c.id} c={c} others={cs.filter((x) => x.id !== c.id)} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}
     </>
   );

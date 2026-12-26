@@ -12,7 +12,7 @@ export const FRAMEWORK_FA = { services: "خدمات مالی به دفعات", g
 export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["امضای دیجیتال شد", "info"], final: ["نهایی", "success"] };
 const WD = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
 const weekday = (d: string) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
-export const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
+export const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "deposit", "issue"];
 
 /** Opens a document of the company through a short-lived link. */
 export function DocLink({ id, children }: { id: string; children: ReactNode }) {
@@ -41,7 +41,7 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
   const cs = useQuery(org ? `contracts:${d.id}:${d.status}` : null, () => api.get<Contract[]>(`/contracts?request_id=${d.id}`));
   const g = useQuery(org && d.service === "guarantee" && ["deposit", "issue", "completed"].includes(d.status) ? `guar:${d.id}:${d.status}` : null,
     () => api.get<{ amount: string; deposit: string; fee: string; due_on: string; guarantee_no: string | null; status: string }>(`/service-requests/${d.id}/guarantee`));
-  const pay = useQuery(org && d.service !== "guarantee" && ["payout", "completed"].includes(d.status) ? `payouts:${d.id}:${d.status}` : null,
+  const pay = useQuery(org && d.service !== "guarantee" && ["payout", "stages", "stage_review", "completed"].includes(d.status) ? `payouts:${d.id}:${d.status}` : null,
     () => api.get<{ id: string; amount: string; iban: string; status: string; updated_at: string }[]>(`/service-requests/${d.id}/payouts`));
   const banks = useQuery(org && d.status === "payout" ? `banks:${org.id}` : null, () => api.get<{ id: string; status: string }[]>("/bank-accounts"));
   const bal = useQuery(org && d.status === "deposit" ? `bal:${org.id}:${d.id}` : null, () => api.get<{ available: string }>("/balances"));
@@ -62,7 +62,7 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
   const isG = d.service === "guarantee";
   const fw = list.some((c) => c.role === "framework") || d.status === "activation";
   const steps: [string, string[]][] = [["تهیه و تأیید قرارداد در صندوق", ["contract_draft", "contract_review"]], ["امضای دیجیتال شما", ["signing"]], ["انتخاب زمان امضای حضوری", ["slots", "slot_pick"]], ["امضای حضوری و تحویل وثایق", ["in_person"]],
-    ...(fw ? [["فعال‌سازی قرارداد دفعات", ["activation"]] as [string, string[]]] : []), ...(isG ? [["پرداخت ودیعه و کارمزد", ["deposit"]], ["صدور ضمانت‌نامه", ["issue"]]] as [string, string[]][] : [["پرداخت به حساب شما", ["payout"]]] as [string, string[]][])];
+    ...(fw ? [["فعال‌سازی قرارداد دفعات", ["activation"]] as [string, string[]]] : []), ...(isG ? [["پرداخت ودیعه و کارمزد", ["deposit"]], ["صدور ضمانت‌نامه", ["issue"]]] as [string, string[]][] : [["پرداخت به حساب شما", ["payout", "stages", "stage_review"]]] as [string, string[]][])];
   const at = d.status === "completed" ? steps.length : steps.findIndex(([, s]) => s.includes(d.status));
   const need = g.data ? BigInt(g.data.deposit) + BigInt(g.data.fee) : 0n;
   const short = bal.data && g.data && BigInt(bal.data.available) < need;

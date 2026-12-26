@@ -8,6 +8,7 @@ import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { Worksheet, WORKSHEET_STATUSES } from "@/components/Worksheet";
 import { ContractSteps } from "@/components/ContractSteps";
+import { PaymentStages } from "@/components/PaymentStages";
 import { DebtPurchase } from "@/components/DebtPurchase";
 import { COLLATERAL_FA, REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
 
@@ -118,6 +119,7 @@ export default function RequestPage() {
             ) : <div className="t-small">انتخاب با مدیر یا تأییدکننده‌ی شرکت است.</div>}
           </Banner>
         )}
+        {!["guarantee", "debt"].includes(d.service) && ["payout", "stages", "stage_review", "completed"].includes(d.status) && <PaymentStages d={d} reload={() => { r.reload(); cat.reload(); }} />}
         <ContractSteps d={d} reload={() => { r.reload(); cat.reload(); }} />
         {d.status === "fw_check" && <Banner tone="info">کارشناس صندوق مبلغ را با مانده‌ی سقف قرارداد دفعات و حد اعتباری شما می‌سنجد؛ سپس ودیعه و کارمزد را می‌پردازید.</Banner>}
         {d.service === "debt" && !["letter", "limit", "limit_short", "cancelled"].includes(d.status) && <DebtPurchase d={d} reload={() => { r.reload(); cat.reload(); }} />}

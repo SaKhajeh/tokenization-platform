@@ -9,7 +9,7 @@ import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type ServiceKind } from "@/lib/servi
 
 interface Row { id: string; request_no: string | null; service: ServiceKind; status: string; amount_rials: string | null; legal_name: string; updated_at: string }
 const REVIEW = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "debt_scoring", "debt_rate", "cheque_review", "fw_check"];
-const AFTER = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue", "commitments", "contract"];
+const AFTER = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "deposit", "issue", "commitments", "contract"];
 
 /** Service requests (doc 09 S21–S24): my stage first, then every stage, then the company's side and the closed ones. */
 export default function ServiceRequests() {

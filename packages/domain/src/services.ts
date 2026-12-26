@@ -164,6 +164,8 @@ export type ServiceRequestStatus =
   | "debt_scoring" | "debt_rate" | "cheques" | "cheque_review"
   // doc 10 C4: the contract tail that replaces commitments → contract (those two stay for older requests)
   | "contract_draft" | "contract_review" | "signing" | "slots" | "slot_pick" | "in_person" | "activation" | "payout" | "deposit" | "issue"
+  // doc 10 C14: a facility's payments after the first
+  | "stages" | "stage_review"
   // doc 10 C11: a guarantee under an active multiple-use contract
   | "fw_check";
 export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
@@ -196,7 +198,9 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   slot_pick: ["in_person", "slots"],
   in_person: ["activation", "payout", "deposit", "completed"],
   activation: ["payout", "deposit", "completed"],
-  payout: ["completed"],
+  payout: ["stages", "completed"],
+  stages: ["stage_review", "completed"],
+  stage_review: ["payout", "stages", "completed"],
   deposit: ["issue"],
   issue: ["completed"],
   fw_check: ["deposit", "rejected", "cancelled"],
@@ -207,7 +211,7 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
 /** Where a request sits on the company's tracker (doc 09 S24; doc 10 C4). */
 export const REVIEW_STAGES: ServiceRequestStatus[] = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract"];
 export const DEBT_STAGES: ServiceRequestStatus[] = ["debt_scoring", "committee", "debt_rate", "cheques", "cheque_review"];
-export const CONTRACT_STAGES: ServiceRequestStatus[] = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
+export const CONTRACT_STAGES: ServiceRequestStatus[] = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "deposit", "issue"];
 /** Statuses in which a request still counts as live for "one request per service" (doc 09 S21). */
 export const NOT_LIVE: ServiceRequestStatus[] = ["contract", "completed", "rejected", "cancelled", ...CONTRACT_STAGES];
 export const LIVE_UNTIL_CONTRACT = (s: ServiceRequestStatus) => !NOT_LIVE.includes(s);

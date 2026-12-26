@@ -8,7 +8,7 @@ export const REQUEST_FA: Record<string, [string, "neutral" | "info" | "warning" 
   visit: ["بازدید", "warning"], predefense: ["پیش‌دفاع", "warning"], committee: ["کمیته", "warning"], innov: ["تأییدیه‌ی صندوق نوآوری", "warning"],
   commitments: ["امضای تعهدات (شرکت)", "info"], contract: ["قرارداد — پیگیری حضوری", "info"], debt_scoring: ["خرید دین — امتیازدهی", "warning"], debt_rate: ["خرید دین — تعیین نرخ", "warning"], cheques: ["چک‌ها در دست شرکت", "neutral"], cheque_review: ["بررسی چک‌ها", "warning"],
   contract_draft: ["تنظیم قرارداد", "warning"], contract_review: ["تأیید قرارداد", "warning"], signing: ["امضای شرکت", "neutral"], slots: ["پیشنهاد زمان امضا", "warning"], slot_pick: ["انتخاب زمان (شرکت)", "neutral"],
-  in_person: ["امضای حضوری", "warning"], activation: ["فعال‌سازی قرارداد دفعات", "warning"], payout: ["پرداخت", "warning"], deposit: ["ودیعه و کارمزد (شرکت)", "neutral"], issue: ["صدور ضمانت‌نامه", "warning"], fw_check: ["بررسی سقف قرارداد دفعات", "warning"],
+  in_person: ["امضای حضوری", "warning"], activation: ["فعال‌سازی قرارداد دفعات", "warning"], payout: ["پرداخت", "warning"], stages: ["منتظر درخواست مرحله‌ی بعد", "neutral"], stage_review: ["بررسی مرحله‌ی پرداخت", "warning"], deposit: ["ودیعه و کارمزد (شرکت)", "neutral"], issue: ["صدور ضمانت‌نامه", "warning"], fw_check: ["بررسی سقف قرارداد دفعات", "warning"],
   completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
 };
 /** The capability that acts at each stage (the permission matrix decides who holds it, doc 09 S29). */
@@ -16,7 +16,7 @@ export const STAGE_CAP: Record<string, string> = {
   submitted: "sr.review", screening: "sr.review", limitcheck: "sr.review", visit: "sr.review", predefense: "sr.review",
   committee: "sr.committee", innov: "sr.contract", contract: "sr.contract",
   debt_scoring: "contract.draft", debt_rate: "contract.activate", cheque_review: "contract.draft", contract_draft: "contract.draft", contract_review: "contract.approve", slots: "contract.draft",
-  in_person: "contract.draft", activation: "contract.activate", payout: "srpay.prepare", issue: "contract.draft", fw_check: "contract.draft",
+  in_person: "contract.draft", activation: "contract.activate", payout: "srpay.prepare", stage_review: "stage.review", issue: "contract.draft", fw_check: "contract.draft",
 };
 export const INQUIRY_FA: Record<string, [string, "neutral" | "info" | "warning" | "danger" | "success"]> = {
   submitted: ["در انتظار بررسی", "warning"], done: ["خدمات باز شد", "success"], declined: ["خدمتی باز نشد", "danger"],
