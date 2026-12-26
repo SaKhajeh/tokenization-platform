@@ -7,6 +7,7 @@ import type { Request, Response } from "express";
 import { Public } from "./common/guards.js";
 import { MemoryStorage, STORAGE } from "./integrations/providers.js";
 import { COBANK, MockCobank } from "./integrations/cobank.js";
+import { DB, type Db } from "./db/db.js";
 
 @Controller("dev/storage")
 export class DevStorageController {
@@ -41,7 +42,18 @@ export class DevStorageController {
  */
 @Controller("dev/cobank")
 export class DevCobankController {
-  constructor(@Inject(COBANK) private readonly cobank: MockCobank) {}
+  constructor(@Inject(COBANK) private readonly cobank: MockCobank, @Inject(DB) private readonly db: Db) {}
+
+  /** Moves a facility's instalments, or a debt purchase's cheques, so that the first falls due `days` ago (doc 10 C15). */
+  @Post("shift-due")
+  @Public()
+  @HttpCode(200)
+  async shift(@Body() body: any) {
+    const p = [String(body?.request_id), Number(body?.days ?? 0)];
+    await this.db.query(`update facility_loans l set rows = (select jsonb_agg(jsonb_build_object('due', to_char((r->>'due')::date + (current_date - $2::int - (l.rows->0->>'due')::date), 'YYYY-MM-DD'), 'amount', r->>'amount')) from jsonb_array_elements(l.rows) r) where request_id = $1 and jsonb_array_length(rows) > 0`, p);
+    await this.db.query(`update debt_cheques set due_on = current_date - $2::int where request_id = $1`, p);
+    return { ok: true };
+  }
 
   @Post("deposit")
   @Public()

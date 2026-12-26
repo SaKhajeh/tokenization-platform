@@ -46,7 +46,7 @@ function Numbers({ t, v, set }: { t: Tpl; v: Record<string, string>; set: (v: Re
     <div>
       <h3 className="t-h3" style={{ margin: "12px 0 6px" }}>اعداد قرارداد «{t.title}»</h3>
       <div className="fieldset-grid">{t.fields.map((l) => isMoneyField(l)
-        ? <TextInput key={l} label={`${plain(l)} (تومان)`} ltr digits value={v[l] ? T(v[l]) : ""} onValue={(x) => set({ ...v, [l]: R(x) })} hint={v[l] ? toman(v[l]) : undefined} />
+        ? <TextInput key={l} label={`${plain(l)} (تومان)`} ltr digits value={v[l] ? T(v[l]) : ""} onValue={(x) => set({ ...v, [l]: l.startsWith("مبلغ کارمزد") && digits(x) === "0" ? "0" : R(x) })} hint={v[l] ? toman(v[l]) : l.startsWith("مبلغ کارمزد") ? "کل کارمزد همه‌ی دوره؛ به قسط‌ها اضافه می‌شود. اگر ندارد، ۰" : undefined} />
         : <TextInput key={l} label={plain(l)} value={v[l] ?? ""} onValue={(x) => set({ ...v, [l]: latin(x) })} />)}</div>
     </div>
   );

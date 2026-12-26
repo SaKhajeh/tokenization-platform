@@ -246,3 +246,8 @@ export async function contractInput(t: TestApp, s: Session, requestId: string, a
   const values = Object.fromEntries(fields.filter((f) => !(f in o.defaults)).map((f) => [f, isMoneyField(f) ? amount : "4"]));
   return { template: id, values: { ...values, ...over } };
 }
+
+/** The application's contract, signed in person — a series is published only after it (tests of the contract itself: contracts-flow). */
+export async function finalContract(t: TestApp, seriesId: string) {
+  await t.db.query(`insert into contracts (id, org_id, application_id, contract_no, template, status) select gen_random_uuid(), a.applicant_org_id, a.id, 'CT-T-' || a.id, 'ij', 'final' from series s join applications a on a.id = s.application_id where s.id = $1`, [seriesId]);
+}

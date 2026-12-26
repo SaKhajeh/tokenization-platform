@@ -3,7 +3,7 @@
  * In-app rows for every recipient; important events also queue an SMS, sent by the worker through Jibit
  * (production needs one pre-approved Jibit pattern per event key; dev uses the in-memory sender).
  */
-import { formatJalali, VISIT_INSTRUCTIONS_FA } from "@tp/domain";
+import { formatJalali, VISIT_INSTRUCTIONS_FA, jalaliText } from "@tp/domain";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { uuidv7 } from "../common/ids.js";
@@ -97,6 +97,11 @@ export const TEMPLATES = {
   "guarantee.issued": { title: "ضمانت‌نامه صادر شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `ضمانت‌نامه‌ی شماره‌ی ${p.gno} برای درخواست ${p.no} صادر شد؛ اصل آن را نماینده‌ی شما دریافت می‌کند.` },
   "guarantee.returned": { title: "ودیعه‌ی ضمانت‌نامه آزاد شد", sms: true, link: () => "/wallet", body: (p) => `ضمانت‌نامه‌ی ${p.gno} برگشت داده شد و ${rial(p.deposit)} ریال ودیعه به موجودی شما برگشت.` },
   "payout.sent": { title: "پرداخت انجام شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `مبلغ ${rial(p.amount)} ریال برای درخواست ${p.no} به حساب شما واریز شد (کد پیگیری ${p.track}).` },
+  "repayment.due": { title: "یادآوری قسط", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `قسط ${p.seq} درخواست ${p.no} به مبلغ ${rial(p.amount)} ریال در ${jalaliText(String(p.date))} سررسید می‌شود. اگر چک داده‌اید، موجودی حساب را تأمین کنید.` },
+  "repayment.overdue": { title: "قسط سررسیدگذشته", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `قسط ${p.seq} درخواست ${p.no} به مبلغ ${rial(p.amount)} ریال ${p.days} روز از سررسید گذشته است و وجه التزام تأخیر به آن تعلق می‌گیرد.` },
+  "repayment.cheque_bounced": { title: "چک قسط برگشت خورد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `چک ${rial(p.amount)} ریالی درخواست ${p.no} برگشت خورد: ${p.reason}. قسط را از کیف پول بپردازید یا با صندوق هماهنگ کنید.` },
+  "repayment.settled": { title: "تسهیلات تسویه شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `بدهی درخواست ${p.no} کامل پرداخت شد؛ حد اعتباری شما آزاد شد. وثایق پس از پایان همه‌ی تعهداتی که پشتوانه‌ی آن‌هاست بازگردانده می‌شود.` },
+  "debt.cheque_bounced": { title: "چک خریداری‌شده برگشت خورد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `چک ${p.issuer} به مبلغ ${rial(p.amount)} ریال در درخواست ${p.no} برگشت خورد: ${p.reason}. کارشناس صندوق با شما تماس می‌گیرد.` },
   "stage.open": { title: "مرحله‌ی بعدی پرداخت", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `${rial(p.left)} ریال از مبلغ مصوب درخواست ${p.no} مانده است؛ با پیشرفت طرح، گزارش بفرستید و مرحله‌ی بعد را درخواست کنید.` },
   "stage.returned": { title: "درخواست پرداخت: رفع نقص", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `درخواست مرحله‌ی بعدی پرداخت ${p.no} برگشت: ${p.reason}` },
   "stage.approved": { title: "مرحله‌ی بعدی پرداخت تأیید شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `پرداخت ${rial(p.amount)} ریال برای درخواست ${p.no} تأیید شد و به واحد مالی رفت.` },

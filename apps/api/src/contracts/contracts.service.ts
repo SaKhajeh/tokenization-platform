@@ -373,8 +373,8 @@ export class ContractsService {
       const rows = (await q.query(`select k.*, o.legal_name, r.request_no from collateral_receipts k join orgs o on o.id = k.org_id left join service_requests r on r.id = k.request_id order by k.received_at desc limit 500`)).rows;
       return rows.map((k: any) => ({ id: k.id, org_id: k.org_id, org_name: k.legal_name, request_no: k.request_no, kind: k.kind, amount: k.amount === null ? null : String(k.amount), qty: k.qty, note: k.note, status: k.status, received_at: k.received_at, returned_at: k.returned_at }));
     }
-    const rows = (await q.query(`select c.*, o.legal_name, r.request_no from debt_cheques c join orgs o on o.id = c.org_id join service_requests r on r.id = c.request_id where c.status in ('ok','collected','bounced') order by c.due_on limit 500`)).rows;
-    return rows.map((c: any) => ({ id: c.id, org_id: c.org_id, org_name: c.legal_name, request_no: c.request_no, issuer: c.issuer, bank: c.bank, sayad: c.sayad, due_on: String(c.due_on instanceof Date ? c.due_on.toISOString().slice(0, 10) : c.due_on).slice(0, 10), amount: String(c.amount), status: c.status }));
+    const rows = (await q.query(`select c.*, o.legal_name, r.request_no, r.status = 'completed' as payable from debt_cheques c join orgs o on o.id = c.org_id join service_requests r on r.id = c.request_id where c.status in ('ok','collected','bounced') order by c.due_on limit 500`)).rows;
+    return rows.map((c: any) => ({ id: c.id, org_id: c.org_id, org_name: c.legal_name, request_no: c.request_no, issuer: c.issuer, bank: c.bank, sayad: c.sayad, due_on: String(c.due_on instanceof Date ? c.due_on.toISOString().slice(0, 10) : c.due_on).slice(0, 10), amount: String(c.amount), status: c.status, payable: c.payable }));
   }
 
   frameworkView(f: any) {

@@ -28,6 +28,11 @@ await tok.waitForURL(/\/series\/[0-9a-f-]{36}$/);
 const seriesUrl = tok.url();
 await tok.getByRole("button", { name: "ارسال برای انتشار" }).click();
 await tok.locator(".chip", { hasText: "منتظر انتشار" }).first().waitFor();
+// publishing waits for the company's contract, signed in person
+await fm.goto(seriesUrl);
+await fm.getByRole("button", { name: "انتشار برای پذیره‌نویسی" }).click();
+await fm.getByText(/پیش از انتشار، قرارداد شرکت/).first().waitFor();
+await import("./crowd-contract.mjs");
 await fm.goto(seriesUrl);
 await fm.getByRole("button", { name: "انتشار برای پذیره‌نویسی" }).click();
 await fm.locator(".chip", { hasText: "پذیره‌نویسی باز" }).first().waitFor();

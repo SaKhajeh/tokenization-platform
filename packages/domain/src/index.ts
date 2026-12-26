@@ -16,3 +16,4 @@ export * from "./consultation.js";
 export * from "./vp.js";
 export * from "./permissions.js";
 export * from "./contracts.js";
+export * from "./repayments.js";

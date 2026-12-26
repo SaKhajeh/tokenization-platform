@@ -1,0 +1,63 @@
+import { describe, expect, it } from "vitest";
+import { committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+
+const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
+const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
+
+describe("the contract's instalments (doc 10 C15)", () => {
+  it("equal instalments, the last one takes the remainder; the fee of a loan is part of its debt", () => {
+    expect(splitEqual(100n, 3)).toEqual([33n, 33n, 34n]);
+    expect(contractDebt({ "مبلغ تسهیلات (عدد)": "1000", "مبلغ کارمزد (عدد)": "40" })).toBe(1040n);
+    expect(contractDebt({ "مبلغ فروش اقساطی (عدد)": "1000", "مبلغ پیش‌پرداخت (عدد)": "100" })).toBe(900n);
+    expect(contractDebt({ "مبلغ جعل (عدد)": "1200", "مبلغ تسهیلات (عدد)": "1000" })).toBe(1200n);
+  });
+  it("what is printed in the table is what is scheduled", () => {
+    const committee = { "مبلغ تسهیلات (عدد)": 1000n, "نرخ کارمزد": "4", "مبلغ کارمزد (عدد)": 40n, "تعداد اقساط": "3", "دوره تنفس (ماه)": "2", "فاصله اقساط (ماه)": "2" };
+    const labels = ["مبلغ تسهیلات (عدد)", "نرخ کارمزد", "تعداد اقساط", "مبلغ قسط (عدد)", "مبلغ قسط (حروف)", "روز", "ماه", "سال"];
+    expect(committeeFields(labels)).toContain("مبلغ کارمزد (عدد)");
+    const f = resolveFields({ labels, system: { no: "x", date: "2026-05-01" }, fund: {}, company: {}, request: {}, committee, manual: {} });
+    const values = Object.fromEntries(f.map((x) => [x.label, x.value]));
+    expect(values["مبلغ قسط (حروف)"]).toEqual(["سیصد و چهل و شش", "سیصد و چهل و شش", "سیصد و چهل و هشت"]);
+    const s = contractSchedule(values, committee);
+    expect(s.map((x) => x.amount)).toEqual([346n, 346n, 348n]);
+    expect(s.map((x) => isoToJalali(x.due).split("/")[1])).toEqual(["04", "06", "08"]);
+  });
+  it("a contract without a table: from its first instalment; a partnership has none", () => {
+    const c = { "مبلغ جعل (عدد)": "900", "تعداد اقساط": "3", "فاصله اقساط (ماه)": "6" };
+    expect(contractSchedule({ "تاریخ اولین قسط": "۱۴۰۵/۰۱/۳۱" }, c).map((x) => x.due)).toEqual(["1405/01/31", "1405/07/30", "1406/01/31"].map(jalaliToIso));
+    expect(contractSchedule({}, { "سود پیش‌بینی‌شده پروژه (عدد)": "10" })).toEqual([]);
+  });
+  it("not everything paid out: the same instalment, fewer of them", () => {
+    expect(owedInstalments(rows, 50n, 100n).map((x) => x.amount)).toEqual([1000n, 500n]);
+    expect(owedInstalments(rows, 100n, 100n)).toHaveLength(3);
+  });
+});
+
+describe("where a loan stands", () => {
+  it("penalty from the due date on the overdue amount", () => {
+    const s = loanState({ rows, payments: [], late, today: "2026-02-11" }); // 41 days on the first, 10 on the second
+    expect(s).toMatchObject({ remaining: 3000n, overdue: 2000n, penalty: 51n, outstanding: 3051n });
+    expect(s.rows.map((r) => [r.state, r.days_late])).toEqual([["overdue", 41], ["overdue", 10], ["due", 0]]);
+    expect(loanState({ rows, payments: [], late, today: "2026-01-01" }).penalty).toBe(0n); // due today is not late
+    expect(loanState({ rows, payments: [], late: { kind: "annual", rate: "36.5" }, today: "2026-01-11" }).penalty).toBe(10n);
+  });
+  it("a payment goes to the overdue instalments, then the penalty, then the coming ones", () => {
+    const s = loanState({ rows, payments: [{ on: "2026-01-11", amount: 1510n }], late, today: "2026-01-11" });
+    expect(s).toMatchObject({ penalty: 0n, penalty_paid: 10n, remaining: 1500n, overdue: 0n });
+    expect(s.next).toMatchObject({ seq: 2, paid: 500n });
+    // paid on time: no penalty, whatever the order the payments were recorded in
+    expect(loanState({ rows, payments: [{ on: "2026-02-01", amount: 1000n }, { on: "2026-01-01", amount: 1000n }], late, today: "2026-02-20" })).toMatchObject({ penalty: 0n, overdue: 0n, remaining: 1000n });
+  });
+  it("the instalment sale divides a late payment in proportion", () => {
+    const one = [{ due: "2026-01-01", amount: 1000n }];
+    const s = loanState({ rows: one, payments: [{ on: "2026-04-11", amount: 550n }], late, proRata: true, today: "2026-04-11" }); // 100 days: 100
+    expect(s).toMatchObject({ remaining: 500n, penalty: 50n });
+  });
+  it("rates, notices and serious delay", () => {
+    expect(lateRule({ "نرخ وجه التزام روزانه": "۰٫۵" })).toEqual({ kind: "daily", rate: "0.5" });
+    expect(lateRule({ "نرخ خسارت تأخیر سالانه": "12" })).toEqual({ kind: "annual", rate: "12" });
+    expect(["2026-01-01", "2025-12-31", "2025-12-26", "2025-12-20", "2026-01-02", "2026-01-09", "2026-03-01"].map((d) => noticeFor("2026-01-01", d))).toEqual(["in1", "in1", "in7", null, "late1", "late7", "late30"]);
+    expect(seriouslyLate("2026-01-01", "2026-02-28")).toBe(false);
+    expect(seriouslyLate("2026-01-01", "2026-03-05")).toBe(true);
+  });
+});

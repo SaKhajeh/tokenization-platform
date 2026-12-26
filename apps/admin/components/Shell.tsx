@@ -30,7 +30,7 @@ const NAV: [string | null, Item[]][] = [
     ["/service-rules", "قواعد و نرخ خدمات", ["param.rules", "param.rates", "param.view"]],
   ]],
   ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["inv.view"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["series.view"]]]],
-  ["مالی", [["/payouts", "پرداخت‌های پس از قرارداد", ["srpay.prepare", "srpay.approve"]], ["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
+  ["مالی", [["/payouts", "پرداخت‌های پس از قرارداد", ["srpay.prepare", "srpay.approve"]], ["/repayments", "بازپرداخت تسهیلات", ["repay.view"]], ["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
   ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]], ["/contract-settings", "مشخصات صندوق در قراردادها", ["contract.settings", "contract.draft"]],
     ["/ops", "عملیات و ممیزی", ["chain.ops", "ledger.view", "jobs.run"]],
     ["/access", "کاربران، نقش‌ها و زنجیره‌ها", ["admin.users"]]]],

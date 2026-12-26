@@ -124,6 +124,8 @@ export function committeeFields(labels: readonly string[]): string[] {
   const own = labels.filter((l) => classifyField(l) === "committee");
   if (!labels.includes("روز") && !labels.includes("تاریخ اولین قسط")) return own;
   const extra = [...(own.includes("تعداد") || own.includes("تعداد اقساط") ? [] : ["تعداد اقساط"]), "دوره تنفس (ماه)", "فاصله اقساط (ماه)"];
+  // a loan whose fee is paid in the instalments: the committee gives the fee itself (doc 10 C15)
+  if (labels.includes("روز") && labels.includes("نرخ کارمزد")) extra.push("مبلغ کارمزد (عدد)");
   return [...own, ...extra.filter((x) => !own.includes(x))];
 }
 
@@ -212,7 +214,15 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
   const dates = count ? instalmentDates(start, { operationsMonths: ops || 0, graceMonths: n("دوره تنفس (ماه)"), count, everyMonths: every }) : [];
   const instalment = () => {
     const base = remaining() ?? c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n;
-    return count ? big(base) / BigInt(count) : null;
+    return count ? (big(base) + big(c["مبلغ کارمزد (عدد)"] ?? 0n)) / BigInt(count) : null;
+  };
+  /** In a table of instalments the last one takes the remainder, so the rows add up to the debt. */
+  const instalmentRows = (): bigint[] | null => {
+    const each = instalment();
+    if (!count || each === null || !x.labels.includes("روز")) return null;
+    const base = big(remaining() ?? c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n) + big(c["مبلغ کارمزد (عدد)"] ?? 0n);
+    const last = base - each * BigInt(count - 1);
+    return last === each ? null : [...Array.from({ length: count - 1 }, () => each), last];
   };
   const raw = (label: string, src: FieldSource): string | string[] | bigint | null => {
     if (src !== "committee" && src !== "calc" && src !== "rows" && src !== "system" && src !== "request" && x.manual[label] !== undefined) return x.manual[label];
@@ -234,6 +244,8 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
       }
       case "committee": return c[label] ?? "";
       case "calc": {
+        const table = /^مبلغ قسط \((عدد|حروف)\)$/.test(label) ? instalmentRows() : null;
+        if (table) return table.map((v) => (label.includes("حروف") ? numberWords(v) : rialText(v)));
         if (/\(حروف\)/.test(label)) {
           const base = label.replace("(حروف)", "(عدد)");
           const v = raw(base, classifyField(base));
@@ -361,7 +373,7 @@ export type GuaranteeStatus = "pending_payment" | "paid" | "issued" | "returned"
 export const GUARANTEE: Machine<GuaranteeStatus> = { pending_payment: ["paid"], paid: ["issued"], issued: ["returned"], returned: [] };
 
 export type ChequeStatus = "draft" | "sent" | "ok" | "fix" | "out" | "collected" | "bounced";
-export const CHEQUE: Machine<ChequeStatus> = { draft: ["sent"], sent: ["ok", "fix", "out"], fix: ["sent", "out"], ok: ["collected", "bounced"], out: [], collected: [], bounced: [] };
+export const CHEQUE: Machine<ChequeStatus> = { draft: ["sent"], sent: ["ok", "fix", "out"], fix: ["sent", "out"], ok: ["collected", "bounced"], out: [], collected: [], bounced: ["collected"] };
 
 /** A multiple-use contract's ceiling may not exceed the credit limit; a drawdown must fit both (doc 10 C6). */
 export function frameworkFits(input: { ceiling: bigint; used: bigint; limitAvailable: bigint; amount: bigint }): "ok" | "over_ceiling" | "over_limit" {
