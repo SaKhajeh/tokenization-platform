@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
-import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, signedLetter, verifiedAccount } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, signedLetter, verifiedAccount, contractInput } from "./helpers.js";
 import { docxText } from "../src/contracts/templates.js";
 
 let t: TestApp;
@@ -384,6 +384,105 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: "1" }).expect(201)).body;
     expect(p.amount).toBe(exp.toString());
     expect((await t.http.get(`${V}/admin/registers?kind=cheques`).set(an.auth).expect(200)).body.filter((x: any) => x.org_id === a.orgId)).toHaveLength(2);
+    // the purchased cheques are the only way it is repaid: collected or bounced, once the price is paid (doc 10 C15)
+    const debtOut = (cid: string, body: object) => t.http.post(`${V}/admin/debt-cheques/${cid}/outcome`).set(fin.auth).set(idem()).send(body);
+    expect((await debtOut(c1.id, { outcome: "collected" })).body.error.code).toBe("WRONG_STATE");
+    await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`);
+    await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`);
+    await settle(p.id);
+    expect((await t.http.get(`${V}/service-requests/${id}/repayments`).set(a.admin.auth).set(a.org)).status).toBe(404); // no instalments
+    expect((await debtOut(c1.id, { outcome: "collected" })).body.error.code).toBe("DATE_INVALID"); // not due yet
+    await t.db.query(`update debt_cheques set due_on = $2 where request_id = $1`, [id, tehran()]);
+    await t.http.post(`${V}/admin/jobs/repayments/run`).set(sa.auth).expect(200);
+    expect((await t.db.query(`select count(*)::int as n from tasks where linked_id = $1 and workflow_key = 'repay.collect' and status = 'open'`, [id])).rows[0].n).toBe(1);
+    await debtOut(c1.id, { outcome: "collected" }).expect(200);
+    await debtOut(c2.id, { outcome: "bounced", reason: "کسری موجودی" }).expect(200);
+    const used = async () => (await t.db.query(`select u.active from limit_usages u join service_requests r on r.usage_id = u.id where r.id = $1`, [id])).rows[0].active;
+    expect(await used()).toBe(true);
+    await debtOut(c2.id, { outcome: "collected" }).expect(200);
+    expect(await used()).toBe(false);
+  });
+
+  it("repayment: the contract's instalments, wallet and cheques, late penalty, settlement, collateral back (doc 10 C15)", async () => {
+    const a = await company(951);
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const total = (2n * B1 + 1n).toString(); // does not divide by 3: the last instalment takes the remainder
+    const values = { ...(await contractInput(t, fm, id, B(2), {}, "ij")).values, "مبلغ جعل (عدد)": total, "تعداد": "3", "دوره تنفس (ماه)": "2", "فاصله اقساط (ماه)": "2", "نرخ وجه التزام روزانه": "1", "مبلغ پرداخت مرحله اول": B(2) };
+    await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { template: "ij", values, collateral: [{ kind: "cheque", amount: B(2) }] } }).expect(200);
+    expect(await throughSigning(a, id)).toMatchObject({ status: "payout" });
+    const L = `${V}/service-requests/${id}/repayments`, AL = `${V}/admin/service-requests/${id}/repayments`;
+    expect((await t.http.get(L).set(a.admin.auth).set(a.org)).status).toBe(404); // nothing owed before the money
+    const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(2) }).expect(201)).body;
+    await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`);
+    await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`);
+    await settle(p.id);
+    expect(await status(id)).toBe("completed");
+    const mine = async () => (await t.http.get(L).set(a.admin.auth).set(a.org).expect(200)).body;
+    const l0 = await mine();
+    const each = BigInt(total) / 3n;
+    expect(l0).toMatchObject({ status: "active", total, repaid: "0", overdue: "0", penalty: "0", late: { kind: "daily", rate: "1" } });
+    expect(l0.rows.map((r: any) => r.amount)).toEqual([each.toString(), each.toString(), (BigInt(total) - 2n * each).toString()]);
+    // the schedule is what the signed contract prints
+    const text = (await t.http.get(`${V}/contracts?request_id=${id}`).set(a.admin.auth).set(a.org).expect(200)).body[0];
+    const printed = (await t.http.get(`${V}/contracts/${text.id}/preview`).set(a.admin.auth).set(a.org).expect(200)).body.blocks.flatMap((b: any) => (b.table ?? []).flat(2)).filter((x: any) => x.field === "مبلغ قسط (عدد)").map((x: any) => x.text.replace(/[۰-۹]/g, (c: string) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c))).replace(/\D/g, ""));
+    expect(printed).toEqual(l0.rows.map((r: any) => r.amount));
+    // isolation and roles
+    const x = await company(952);
+    expect((await t.http.get(L).set(x.admin.auth).set(x.org)).status).toBe(404);
+    expect((await otp(x.admin, x.org, "POST", L, { amount: "1000" })).status).toBe(404);
+    expect((await t.http.get(`${V}/repayments`).set(x.admin.auth).set(x.org).expect(200)).body).toEqual([]);
+    expect((await t.http.post(L).set(a.admin.auth).set(a.org).set(idem()).send({ amount: "1000" })).status).toBe(403); // no OTP
+    expect((await t.http.put(`${AL}/schedule`).set(cm.auth).send({ items: [{ due: plus(tehran(), 30), amount: "5" }] })).body.error.code).toBe("SCHEDULE_FIXED");
+    // ten days late on the first instalment: 1 per thousand a day
+    const shift = async (days: number) => { const d0 = l0.rows[0].due; const off = Math.round((Date.parse(plus(tehran(), -days)) - Date.parse(d0)) / 86400_000); await t.db.query(`update facility_loans set rows = (select jsonb_agg(jsonb_build_object('due', to_char((r->>'due')::date + $2::int, 'YYYY-MM-DD'), 'amount', r->>'amount')) from jsonb_array_elements($3::jsonb) r) where request_id = $1`, [id, off, JSON.stringify(l0.rows)]); };
+    await shift(10);
+    const pen = (each * 10n) / 1000n;
+    expect(await mine()).toMatchObject({ overdue: each.toString(), penalty: pen.toString(), days_late: 10 });
+    const job = async () => (await t.http.post(`${V}/admin/jobs/repayments/run`).set(sa.auth).expect(200)).body;
+    await job(); await job(); // a second run repeats nothing
+    const notes = async (k: string) => (await t.db.query(`select done_at from notifications where org_id = $1 and event_key = $2 and user_id = $3`, [a.orgId, k, a.admin.userId])).rows;
+    expect(await notes("repayment.overdue")).toHaveLength(1);
+    expect((await t.db.query(`select count(*)::int as n from tasks where linked_id = $1 and workflow_key = 'repay.overdue' and status = 'open'`, [id])).rows[0].n).toBe(1);
+    expect((await t.http.get(`${V}/admin/repayments`).set(fmg.auth).expect(200)).body[0]).toMatchObject({ request_id: id, days_late: 10 });
+    // from the wallet: not more than the balance or the debt; the money goes to the fund's wallet
+    expect((await otp(a.admin, a.org, "POST", L, { amount: B(3) })).body.error.code).toBe("OVERPAYMENT");
+    expect((await otp(a.admin, a.org, "POST", L, { amount: each.toString() })).body.error.code).toBe("INSUFFICIENT_BALANCE");
+    await deposit(a, a.acct.iban, 3n * B1);
+    const f0 = BigInt((await balances(fund)).available);
+    const paid = (await otp(a.admin, a.org, "POST", L, { amount: (each + pen).toString() })).body;
+    expect(paid).toMatchObject({ overdue: "0", penalty: "0", penalty_paid: pen.toString(), repaid: each.toString(), next: { seq: 2 } });
+    expect(BigInt((await balances(fund)).available) - f0).toBe(each + pen);
+    expect((await notes("repayment.overdue"))[0].done_at).toBeTruthy();
+    expect((await t.db.query(`select count(*)::int as n from tasks where linked_id = $1 and workflow_key = 'repay.overdue' and status = 'open'`, [id])).rows[0].n).toBe(0);
+    // cheques for the other two: recorded once, bounced with a reason, then collected with the bank's date
+    const rows = (await mine()).rows;
+    const ch = (sayad: string, amount: string, due_on = tehran()) => ({ bank: "بانک ملت", sayad, due_on, amount });
+    const c2 = "9000000000000001", c3 = "9000000000000002";
+    expect((await sp(fmg, id, "repayments/cheques", { items: [ch(c2, rows[1].amount)] })).status).toBe(403);
+    const list = (await sp(an, id, "repayments/cheques", { items: [ch(c2, rows[1].amount), ch(c3, rows[2].amount)] }).expect(200)).body.cheques;
+    expect((await sp(an, id, "repayments/cheques", { items: [ch(c2, rows[1].amount)] })).body.error.code).toBe("CHEQUE_DUPLICATE");
+    await job();
+    expect((await t.db.query(`select count(*)::int as n from tasks where linked_id = $1 and workflow_key = 'repay.collect' and status = 'open'`, [id])).rows[0].n).toBe(1);
+    const outcome = (cid: string, body: object, s = fin) => t.http.post(`${V}/admin/instalment-cheques/${cid}/outcome`).set(s.auth).set(idem()).send(body);
+    const [k2, k3] = [c2, c3].map((n) => list.find((c: any) => c.sayad === n).id);
+    expect((await outcome(k2, { outcome: "collected" }, an)).status).toBe(403);
+    expect((await outcome(k2, { outcome: "bounced" })).body.error.code).toBe("REASON_REQUIRED");
+    expect((await outcome(k2, { outcome: "collected", on: plus(tehran(), 1) })).body.error.code).toBe("DATE_INVALID");
+    await outcome(k2, { outcome: "bounced", reason: "کسری موجودی" }).expect(200);
+    expect(await notes("repayment.cheque_bounced")).toHaveLength(1);
+    expect((await outcome(k2, { outcome: "collected" }).expect(200)).body).toMatchObject({ remaining: rows[2].amount, status: "active" });
+    // the collateral stays until the debt is settled
+    const held = (await t.http.get(`${V}/admin/registers?kind=collateral`).set(an.auth).expect(200)).body.find((c: any) => c.org_id === a.orgId && c.status === "held");
+    const giveBack = (cid: string) => t.http.post(`${V}/admin/collateral/${cid}/return`).set(an.auth).set(idem()).send({});
+    expect((await giveBack(held.id)).body.error.code).toBe("LOAN_NOT_SETTLED");
+    const usage = async () => (await t.db.query(`select u.active from limit_usages u join service_requests r on r.usage_id = u.id where r.id = $1`, [id])).rows[0].active;
+    expect(await usage()).toBe(true);
+    expect((await outcome(k3, { outcome: "collected" }).expect(200)).body).toMatchObject({ remaining: "0", outstanding: "0", status: "settled" });
+    expect(await usage()).toBe(false);
+    expect(await notes("repayment.settled")).toHaveLength(1);
+    expect((await giveBack(held.id).expect(200)).body.status).toBe("returned");
+    expect((await otp(a.admin, a.org, "POST", L, { amount: "1000" })).body.error.code).toBe("WRONG_STATE");
+    expect((await t.db.query(`select count(*)::int as n from (select entry_id from journal_lines group by entry_id having sum(amount) <> 0) x`)).rows[0].n).toBe(0);
   });
 
   it("guarantee: multiple-use contract (gm), activation, deposit and fee from the wallet, issue, a second guarantee under it, return", async () => {

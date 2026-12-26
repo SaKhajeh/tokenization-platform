@@ -57,6 +57,7 @@ export function DebtPurchase({ d, reload }: { d: ServiceRequest; reload: () => v
                 <span className="grow">
                   <b>{c.issuer}</b> — {toman(c.amount)}
                   <span className="v2-item-s">{c.bank} · صیاد <span className="ltr">{fa(c.sayad)}</span> · سررسید {jdate(c.due_on)}{c.price && !x.contract ? ` · بهای امروز ${toman(c.price)}` : ""}</span>
+                  {c.status === "bounced" && <span className="v2-item-s">کارشناس صندوق برای این چک با شما تماس می‌گیرد.</span>}
                   {c.reason && <span className="field-error">{c.reason}</span>}
                   <span className="row" style={{ gap: 12 }}>{c.image_ids.map((id, n) => <DocLink key={id} id={id}>تصویر{c.image_ids.length > 1 ? ` ${fa(n + 1)}` : ""}</DocLink>)}
                     {editable && ["draft", "fix"].includes(c.status) && <button type="button" className="linklike" onClick={() => { setF({ issuer: c.issuer, issuer_id: c.issuer_id ?? "", bank: c.bank, sayad: c.sayad, due_on: c.due_on, amount: (BigInt(c.amount) / 10n).toString(), images: c.image_ids }); setEdit(c.id); }}>ویرایش</button>}

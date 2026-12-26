@@ -109,6 +109,49 @@ await shot(cm, "182-stage-6-end");
 await cm.getByRole("button", { name: "پایان دادن به پرداخت‌ها" }).click();
 await cm.locator(".chip", { hasText: "انجام شد" }).first().waitFor();
 if ((await api(p, "GET", "/frameworks")).find((x) => x.kind === "services").used !== T(220000000)) throw new Error("the ceiling was not given back");
+
+// doc 10 C15: 220 of 300 million was paid, so the debt is in proportion; the first instalment is made ten days late
+await api(p, "POST", "/dev/cobank/shift-due", { request_id: id, days: 10 });
+await api(sa, "POST", "/admin/jobs/repayments/run", {});
+await p.goto(`${WEB}/`);
+await p.getByText(/قسط معوق/).first().waitFor();
+await shot(p, "195-repay-1-home");
+await an.goto(url);
+await an.getByRole("button", { name: "ثبت چک‌های اقساط" }).click();
+await an.getByLabel("بانک چک‌ها").fill("بانک ملت");
+await an.getByRole("button", { name: "حذف", exact: true }).first().click(); // the overdue one is paid from the wallet
+await an.getByLabel("شناسه‌ی صیادی").first().fill("7777000011112222");
+await shot(an, "195-repay-2-cheques");
+await an.getByRole("button", { name: "ثبت چک‌ها", exact: true }).click();
+await an.locator(".chip", { hasText: "نزد صندوق" }).first().waitFor();
+await fmg.goto(`${ADMIN}/repayments`);
+await fmg.locator("tbody tr", { hasText: "روز تأخیر" }).first().waitFor();
+await shot(fmg, "195-repay-3-list");
+await fundWallet(p, fin, "2600000000");
+await p.goto(`${WEB}/services/requests/${id}`);
+await p.getByRole("button", { name: "همه‌ی معوق" }).click();
+await p.waitForTimeout(500);
+await shot(p, "195-repay-4-company-late");
+await stepUp(p, M, () => p.getByRole("button", { name: "پرداخت", exact: true }).click());
+await p.getByText("قسط بعدی").first().waitFor();
+await p.getByRole("button", { name: "کل مانده" }).click();
+await p.waitForTimeout(500);
+await stepUp(p, M, () => p.getByRole("button", { name: "پرداخت", exact: true }).click());
+await p.locator(".chip", { hasText: "تسویه شد" }).first().waitFor();
+await shot(p, "195-repay-5-settled");
+// the unused cheque goes back; the collateral stays while the multiple-use contract is active
+await fin.goto(url);
+await fin.locator("select").last().selectOption("returned");
+await fin.getByRole("button", { name: "ثبت", exact: true }).click();
+await fin.locator(".chip", { hasText: "عودت شد" }).waitFor();
+await an.goto(`${ADMIN}/contracts`);
+await an.getByRole("tab", { name: "دفتر تضامین" }).click();
+await an.locator("tbody tr").first().waitFor();
+const kept = an.locator("tbody tr", { hasText: "نزد صندوق" }).filter({ hasText: (await api(p, "GET", `/service-requests/${id}`)).request_no }).first();
+await kept.getByRole("button", { name: "بازگرداندن" }).click();
+await an.getByRole("button", { name: "تحویل شرکت شد" }).click();
+await an.getByText(/پشتوانه‌ی «قرارداد دفعات» فعال/).waitFor(); // it also secures the multiple-use contract
+await shot(an, "195-repay-6-collateral");
 await p.goto(`${WEB}/contracts`);
 await p.getByText(/مانده:/).first().waitFor();
 await shot(p, "183-company-contracts");
@@ -174,6 +217,10 @@ await shot(an, "187-fw-check");
 await an.getByRole("button", { name: "سنجش و تأیید" }).click();
 await an.getByText("منتظر پرداخت ودیعه و کارمزد توسط شرکت").waitFor();
 await payAndIssue(g2, "G-1405-0102");
+
+await p.goto(`${WEB}/wallet`);
+await p.getByText("ودیعه‌ی ضمانت‌نامه‌ها").waitFor();
+await shot(p, "201-wallet-deposit");
 
 // the registers; the first guarantee comes back and its deposit is released
 await an.goto(`${ADMIN}/contracts`);

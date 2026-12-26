@@ -5,6 +5,7 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { SOURCE_FA, type CollateralItem, type FieldSource } from "@tp/domain/contracts";
 import { CollateralInput, R, cleanCollateral, collateralText } from "@/components/CommitteeContract";
+import { RepaymentDesk } from "@/components/RepaymentDesk";
 import { StageDesk } from "@/components/StageDesk";
 import { useStaff } from "@/lib/me";
 
@@ -244,6 +245,7 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
           </div>
         </Card>
       )}
+      {!["guarantee", "debt"].includes(service) && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(status) && <RepaymentDesk key={status} id={id} onDone={onDone} />}
       {!["guarantee", "debt"].includes(service) && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(status) && <StageDesk id={id} status={status} onDone={onDone} />}
       {service !== "guarantee" && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(status) && <Payouts id={id} status={status} onDone={onDone} />}
       {cs.map((c) => <ContractEditor key={c.id} c={c} others={cs.filter((x) => x.id !== c.id)} canEdit={draft && status === "contract_draft"} onSaved={() => done("نسخه‌ی تازه ساخته شد")} />)}

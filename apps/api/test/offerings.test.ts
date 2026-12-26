@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, verifiedAccount } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, verifiedAccount, finalContract } from "./helpers.js";
 
 let t: TestApp;
 let co: Session, an: Session, fin: Session, fm: Session, tok: Session, tokFm: Session;
@@ -95,6 +95,9 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     await t.http.post(`${V}/admin/series/${s.id}/return`).set(fm.auth).set(idem()).send({ note: "دوره‌ی پذیره‌نویسی کوتاه‌تر شود" }).expect(200);
     await t.http.patch(`${V}/admin/series/${s.id}`).set(tok.auth).send(seriesBody({ subscription_close_on: plus(today(), 14) })).expect(200);
     await t.http.post(`${V}/admin/series/${s.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
+    // no publishing before the company's contract is signed in person
+    expect((await t.http.post(`${V}/admin/series/${s.id}/publish`).set(fm.auth).set(idem()).send({})).body.error.code).toBe("CONTRACT_NOT_FINAL");
+    await finalContract(t, s.id);
     const pubd = (await t.http.post(`${V}/admin/series/${s.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200)).body;
     expect(pubd.status).toBe("subscription_open");
     expect(pubd.application_status).toBe("handed_to_tokenisation");
@@ -166,6 +169,7 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     await t.http.post(`${V}/admin/applications/${p.appId}/committee`).set(fm.auth).set(idem()).send({ decision: "approved_with_conditions", meeting_on: today(), note: "تصویب مشروط", conditions: "ارائه‌ی بیمه‌نامه‌ی تجهیزات" }).expect(200);
     const s = (await t.http.post(`${V}/admin/applications/${p.appId}/series`).set(tok.auth).set(idem()).send(seriesBody({ subscription_close_on: plus(today(), 3) })).expect(201)).body;
     await t.http.post(`${V}/admin/series/${s.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
+    await finalContract(t, s.id);
     await t.http.post(`${V}/admin/series/${s.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200);
     const i3 = await investor(513, 2n * B);
     const o = (await t.http.get(`${V}/opportunities/${s.series_code}`).set(i3.admin.auth).set(i3.org).expect(200)).body;
@@ -187,6 +191,7 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     await t.http.post(`${V}/admin/applications/${p2.appId}/committee`).set(fm.auth).set(idem()).send({ decision: "approved", meeting_on: today(), note: "تصویب" }).expect(200);
     const s2 = (await t.http.post(`${V}/admin/applications/${p2.appId}/series`).set(tok.auth).set(idem()).send(seriesBody({ target_amount: String(5n * B) })).expect(201)).body;
     await t.http.post(`${V}/admin/series/${s2.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
+    await finalContract(t, s2.id);
     await t.http.post(`${V}/admin/series/${s2.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200);
     const o2 = (await t.http.get(`${V}/opportunities/${s2.series_code}`).set(i3.admin.auth).set(i3.org).expect(200)).body;
     const y = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s2.series_code, units: "50", terms_hash: o2.terms_hash, accept_terms: true, accept_risk: true }).expect(201)).body;

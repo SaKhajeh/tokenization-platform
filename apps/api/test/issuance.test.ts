@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, verifiedAccount } from "./helpers.js";
+import { makeApp, TestApp, idem, staff, approvedOrg, addMember, stepUp, Session, uploadDoc, grantCreditLimit, verifiedAccount, finalContract } from "./helpers.js";
 import { ChainService } from "../src/chain/chain.service.js";
 import { IssuanceService } from "../src/offerings/issuance.service.js";
 
@@ -68,6 +68,7 @@ async function published(n: number, amount: bigint, terms: Record<string, unknow
       duration_days: 365, subscription_open_on: today(), subscription_close_on: plus(today(), 20), close_on_target: true, min_units_per_org: 1, max_units_per_org: null, ...terms },
   }).expect(201)).body;
   await t.http.post(`${V}/admin/series/${s.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
+  await finalContract(t, s.id);
   await t.http.post(`${V}/admin/series/${s.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200);
   return { p, s, appId: app.id as string };
 }

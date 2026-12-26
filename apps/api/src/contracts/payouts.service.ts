@@ -24,6 +24,7 @@ import { withLease } from "../common/lease.js";
 import { CONFIG } from "../common/tokens.js";
 import type { AppConfig } from "../config.js";
 import { COBANK, type CobankProvider, type SettlementStatus, type TransferType } from "../integrations/cobank.js";
+import { RepaymentsService } from "./repayments.service.js";
 import { ContractsService, err } from "./contracts.service.js";
 
 const big = (x: unknown) => BigInt(String(x ?? "0"));
@@ -47,6 +48,7 @@ export class PayoutsService {
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
     private readonly contracts: ContractsService,
+    private readonly repayments: RepaymentsService,
     @Inject(COBANK) private readonly cobank: CobankProvider,
     @Inject(CONFIG) private readonly cfg: AppConfig,
   ) {}
@@ -226,6 +228,7 @@ export class PayoutsService {
           transition("payment_stage", PAYMENT_STAGE, s.status, "paid");
           await q.query(`update payment_stages set status = 'paid' where id = $1`, [s.id]);
         }
+        await this.repayments.open(q, r);
         const paid = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [r.id])).rows[0].s);
         const left = p.purpose === "debt_price" ? 0n : big(r.approved_amount) - paid;
         await this.contracts.move(q, r, left > 0n ? "stages" : "completed", null, `paid ${amount} (${track})`);

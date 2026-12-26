@@ -1,6 +1,6 @@
 // doc 10 C1: the contract of a crowdfunding application (the fund's internal jo'ale for now) — the fund manager's
 // numbers, the expert's draft, the credit manager's approval, the company's OTP signature and signing in person.
-// Runs after t5b (an application the committee approved).
+// t5b runs it between the committee and publishing.
 import { WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
 import { readFileSync } from "node:fs";
 import { AN, FM, CM, staffPage } from "./contract-steps.mjs";
@@ -54,8 +54,5 @@ await an.goto(appUrl);
 await an.getByRole("button", { name: "قرارداد امضا و وثایق تحویل شد" }).click();
 await an.locator(".chip", { hasText: "نهایی" }).first().waitFor();
 await shot(an, "200-crowd-4-final");
-await p.goto(`${WEB}/wallet`);
-await p.getByText("ودیعه‌ی ضمانت‌نامه‌ها").waitFor();
-await shot(p, "201-wallet-deposit");
-console.log("T20 OK");
+console.log("contract OK");
 await b.close();

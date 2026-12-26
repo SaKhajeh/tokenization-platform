@@ -27,6 +27,7 @@ export default function Home() {
   const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
   const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
   const obl = useQuery(k && `obligations:${k}`, () => api.get<Obligation[]>("/obligations"));
+  const loans = useQuery(k && `loans:${k}`, () => api.get<{ request_id: string; request_no: string; service: string; status: string; overdue: string; penalty: string; days_late: number; next: { due: string; amount: string } | null }[]>("/repayments"));
   const vp = useQuery(k && `vp:${k}`, () => api.get<{ id: string; letter_no: string; status: string; can_start: boolean; improver_required: boolean; improver_status: string; improver_deadline: string | null; mode: string; short_approved_at: string | null }[]>("/vp-letters"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   if (!org) return <Shell><span /></Shell>;
@@ -45,6 +46,12 @@ export default function Home() {
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const o of (obl.data ?? []).filter((o) => BigInt(o.remaining) > 0n && o.maturity_date && (o.status === "matured" || o.status === "defaulted" || Date.parse(o.maturity_date) - Date.now() < 30 * 86400_000))) {
     add({ tone: o.status === "active" ? "warning" : "danger", kicker: o.status === "active" ? "بازپرداخت نزدیک است" : "سررسید گذشته است", title: `مانده‌ی بدهی ${o.title}: ${tomanShort(o.remaining)}`, sub: `سررسید ${jdate(o.maturity_date)}`, label: "پرداخت از کیف پول", href: "/financing" });
+  }
+  // instalments (doc 10 C15): overdue ones come before everything else, the next one in its last two weeks
+  for (const l of (loans.data ?? []).filter((x) => x.status === "active")) {
+    const href = `/services/requests/${l.request_id}`;
+    if (l.overdue !== "0" || l.penalty !== "0") nexts.unshift({ tone: "danger", kicker: "سررسید گذشته است", title: `قسط معوق: ${tomanShort((BigInt(l.overdue) + BigInt(l.penalty)).toString())}`, sub: `${l.request_no}${l.days_late ? ` · ${fa(l.days_late)} روز تأخیر` : ""}`, label: "پرداخت از کیف پول", href });
+    else if (l.next && Date.parse(l.next.due) - Date.now() < 14 * 86400_000) add({ tone: "warning", kicker: "قسط نزدیک است", title: `قسط ${tomanShort(l.next.amount)}`, sub: `سررسید ${jdate(l.next.due)} · ${l.request_no}`, label: "مشاهده و پرداخت", href });
   }
   // a VP letter (doc 09 S28): the request to start, an improver due, the short case to send or fix
   for (const l of (vp.data ?? []).filter((x) => ["registered", "short_returned", "short_review"].includes(x.status))) {

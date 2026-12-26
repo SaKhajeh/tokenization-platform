@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, latin, toman } from "@tp/ui";
 import { R } from "@/components/CommitteeContract";
+import { ChequeOutcome } from "@/components/RepaymentDesk";
 import { useStaff } from "@/lib/me";
 
 interface Cheque { id: string; issuer: string; issuer_id: string | null; bank: string; sayad: string; due_on: string; amount: string; image_ids: string[]; status: string; reason: string | null; days: number; price: string | null }
@@ -65,7 +66,7 @@ export function DebtDesk({ id, status, defaultRate, onDone }: { id: string; stat
                       <Select label={<span className="sr-only">تصمیم چک {c.issuer}</span>} value={d.decision} placeholder="تصمیم" onValue={(v) => setDec({ ...dec, [c.id]: { ...d, decision: v } })} options={[["ok", "تأیید"], ["fix", "برگشت برای اصلاح"], ["out", "کنار گذاشتن"]]} />
                       {d.decision && d.decision !== "ok" && <TextInput label="دلیل (برای شرکت)" value={d.reason} onValue={(v) => setDec({ ...dec, [c.id]: { ...d, reason: v } })} />}
                     </div>
-                  ) : <><Chip tone={ST[c.status]?.[1]}>{ST[c.status]?.[0]}</Chip>{c.reason && <div className="t-small">{c.reason}</div>}</>}</td>
+                  ) : <><Chip tone={ST[c.status]?.[1]}>{ST[c.status]?.[0]}</Chip>{c.reason && <div className="t-small">{c.reason}</div>}{status === "completed" && ["ok", "bounced"].includes(c.status) && can("repay.collect") && <ChequeOutcome path={`/admin/debt-cheques/${c.id}/outcome`} status={c.status} due={c.due_on} onDone={() => { q.reload(); onDone("نتیجه‌ی چک ثبت شد"); }} />}</>}</td>
                 </tr>
               );
             })}</tbody>

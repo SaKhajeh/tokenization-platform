@@ -47,6 +47,8 @@ Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund 
 | C12 | **Notifications.** Every event and every message reaches the company's notification centre, not the home screen. A notice that asks for an action gets a tick «انجام شد» once the company has done it. The centre has three tabs: all, needs action (waiting / done), messages. |
 | C13 | **Support.** Tickets as built, with **files in both directions**: the company attaches documents; the staff attach files the company can open. No live chat for now. |
 | C14 | **Later payment stages of a facility** (2026-12-26). The contracts make every payment depend on the company's written request, the right spending of the earlier stages, progress confirmed by the fund and enough collateral, and let the fund split or stop the remaining stages. So: request with OTP, report and documents → expert's review (confirm up to the asked amount, or return) → approval by the credit manager or the fund manager, never the same person (or back to the expert) → the same finance steps as C10; the credit manager or fund manager may end the rest, which frees the unpaid part of the limit and of the multiple-use contract. |
+| C15 | **Repayment of facilities** (2026-12-26, product owner's answers). By the contracts: equal instalments on the contract's dates; payment-stage delays do not move them; when not everything was paid out, the same instalment and fewer of them; the penalty counts from the due date on the overdue amount. Paid from the wallet with OTP or by the cheques the fund holds; debt purchase always by its cheques. The committee types the fee of the qard loans whose fee is in the instalments. A late payment covers the overdue instalments, then the penalty, then the coming ones; the instalment sale divides it in proportion (its article 12). |
+| C16 | **Publishing a crowdfunding offer** waits for the company's contract to be signed in person with its collateral (2026-12-26). |
 
 ## 2. Data (migrations `026_service_families.sql` — the two new services, the new statuses and the live-request index — and `027_contracts.sql` — the rest)
 
@@ -70,6 +72,7 @@ Price = face − face × rate × days ÷ 30 (the demo's formula, until the fund 
 - `collateral_receipts`: request, contract, type, amount or quantity, note, received by and when, status `held | returned`.
 - `service_payouts`: request, amount, verified account and IBAN, purpose `debt_price | facility_first`, status `prepared → approved → sent → completed | failed | cancelled`, preparer, approver (≠ preparer), sender, Jibit state, hold, send and fail entries.
 - `payment_stages` (migrations 029–030): request, seq (from 2), amount asked, spent, progress, report, documents, status `submitted → returned | confirmed → approved → paid | closed`, approved amount, confirmed progress, reviewer; `service_payouts.stage_id`, purpose `facility_stage`; `service_requests.stages_closed`.
+- `facility_loans`, `instalment_cheques`, `facility_repayments` (migration 031); `debt_cheques.outcome_on`, `outcome_by`.
 - `guarantees`: request, framework, kind, amount, beneficiary, due date, deposit and fee and their entries, guarantee number, issued by, status `pending_payment → paid → issued → returned`.
 - `vp_letters`: `contract_type` (jo'ale / qard) and `with_guarantor`.
 - `notifications`: `action_key`, `done_at`.
@@ -103,6 +106,7 @@ fw_check (a guarantee under an active multiple-use contract) ─▶ deposit | re
 | Payout failed or cancelled after approval | org_withdrawal_hold (fund org) | org_available (fund org) |
 | Guarantee deposit paid | org_available (company) | org_guarantee_deposit (company) |
 | Guarantee fee paid | org_available (company) | fund_revenue_services |
+| Facility repaid from the wallet | org_available (company) | org_available (fund org) |
 | Guarantee returned (deposit released) | org_guarantee_deposit (company) | org_available (company) |
 
 ## 5. Phases

@@ -11,6 +11,7 @@ import { ApiError } from "./common/errors.js";
 import { ContractsService } from "./contracts/contracts.service.js";
 import { DebtService } from "./contracts/debt.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
+import { RepaymentsService } from "./contracts/repayments.service.js";
 import { StagesService } from "./contracts/stages.service.js";
 import { GuaranteesService } from "./contracts/guarantees.service.js";
 
@@ -354,6 +355,72 @@ export class StagesController {
   @StaffOnly("credit_manager", "fund_manager")
   @Idempotent()
   close(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.close(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 500) }), body).reason); }
+}
+
+/** Repayment of facilities, instalment cheques, purchased cheques' outcome and the return of collateral (doc 10 C15). */
+@Controller()
+export class RepaymentsController {
+  constructor(private readonly svc: RepaymentsService) {}
+
+  @Get("repayments")
+  @OrgRoute()
+  mineAll(@Req() req: AppRequest) { return this.svc.companyList(req); }
+
+  @Get("service-requests/:id/repayments")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.forCompany(req, parse(zId, p).id); }
+
+  @Post("service-requests/:id/repayments")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  pay(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.pay(req, parse(zId, p).id, BigInt(parse(z.object({ amount: zRial }), body).amount)); }
+
+  @Get("admin/repayments")
+  @StaffOnly(...CONTRACT_STAFF)
+  all(@Query() qs: unknown) { return this.svc.staffList(parse(z.object({ status: z.enum(["active", "settled"]).default("active") }), qs).status ?? "active"); }
+
+  @Get("admin/service-requests/:id/repayments")
+  @StaffOnly(...CONTRACT_STAFF)
+  one(@Param() p: unknown) { return this.svc.forStaff(parse(zId, p).id); }
+
+  @Put("admin/service-requests/:id/repayments/schedule")
+  @StaffOnly("credit_manager", "fund_manager")
+  schedule(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.setSchedule(req, parse(zId, p).id, parse(z.object({ items: z.array(z.object({ due: zDate, amount: zRial })).min(1).max(120) }), body).items);
+  }
+
+  @Post("admin/service-requests/:id/repayments/cheques")
+  @HttpCode(200)
+  @StaffOnly("analyst", "finance_officer")
+  @Idempotent()
+  cheques(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const item = z.object({ bank: zText(2, 100), sayad: z.string().regex(/^\d{16}$/), due_on: zDate, amount: zRial });
+    return this.svc.addCheques(req, parse(zId, p).id, parse(z.object({ items: z.array(item).min(1).max(60) }), body).items);
+  }
+
+  @Post("admin/instalment-cheques/:id/outcome")
+  @HttpCode(200)
+  @StaffOnly("finance_officer")
+  @Idempotent()
+  outcome(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.chequeOutcome(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["collected", "bounced", "returned"]), on: zDate.nullish(), reason: z.string().trim().max(500).nullish() }), body));
+  }
+
+  @Post("admin/debt-cheques/:id/outcome")
+  @HttpCode(200)
+  @StaffOnly("finance_officer")
+  @Idempotent()
+  debt(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.debtOutcome(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["collected", "bounced"]), on: zDate.nullish(), reason: z.string().trim().max(500).nullish() }), body));
+  }
+
+  @Post("admin/collateral/:id/return")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  collateral(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.returnCollateral(req, parse(zId, p).id); }
 }
 
 @Controller()

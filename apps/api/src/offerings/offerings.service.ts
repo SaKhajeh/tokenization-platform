@@ -29,6 +29,7 @@ import { withLease } from "../common/lease.js";
 const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی ممکن نیست.", { state: s }),
   terms: (problems: { field: string; fa: string }[]) => new ApiError(422, "TERMS_INVALID", "The offering terms are not valid", problems.map((p) => p.fa).join(" "), { problems }),
+  contract: () => new ApiError(409, "CONTRACT_NOT_FINAL", "The company's contract is not signed yet", "پیش از انتشار، قرارداد شرکت باید امضا و وثایق آن تحویل شده باشد."),
   self: () => new ApiError(403, "MAKER_CHECKER", "The fund manager cannot publish terms they prepared", "تهیه‌کننده‌ی شرایط نمی‌تواند آن را منتشر کند."),
   makerChecker: () => new ApiError(403, "MAKER_CHECKER", "The approver must be someone other than the preparer (unless single-user mode)", "تأییدکننده باید فردی غیر از تهیه‌کننده باشد (مگر در حالت تک‌کاربره)."),
   subscription: (errors: string[]) => new ApiError(422, "SUBSCRIPTION_NOT_ALLOWED", errors.join(", "), errors.map((e) => SUBSCRIPTION_ERROR_FA[e] ?? e).join(" "), { errors }),
@@ -182,6 +183,8 @@ export class OfferingsService {
       if (s.prepared_by === req.user!.id || s.submitted_by === req.user!.id) throw err.self();
       const a = await this.apps.load(q, s.application_id, undefined, true);
       this.termsOrThrow(s.terms, BigInt(a.requested_amount), tehranToday());
+      // money is raised only for a company whose contract is signed in person, with its collateral (doc 10 C1)
+      if (!(await q.query(`select 1 from contracts where application_id = $1 and status = 'final'`, [s.application_id])).rows[0]) throw err.contract();
       await q.query(`update series set published_by = $2, published_at = now() where id = $1`, [id, req.user!.id]);
       await this.moveSeries(q, s, "subscription_open", req.user!.id);
       if (a.status === "terms_signed") await this.apps.move(q, a, "handed_to_tokenisation", req.user!.id, `offering ${s.series_code} published`, { series_id: id });
