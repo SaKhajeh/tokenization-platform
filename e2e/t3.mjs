@@ -153,6 +153,7 @@ await p.getByRole("button", { name: "ذخیره" }).click(); await p.getByText("
 
 // ---- documents: upload a file to every slot; "ندارم" for optional ones
 await p.goto(`${WEB}/case/documents`);
+await p.getByRole("button", { name: "بارگذاری", exact: true }).first().waitFor(); // the list comes after the page
 await p.getByRole("button", { name: "فقط موارد باز" }).click();
 for (let guard = 0; guard < 60; guard++) {
   const na = p.getByRole("button", { name: "ندارم" });

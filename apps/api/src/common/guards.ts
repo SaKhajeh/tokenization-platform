@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Inject, Injectable, SetMetadata, createParamDecorator } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
 import { jwtVerify } from "jose";
+import { expandRoles } from "@tp/domain";
 import { DB, type Db } from "../db/db.js";
 import { CONFIG } from "./tokens.js";
 import type { AppConfig } from "../config.js";
@@ -77,8 +78,8 @@ export class AccessGuard implements CanActivate {
       shahkarStatus: r.shahkar_status,
       staffRoles: [],
     };
-    // مدیر اعتبارات leads the analysts: every analyst permission comes with the role. A suspended person has no staff roles.
-    const expand = (x: string[]) => (x.includes("credit_manager") && !x.includes("analyst") ? [...x, "analyst"] : x) as StaffRole[];
+    // a suspended person has no staff roles
+    const expand = (x: string[]) => expandRoles(x) as StaffRole[];
     const own = r.suspended ? [] : expand(r.staff_roles ?? []);
     const acting = (r.suspended ? [] : (r.acting_for ?? [])).map((a: any) => ({ user_id: a.user_id, roles: expand(a.roles ?? []) }));
     req.user.ownStaffRoles = own;

@@ -68,7 +68,7 @@ export function IssuancePanel({ seriesId, status, closeResult, iss, reload }: { 
                 <span className={`chip chip-${DS[d.status]?.[1]}`}>{DS[d.status]?.[0] ?? d.status}</span>
                 {d.status === "prepared" && fm && d.prepared_by !== me?.id && <Button size="sm" busy={act.busy} onClick={() => act.run(`/admin/disbursements/${d.id}/approve`)}>تأیید</Button>}
                 {d.status === "approved" && fin && <Button size="sm" busy={act.busy} onClick={() => act.run(`/admin/disbursements/${d.id}/send`)}>ارسال به بانک</Button>}
-                {["prepared", "approved"].includes(d.status) && (fin || fm) && <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(`/admin/disbursements/${d.id}/cancel`, { reason: "لغو توسط صندوق" })}>لغو</Button>}
+                {["prepared", "approved"].includes(d.status) && can("payout.cancel") && <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(`/admin/disbursements/${d.id}/cancel`, { reason: "لغو توسط صندوق" })}>لغو</Button>}
               </div>
             ))}
             {!live && fin && BigInt(iss.escrow_balance) > 0n && (iss.applicant_accounts.length ? (

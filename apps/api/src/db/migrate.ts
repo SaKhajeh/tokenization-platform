@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Db } from "./db.js";
 
-const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
+export const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), "migrations");
 
 /** Applies pending *.sql files in name order, each in its own transaction. Returns applied versions. */
 export async function migrate(db: Db, dir = MIGRATIONS_DIR): Promise<string[]> {

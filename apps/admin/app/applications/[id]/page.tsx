@@ -30,7 +30,7 @@ export default function ApplicationReview() {
   const q = useQuery(`app:${id}`, () => api.get<AppDetail>(`/admin/applications/${id}`));
   const a = q.data;
   const router = useRouter();
-  const seeLimit = has("analyst") || has("fund_manager") || has("compliance_officer") || has("auditor");
+  const seeLimit = can("limit.view");
   const series = useQuery(a && ["terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status) ? `app-series:${id}` : null, () => api.get<{ id: string; series_code: string; application_no: string; status: string }[]>("/admin/series"));
   const mySeries = series.data?.find((x) => x.application_no === a?.application_no);
   const [cm, setCm] = useState({ decision: "approved", meeting_on: new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10), note: "", conditions: "" });

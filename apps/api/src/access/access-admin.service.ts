@@ -3,7 +3,7 @@
  * chains and separation-of-duty settings. Every change is audited and reloads the shared state.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { BASE_STAFF_ROLES, CAPABILITIES, LOCKED_FOR_SUPER_ADMIN, SOD_RULES, WORKFLOW_STEPS } from "@tp/domain";
+import { BASE_STAFF_ROLES, CAPABILITIES, LOCKED_FOR_SUPER_ADMIN, SOD_RULES, WORKFLOW_STEPS, expandRoles, pageOf } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ApiError, Errors } from "../common/errors.js";
@@ -63,6 +63,7 @@ export class AccessAdminService {
         from_date: iso(s.from_date), to_date: iso(s.to_date), note: s.note, letter_name: s.letter_name, ended_at: s.ended_at,
         active: !s.ended_at && iso(s.from_date) <= today && today <= iso(s.to_date),
       })),
+      issues: await this.access.issues(), suggestions: await this.access.suggestions(),
       ...(await this.access.summary()),
     };
   }
@@ -112,8 +113,8 @@ export class AccessAdminService {
       const key = `custom_${n}`;
       await q.query(`insert into custom_roles (key, title, based_on, created_by) values ($1,$2,$3,$4)`, [key, title.trim(), basedOn, req.user!.id]);
       if (basedOn) {
-        const m = await this.access.matrix();
-        for (const c of m.filter((c) => c.effective.includes(basedOn))) await q.query(`insert into role_permissions (role, cap, granted, updated_by) values ($1,$2,true,$3)`, [key, c.key, req.user!.id]);
+        const m = await this.access.matrix(), from = expandRoles([basedOn]); // the credit manager also has the analysts' permissions
+        for (const c of m.filter((c) => c.effective.some((x) => from.includes(x)))) await q.query(`insert into role_permissions (role, cap, granted, updated_by) values ($1,$2,true,$3)`, [key, c.key, req.user!.id]);
       }
       await this.audit.append(q, { ...actor(req), action: "role.created", entityType: "role", entityId: key, after: { title, based_on: basedOn } });
       return this.done({ key, title });
@@ -124,14 +125,32 @@ export class AccessAdminService {
   async setPermission(req: AppRequest, role: string, cap: string, granted: boolean | null) {
     if (!CAPABILITIES.some((c) => c.key === cap)) throw err.cap();
     if (role === "super_admin" && LOCKED_FOR_SUPER_ADMIN.includes(cap)) throw err.locked();
+    // a custom role has no built-in permissions: taking one away is a decision to keep, not a return to a default
+    if (granted === null && !BASE_STAFF_ROLES.includes(role as any)) granted = false;
     return this.db.tx(async (q) => {
       await this.checkRoles(q, [role]);
       const before = (await q.query(`select granted from role_permissions where role = $1 and cap = $2`, [role, cap])).rows[0]?.granted ?? null;
       if (granted === null) await q.query(`delete from role_permissions where role = $1 and cap = $2`, [role, cap]);
       else await q.query(`insert into role_permissions (role, cap, granted, updated_by) values ($1,$2,$3,$4) on conflict (role, cap) do update set granted = excluded.granted, updated_by = excluded.updated_by, updated_at = now()`, [role, cap, granted, req.user!.id]);
+      const page = granted ? pageOf(cap) : null; // an action without its page could not be used
+      if (page && !(await this.access.matrix()).find((c) => c.key === page)?.effective.includes(role)) await q.query(`insert into role_permissions (role, cap, granted, updated_by) values ($1,$2,true,$3) on conflict (role, cap) do update set granted = true, updated_by = excluded.updated_by, updated_at = now()`, [role, page, req.user!.id]);
       await this.audit.append(q, { ...actor(req), action: "permission.changed", entityType: "role", entityId: role, before: { cap, granted: before }, after: { cap, granted } });
       return this.done({ role, cap, granted });
     });
+  }
+
+  /** The decision on what a custom role was never asked about: `grant` it, and keep the rest away (doc 10 C24). */
+  async reviewRole(req: AppRequest, role: string, grant: string[]) {
+    const s = (await this.access.suggestions()).find((x) => x.role === role);
+    if (!s) throw Errors.notFound("Role review");
+    if (grant.some((c) => !s.caps.includes(c))) throw err.cap();
+    await this.db.tx(async (q) => {
+      for (const cap of s.caps) await q.query(`insert into role_permissions (role, cap, granted, updated_by) values ($1,$2,$3,$4) on conflict (role, cap) do nothing`, [role, cap, grant.includes(cap), req.user!.id]);
+      await this.audit.append(q, { ...actor(req), action: "role.reviewed", entityType: "role", entityId: role, after: { granted: grant, kept_away: s.caps.filter((c) => !grant.includes(c)) } });
+    });
+    invalidateAccess();
+    if (!(await this.access.suggestions()).length) await this.db.query(`update tasks set status = 'done', completed_by = $1, completed_at = now(), updated_at = now() where workflow_key = 'access.review' and status in ('open','in_progress')`, [req.user!.id]);
+    return { role, granted: grant };
   }
 
   async letterUploadUrl(req: AppRequest, input: { filename: string; mime: string; size: number }) {

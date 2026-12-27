@@ -6,11 +6,12 @@ import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, Text
 import { SOURCE_FA, type CollateralItem, type FieldSource } from "@tp/domain/contracts";
 import { CollateralInput, R, cleanCollateral, collateralText } from "@/components/CommitteeContract";
 import { RepaymentDesk } from "@/components/RepaymentDesk";
+import { Changes, TextEditor, type Paragraph, type TextChange, type TextEdit } from "@/components/TextEditor";
 import { StageDesk } from "@/components/StageDesk";
 import { useStaff } from "@/lib/me";
 
 export interface CField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
-export interface SContract { id: string; contract_no: string; template: string; title: string; role: "main" | "framework"; status: string; version: number; document_id: string | null; collateral: CollateralItem[]; return_note: string | null; prepared_by: string | null; approved_at: string | null; signed_at: string | null; fields: CField[]; versions: { version: number; created_at: string }[]; framework: { id: string; kind: string; ceiling: string; valid_to: string; status: string } | null }
+export interface SContract { id: string; contract_no: string; template: string; title: string; role: "main" | "framework"; status: string; version: number; document_id: string | null; collateral: CollateralItem[]; return_note: string | null; prepared_by: string | null; approved_at: string | null; signed_at: string | null; fields: CField[]; versions: { version: number; created_at: string }[]; framework: { id: string; kind: string; ceiling: string; valid_to: string; status: string } | null; text_changes?: TextChange[] | null; text_editors?: string[] }
 interface List { status: string; slots: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen: number | null; contracts: SContract[] }
 export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["برای امضای شرکت", "info"], signed: ["امضای دیجیتال شد", "info"], final: ["نهایی", "success"] };
 const ORDER: FieldSource[] = ["party", "manual", "company", "fund", "rows", "request", "calc", "committee", "system"];
@@ -23,11 +24,30 @@ export function WordLink({ id, version, children }: { id: string; version?: numb
   return <><button type="button" className="linklike" disabled={go.busy} onClick={() => go.run()}>{children}</button><ErrorBanner error={go.error} /></>;
 }
 
+/** This company's text (doc 10 C23): clauses changed or added for one contract, before it is sent for approval. */
+function OwnText({ c, onSaved }: { c: SContract; onSaved: () => void }) {
+  const api = useApi();
+  const q = useQuery(`ctext:${c.id}:${c.version}`, () => api.get<{ revision: number; own: boolean; paragraphs: Paragraph[] }>(`/admin/contracts/${c.id}/text`));
+  const act = useAction(async (idem, e: TextEdit | null) => {
+    await api.post(`/admin/contracts/${c.id}/text/${e ? "edits" : "reset"}`, { revision: q.data!.revision, ...(e ? { edit: e } : {}) }, { idem });
+    q.reload(); onSaved(); return true;
+  });
+  if (!q.data) return <ErrorBanner error={q.error} />;
+  return <section className="stack" aria-label="متن این قرارداد">
+    <Banner tone="info">تغییر فقط برای همین شرکت است و تأییدکننده آن را جدا می‌بیند. مبلغ‌ها و تاریخ‌های مصوب قفل است. سامانه برای بازپرداخت طبق قواعد نوع قرارداد عمل می‌کند، نه طبق بندی که اینجا می‌نویسید.</Banner>
+    <ErrorBanner error={act.error} />
+    <TextEditor paragraphs={q.data.paragraphs} busy={act.busy} onEdit={async (e) => (await act.run(e)) === true} />
+    {q.data.own && <div><Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(null)}>بازگشت به متن استاندارد</Button></div>}
+  </section>;
+}
+
 /** The contract builder (doc 10 C7): values by source; the expert fills what the system cannot, then saves a Word version. */
 export function ContractEditor({ c, others = [], canEdit, onSaved }: { c: SContract; others?: SContract[]; canEdit: boolean; onSaved: () => void }) {
   const api = useApi();
   const [v, setV] = useState<Record<string, string>>({});
   const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const { can } = useStaff();
   useEffect(() => setV({}), [c.version, c.status]);
   const edit = canEdit && c.status === "draft";
   const save = useAction(async (idem) => {
@@ -49,6 +69,7 @@ export function ContractEditor({ c, others = [], canEdit, onSaved }: { c: SContr
         {c.collateral?.length > 0 && <KV rows={[["وثایق مصوب", c.collateral.map(collateralText).join("، ")]]} />}
         {edit && (missing.length ? <Banner tone="warning">{fa(missing.length)} فیلد خالی است. اگر موردی در این قرارداد نیست، خط تیره (—) بگذارید.</Banner> : <Banner tone="success">همه‌ی فیلدها پر است.</Banner>)}
         {edit && Object.keys(same).length > 0 && <div><Button size="sm" variant="outline" onClick={() => setV({ ...v, ...same })}>آوردن {fa(Object.keys(same).length)} فیلد مشترک از قرارداد دیگر این درخواست</Button></div>}
+        {!!c.text_changes?.length && <section className="stack-sm" aria-label="تفاوت با متن استاندارد"><Banner tone="warning">متن این قرارداد برای همین شرکت تغییر کرده است. تفاوت با متن استاندارد «{c.title}»:</Banner><Changes list={c.text_changes} /></section>}
         {groups.map(([s, list]) => {
           const mine = edit ? list.filter((f) => f.editable) : [], rest = edit ? list.filter((f) => !f.editable) : list;
           const blank = mine.filter((f) => !cur(f).trim());
@@ -63,10 +84,12 @@ export function ContractEditor({ c, others = [], canEdit, onSaved }: { c: SContr
         })}
         <div className="row">
           {edit && <Button busy={save.busy} onClick={() => save.run()}>{c.version ? "ذخیره و ساخت نسخه‌ی تازه" : "ذخیره و ساخت نسخه‌ی Word"}</Button>}
+          {edit && can("contract.text") && <Button size="sm" variant="outline" onClick={() => setOwn(!own)}>{own ? "بستن متن" : "تغییر بندهای این قرارداد"}</Button>}
           <Button size="sm" variant="ghost" onClick={() => setOpen(!open)}>{open ? "بستن مقدارهای خودکار و قفل" : "دیدن مقدارهای خودکار و قفل"}</Button>
           {c.versions.length > 1 && <span className="t-small t-muted">نسخه‌ها: {c.versions.map((x, i) => <span key={x.version}>{i ? "، " : ""}<WordLink id={c.id} version={x.version}>{fa(x.version)}</WordLink></span>)}</span>}
         </div>
         <ErrorBanner error={save.error} />
+        {edit && own && <OwnText c={c} onSaved={onSaved} />}
       </div>
     </Card>
   );
@@ -159,7 +182,7 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
           <td><div className="row">
             {p.status === "prepared" && can("srpay.approve") && (p.prepared_by === me?.id ? <span className="t-small t-muted">تأیید با همکار دیگر</span> : <Button size="sm" busy={act.busy} onClick={() => act.run(p, "approve")}>تأیید</Button>)}
             {p.status === "approved" && can("srpay.prepare") && <Button size="sm" busy={act.busy} onClick={() => act.run(p, "send")}>ارسال به بانک</Button>}
-            {["prepared", "approved"].includes(p.status) && can("srpay.prepare") && <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(p, "cancel")}>لغو</Button>}
+            {["prepared", "approved"].includes(p.status) && can("srpay.cancel") && <Button size="sm" variant="ghost" busy={act.busy} onClick={() => act.run(p, "cancel")}>لغو</Button>}
           </div></td>
         </tr>
       ))}</tbody>
@@ -237,7 +260,7 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
           {!complete(cs) && <p className="t-small t-muted">هر قرارداد باید کامل باشد و دست‌کم یک نسخه داشته باشد.</p>}
         </Card>
       )}
-      {status === "contract_review" && can("contract.approve") && <ContractDecision path={`/admin/service-requests/${id}/contracts/decision`} preparedByMe={cs.some((c) => c.prepared_by === me?.id)} onDone={done} />}
+      {status === "contract_review" && can("contract.approve") && <ContractDecision path={`/admin/service-requests/${id}/contracts/decision`} preparedByMe={cs.some((c) => c.prepared_by === me?.id || !!c.text_editors?.includes(me?.id ?? ""))} onDone={done} />}
       {status === "slots" && draft && <Slots id={id} onDone={done} />}
       {status === "in_person" && draft && <InPerson path={`/admin/service-requests/${id}/in-person`} proposed={cs[0]?.collateral ?? []} when={chosen ? `${jdate(chosen.date)}، ساعت ${fa(chosen.from)} تا ${fa(chosen.to)}${x.slots?.place ? ` — ${x.slots.place}` : ""}` : undefined} onDone={done} />}
       {status === "activation" && fw && (

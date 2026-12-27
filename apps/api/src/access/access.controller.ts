@@ -61,6 +61,13 @@ export class AccessController {
     return this.admin.addRole(req, b.title, b.based_on);
   }
 
+  @Post("admin/access/roles/:key/review")
+  @HttpCode(200)
+  @StaffOnly(...ADMIN)
+  reviewRole(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.admin.reviewRole(req, parse(z.object({ key: zRole }), p).key, parse(z.object({ grant: z.array(z.string().max(60)).max(200) }), body).grant);
+  }
+
   @Post("admin/access/substitutions/upload-url")
   @HttpCode(200)
   @StaffOnly(...ADMIN)

@@ -44,7 +44,7 @@ export default function Config() {
     <Shell title="تنظیمات صندوق">
       <div className="stack">
         <Tabs tabs={[["tariff", "تعرفه‌ی کارمزد"], ["policy", "سیاست نرخ"], ["method", "روش محاسبه‌ی حد"], ["templates", "قالب مدارک"]]} value={tab} onChange={setTab} />
-        {tab === "templates" && <Templates canEdit={can("param.tariff")} />}
+        {tab === "templates" && <Templates canEdit={can("param.templates")} />}
         {tab === "tariff" && (
           <div className="grid-2" style={{ alignItems: "start" }}>
             <Card title={t.data?.current ? `تعرفه‌ی جاری — نسخه‌ی ${fa(t.data.current.version)}` : "تعرفه‌ای ثبت نشده است"}>

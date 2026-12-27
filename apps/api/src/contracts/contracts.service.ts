@@ -21,7 +21,7 @@ import {
   CONTRACT, FRAMEWORK, GUARANTEE_TYPES, SERVICE_REQUEST, TEMPLATES, addJalaliMonthsClamped, allowedTemplates, classifyField, committeeFields, frameworkFits, jalaliText, daysBetween, debtPrice, defaultTemplate, isMoneyField, jalaliYearOf, resolveFields,
   transition, validateSlots, type CollateralItem, type ContractStatus, type FrameworkStatus, type ResolvedField, type ServiceKind, type ServiceRequestStatus,
   type Slot, type TemplateId,
-  LOAN_FEE, contractDebt, planAllowed, planInterval, planNumbers, planProblem, slotFor, type PlanRow,
+  LOAN_FEE, contractDebt, planAllowed, planInterval, planNumbers, planProblem, slotFor, textChanges, type PlanRow,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -37,9 +37,12 @@ import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
 import { LimitsService } from "../cases/limits.service.js";
 import { DOCX_MIME, fillTemplate, previewTemplate, type FieldValues } from "./templates.js";
 import { ContractTypesService, type ContractType } from "./types.service.js";
+import { DocxError, docxFields, docxLines, docxParagraphs, editDocx, lockedFields, type DocxEdit } from "./docx.js";
 
 export const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی ممکن نیست.", { state: s }),
+  textChanged: () => new ApiError(409, "TEXT_CHANGED", "The text was changed meanwhile", "متن این قرارداد در این فاصله تغییر کرده است؛ صفحه را تازه کنید."),
+  lockedText: (l: string[]) => new ApiError(422, "TEXT_LOCKED", `Values that must stay: ${l.join(", ")}`, `این مقدارها از مصوبه یا سامانه می‌آید و باید در بند بماند: ${l.map((x) => `«${x}»`).join("، ")}.`, { fields: l }),
   template: (t: string) => new ApiError(422, "TEMPLATE_NOT_ALLOWED", `Template ${t} does not fit this service`, "این قالب قرارداد برای این خدمت نیست."),
   plan: (why: "template" | "dates" | "spacing" | "sum", debt?: bigint) => new ApiError(422, "PLAN_INVALID", `Instalment plan: ${why}`, {
     template: "متن این نوع قرارداد فقط قسط‌های مساوی را می‌پذیرد.", dates: "تاریخ قسط‌ها باید پشت سر هم و پس از امروز باشد.",
@@ -276,6 +279,67 @@ export class ContractsService {
   /** The version of the type this contract was made from. */
   typeOf(q: Queryable, c: any): Promise<ContractType> { return this.types.at(q, c.template, c.template_version); }
 
+  /**
+   * What this contract says: the standard text of its type, or the copy the expert changed for this company (doc 10 C23).
+   * The rules stay the type's.
+   */
+  private async textOf(q: Queryable, c: any): Promise<{ file: Uint8Array; fields: string[]; own: boolean; editors: string[] }> {
+    const t = await this.typeOf(q, c);
+    const x = c.text_revision ? (await q.query(`select file, editors from contract_texts where contract_id = $1`, [c.id])).rows[0] : null;
+    if (!x) return { file: t.file, fields: t.fields, own: false, editors: [] };
+    const file = new Uint8Array(x.file);
+    return { file, fields: docxFields(file).fields, own: true, editors: x.editors };
+  }
+  /** What differs from the standard text, for the person who approves the contract; null when nothing was changed. */
+  private async textDiff(q: Queryable, c: any) {
+    const x = await this.textOf(q, c);
+    return x.own ? textChanges(docxLines((await this.typeOf(q, c)).file), docxLines(x.file)) : null;
+  }
+  /** The paragraphs of a contract, with the values in each that the committee or the system gives and nobody retypes. */
+  async text(contractId: string) {
+    const c = (await this.db.query(`select * from contracts where id = $1`, [contractId])).rows[0];
+    if (!c) throw Errors.notFound("Contract");
+    const x = await this.textOf(this.db, c), std = (await this.typeOf(this.db, c)).fields;
+    return { id: c.id, revision: c.text_revision, own: x.own, changes: (await this.textDiff(this.db, c)) ?? [], paragraphs: docxParagraphs(x.file).map((p) => ({ ...p, locked: lockedFields(p.text, std) })) };
+  }
+  private async lockText(q: Queryable, contractId: string, revision: number) {
+    const c = (await q.query(`select * from contracts where id = $1 for update`, [contractId])).rows[0];
+    if (!c) throw Errors.notFound("Contract");
+    const r = c.request_id ? await this.lockRequest(q, c.request_id) : await this.contextOf(q, c);
+    if ((c.request_id && r.status !== "contract_draft") || c.status !== "draft") throw err.state("Changing the text", `${r.status}/${c.status}`);
+    if (c.text_revision !== revision) throw err.textChanged();
+    return { c, r };
+  }
+  /** One paragraph of this company's contract. The committee's values stay where they are and as many as they were. */
+  async editText(req: AppRequest, contractId: string, input: { revision: number; edit: DocxEdit }) {
+    await this.db.tx(async (q) => {
+      const { c, r } = await this.lockText(q, contractId, input.revision);
+      const cur = await this.textOf(q, c), std = (await this.typeOf(q, c)).fields, e = input.edit;
+      if (e.op !== "add") {
+        const was = lockedFields(docxParagraphs(cur.file)[e.i]?.text ?? "", std), now = e.op === "set" ? lockedFields(e.text, std) : [];
+        const lost = was.filter((l, k) => was.slice(0, k + 1).filter((x) => x === l).length > now.filter((x) => x === l).length);
+        if (lost.length) throw err.lockedText([...new Set(lost)]);
+      }
+      let file: Uint8Array;
+      try { file = editDocx(cur.file, e); } catch (x) { if (x instanceof DocxError) throw new ApiError(422, "TEXT_INVALID", "This paragraph cannot be changed here", "این بند (جدول یا بند دارای تصویر) در اینجا تغییر نمی‌کند؛ اگر لازم است، نوع قرارداد را تغییر دهید."); throw x; }
+      await q.query(`insert into contract_texts (contract_id, file, editors) values ($1,$2,$3)
+        on conflict (contract_id) do update set file = $2, updated_at = now(), editors = case when $4::uuid = any(contract_texts.editors) then contract_texts.editors else contract_texts.editors || $4::uuid end`, [c.id, Buffer.from(file), [req.user!.id], req.user!.id]);
+      await q.query(`update contracts set text_revision = text_revision + 1, updated_at = now() where id = $1`, [c.id]);
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.text_changed", entityType: "contract", entityId: c.id, after: { edit: e } });
+    });
+    return this.text(contractId);
+  }
+  /** Back to the standard text. */
+  async resetText(req: AppRequest, contractId: string, revision: number) {
+    await this.db.tx(async (q) => {
+      const { c, r } = await this.lockText(q, contractId, revision);
+      await q.query(`delete from contract_texts where contract_id = $1`, [c.id]);
+      await q.query(`update contracts set text_revision = text_revision + 1, updated_at = now() where id = $1`, [c.id]);
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.text_reset", entityType: "contract", entityId: c.id });
+    });
+    return this.text(contractId);
+  }
+
   /** What a contract is about: its service request, or the crowdfunding application in the same shape. */
   async contextOf(q: Queryable, c: any): Promise<any> {
     if (c.request_id) return (await q.query(`select * from service_requests where id = $1`, [c.request_id])).rows[0];
@@ -323,8 +387,9 @@ export class ContractsService {
     const fw = c.role === "framework" ? (await q.query(`select valid_to from frameworks where contract_id = $1`, [c.id])).rows[0] : null;
     const committee: Record<string, string | bigint> = {};
     for (const [k, v] of Object.entries(c.committee ?? {})) committee[k] = isMoneyField(k) && /^\d+$/.test(String(v)) ? big(v) : String(v);
+    const words = await this.textOf(q, c);
     const fields = resolveFields({
-      labels: (await this.typeOf(q, c)).fields,
+      labels: words.fields, ownText: words.own,
       system: { no: `${LRM}${c.contract_no}${LRM}`, date: today, signed_on: null },
       fund, company: await this.companyValues(q, r.org_id),
       request: {
@@ -349,7 +414,7 @@ export class ContractsService {
     if (c.status === "draft") return this.resolve(q, c, await this.contextOf(q, c));
     const v = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0]?.field_values ?? {};
     const values: FieldValues = { ...v, ...(c.signed_at ? { "تاریخ امضا": jalaliText(tehranDay(c.signed_at)) } : {}) };
-    return { values, fields: (await this.typeOf(q, c)).fields.map((label) => ({ label, source: classifyField(label), value: (values[label] as string | string[]) ?? "", missing: false, editable: false })) };
+    return { values, fields: (await this.textOf(q, c)).fields.map((label) => ({ label, source: classifyField(label), value: (values[label] as string | string[]) ?? "", missing: false, editable: false })) };
   }
 
   // ------------------------------------------------------------------ the fund's side
@@ -371,7 +436,7 @@ export class ContractsService {
       const { fields } = await this.current(q, c);
       const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
       const fw = (await q.query(`select * from frameworks where contract_id = $1`, [c.id])).rows[0] ?? null;
-      out.push(this.contractView(c, { fields, versions, framework: fw && this.frameworkView(fw) }));
+      out.push(this.contractView(c, { fields, versions, framework: fw && this.frameworkView(fw), text_changes: await this.textDiff(q, c), text_editors: (await this.textOf(q, c)).editors }));
     }
     return { request_id: r.id, status: r.status, slots: r.slots, slot_chosen: r.slot_chosen, slot_at: r.slot_at, contracts: out };
   }
@@ -431,14 +496,14 @@ export class ContractsService {
     const { values, terms } = await this.resolve(this.db, c0, r0);
     const version = c0.version + 1;
     const docId = uuidv7();
-    const file = fillTemplate((await this.typeOf(this.db, c0)).file, values);
+    const file = fillTemplate((await this.textOf(this.db, c0)).file, values);
     const key = `orgs/${c0.org_id}/${docId}`;
     await this.storage.putObject(key, file, DOCX_MIME); // outside the transaction (an orphan file is harmless)
     return this.db.tx(async (q) => {
       const c = (await q.query(`select * from contracts where id = $1 for update`, [contractId])).rows[0];
-      if (c.version !== c0.version || canon(c.manual) !== canon(c0.manual)) throw err.stale();
+      if (c.version !== c0.version || c.text_revision !== c0.text_revision || canon(c.manual) !== canon(c0.manual)) throw err.stale();
       await this.insertDocument(q, req, c, docId, key, file.length, `${c.contract_no} - نسخه ${version}.docx`, "internal");
-      await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by) values ($1,$2,$3,$4,$5)`, [c.id, version, JSON.stringify(values), docId, req.user!.id]);
+      await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by, text_revision) values ($1,$2,$3,$4,$5,$6)`, [c.id, version, JSON.stringify(values), docId, req.user!.id, c.text_revision]);
       await q.query(`update contracts set version = $2, document_id = $3, terms = $4, updated_at = now() where id = $1`, [c.id, version, docId, terms ? JSON.stringify(terms) : null]);
       await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.version_saved", entityType: "contract", entityId: c.id, after: { version, document_id: docId } });
       return { id: c.id, version, document_id: docId };
@@ -456,7 +521,7 @@ export class ContractsService {
   /** The print view of a contract: its text with each field marked (staff: any status; company: published on). */
   async preview(c: any) {
     const { values } = await this.current(this.db, c);
-    return { id: c.id, contract_no: c.contract_no, title: titleOf(c), status: c.status, document_id: c.document_id, blocks: previewTemplate((await this.typeOf(this.db, c)).file, values) };
+    return { id: c.id, contract_no: c.contract_no, title: titleOf(c), status: c.status, document_id: c.document_id, blocks: previewTemplate((await this.textOf(this.db, c)).file, values) };
   }
   async staffPreview(contractId: string) {
     const c = (await this.db.query(`select * from contracts where id = $1`, [contractId])).rows[0];
@@ -480,8 +545,8 @@ export class ContractsService {
     if (missing.length) throw err.missing(missing);
     // fixed dates set by the committee may have passed while the contract was prepared
     if (c.plan?.[0]?.due && c.plan[0].due <= tehranToday()) throw err.planPast();
-    const last = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0];
-    if (canon(last.field_values) !== canon(values)) throw new ApiError(409, "VERSION_OUTDATED", "Save a new version: the values changed since the last one", "پس از آخرین نسخه، مقادیر تغییر کرده است؛ نسخه‌ی تازه ذخیره کنید.");
+    const last = (await q.query(`select field_values, text_revision from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0];
+    if (last.text_revision !== c.text_revision || canon(last.field_values) !== canon(values)) throw new ApiError(409, "VERSION_OUTDATED", "Save a new version: the values changed since the last one", "پس از آخرین نسخه، مقادیر تغییر کرده است؛ نسخه‌ی تازه ذخیره کنید.");
     await this.setContract(q, c, "review");
     await q.query(`update contracts set prepared_by = $2, return_note = null where id = $1`, [c.id, req.user!.id]);
   }
@@ -489,16 +554,16 @@ export class ContractsService {
   private async finalFile(c: any) {
     const { values } = await this.current(this.db, c);
     const docId = uuidv7(), key = `orgs/${c.org_id}/${docId}`;
-    const file = fillTemplate((await this.typeOf(this.db, c)).file, values, { final: true });
+    const file = fillTemplate((await this.textOf(this.db, c)).file, values, { final: true });
     await this.storage.putObject(key, file, DOCX_MIME);
     return { id: c.id as string, version: c.version as number, docId, key, size: file.length, values };
   }
   private async publish(q: Queryable, req: AppRequest, c: any, f: Awaited<ReturnType<ContractsService["finalFile"]>> | undefined) {
-    if (c.prepared_by === req.user!.id) throw err.self();
+    if (c.prepared_by === req.user!.id || (await this.textOf(q, c)).editors.includes(req.user!.id)) throw err.self();
     if (!f || f.version !== c.version) throw err.stale();
     const version = c.version + 1;
     await this.insertDocument(q, req, c, f.docId, f.key, f.size, `${c.contract_no}.docx`, "owner_org");
-    await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by) values ($1,$2,$3,$4,$5)`, [c.id, version, JSON.stringify(f.values), f.docId, req.user!.id]);
+    await q.query(`insert into contract_versions (contract_id, version, field_values, document_id, created_by, text_revision) values ($1,$2,$3,$4,$5,$6)`, [c.id, version, JSON.stringify(f.values), f.docId, req.user!.id, c.text_revision]);
     await this.setContract(q, c, "published");
     await q.query(`update contracts set version = $2, document_id = $3, approved_by = $4, approved_at = now() where id = $1`, [c.id, version, f.docId, req.user!.id]);
   }
@@ -734,7 +799,7 @@ export class ContractsService {
     const type = await this.types.byDefault(this.db, "crowd");
     if (!c) return { contract: null, template: { id: type.id, title: type.title, fields: committeeFields(type.fields) }, defaults: await this.defaults(q) };
     const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
-    return { contract: this.contractView(c, { fields: (await this.current(q, c)).fields, versions, framework: null }) };
+    return { contract: this.contractView(c, { fields: (await this.current(q, c)).fields, versions, framework: null, text_changes: await this.textDiff(q, c), text_editors: (await this.textOf(q, c)).editors }) };
   }
   async appCreate(req: AppRequest, applicationId: string, input: ContractInput) {
     return this.db.tx(async (q) => {

@@ -28,7 +28,7 @@ export default function Invoices() {
         <Card>
           {q.data?.length ? (
             <div className="table-wrap"><table className="table">
-              <thead><tr><th>شماره</th><th>بابت</th><th>مبلغ کل</th><th>سهم صندوق / پلتفرم</th><th>نسخه‌ی تعرفه</th><th>صدور</th><th>وضعیت</th>{status === "issued" && has("fund_manager") && <th>بخشودن</th>}</tr></thead>
+              <thead><tr><th>شماره</th><th>بابت</th><th>مبلغ کل</th><th>سهم صندوق / پلتفرم</th><th>نسخه‌ی تعرفه</th><th>صدور</th><th>وضعیت</th>{status === "issued" && can("fees.waive") && <th>بخشودن</th>}</tr></thead>
               <tbody>{q.data.map((i) => (
                 <tr key={i.id}>
                   <td className="ltr">{i.invoice_no}</td>

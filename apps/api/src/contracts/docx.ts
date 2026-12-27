@@ -4,7 +4,7 @@
  * names spelled one way) and cleaned: no comments, authors, macros or links to outside files reach a company.
  */
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { TEMPLATE_IDS, isFieldLabel } from "@tp/domain";
+import { TEMPLATE_IDS, classifyField, isFieldLabel } from "@tp/domain";
 import { FIELD_RE, templateFields, xmlEscape } from "./templates.js";
 
 const MAX_UNPACKED = 40 * 1024 * 1024;
@@ -92,6 +92,9 @@ export function docxFields(file: Uint8Array): { fields: string[]; outside: strin
   }
   return { fields: [...fields], outside: [...outside] };
 }
+
+/** The standard blanks of a text that the committee, the request or the system fills: they are not typed over in one contract. */
+export const lockedFields = (text: string, standard: readonly string[]): string[] => [...text.matchAll(FIELD_RE)].map((m) => canonical(m[1])).filter((l) => standard.includes(l) && isFieldLabel(l) && ["system", "committee", "calc", "rows", "request"].includes(classifyField(l)));
 
 interface Para { from: number; to: number; table: boolean }
 /** The body's paragraphs; those inside a text box belong to the paragraph that holds the box. */

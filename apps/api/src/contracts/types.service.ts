@@ -157,8 +157,10 @@ export class ContractTypesService {
 
   /** The text of a version: filled with sample values, or as it is with its blanks; with the paragraphs that can be changed here. */
   async text(id: string, version: number) {
+    // the revision is read first: a text newer than its revision is refused as stale, never edited at the wrong place
+    const revision = (await this.db.query(`select revision from contract_type_versions where type_id = $1 and version = $2`, [id, version])).rows[0]?.revision;
     const t = await this.at(this.db, id, version);
-    return { title: t.title, version, blocks: previewTemplate(t.file, this.sample(t)), paragraphs: docxParagraphs(t.file) };
+    return { title: t.title, version, revision, blocks: previewTemplate(t.file, this.sample(t)), paragraphs: docxParagraphs(t.file) };
   }
   private sample(t: ContractType) {
     const committee = Object.fromEntries(committeeFields(t.fields).map((l) => [l, l === LOAN_FEE ? 40_000_000n : isMoneyField(l) ? 1_200_000_000n : /نرخ|درصد/.test(l) ? "4" : "3"]));

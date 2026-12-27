@@ -98,6 +98,7 @@ describe("the library: prepare, approve, use", () => {
     const made = (await post(cm, "", { copy_of: "ij", base: "cj", title: "خط اعتباری با قسط نامساوی" }).expect(201)).body, id = made.id;
     expect(made).toMatchObject({ base: "cj", in_force: null, open: { version: 1, status: "draft", changes: [], problems: [] } });
     const text = (await t.http.get(`${T}/${id}/versions/1/text`).set(an.auth).expect(200)).body;
+    expect(text.revision).toBe(1);
     const p = text.paragraphs.find((x: any) => x.editable && x.text.length > 80 && !x.text.includes("«"));
     const edited = (await post(cm, `/${id}/draft/edits`, { revision: 1, edit: { op: "add", after: p.i, text: "تبصره: این قرارداد تابع «شماره دستورالعمل» صندوق نوآوری است." } }).expect(200)).body.open;
     expect(edited.changes).toEqual([{ op: "add", to: "تبصره: این قرارداد تابع «شماره دستورالعمل» صندوق نوآوری است.", after: p.text.replace(/\s+/g, " ").trim() }]);

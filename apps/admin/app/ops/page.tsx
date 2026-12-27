@@ -21,7 +21,7 @@ export default function Ops() {
   const { has, can } = useStaff();
   const tabs: [string, string][] = [
     ...(can("ledger.view") ? [["tb", "تراز دفتر کل"] as [string, string]] : []),
-    ...(can("chain.ops") ? [["chain", "تراکنش‌های زنجیره"] as [string, string]] : []),
+    ...(can("chain.view") ? [["chain", "تراکنش‌های زنجیره"] as [string, string]] : []),
     ...(can("jobs.run") ? [["jobs", "کارهای زمان‌بندی‌شده"] as [string, string]] : []),
     ...(has("auditor", "super_admin") ? [["audit", "سابقه‌ی ممیزی"] as [string, string]] : []),
   ];

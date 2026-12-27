@@ -62,13 +62,13 @@ export default function CaseWorkspace() {
           )}
           <Tabs<Tab> tabs={[["summary", "خلاصه"], ["documents", "مدارک"], ["form", "فرم اطلاعات"], ["financials", "ارقام مالی"], ["inquiries", "استعلام‌ها"], ["visit", "بازدید"], ["scoring", "محاسبه و تأیید حد"]]} value={tab} onChange={setTab} />
           {tab === "summary" && <div className="stack"><Summary c={c} /><Exemptions orgId={c.org_id} canEdit={can("cases.adjust")} />
-            {c.state === "limit_issued" && <Usages orgId={c.org_id} canWrite={can("cases.score")} canRelease={can("cases.score")} />}</div>}
-          {tab === "documents" && <Documents c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} canOriginal={can("cases.docs", "cases.visitReport") || has("technical_expert", "analyst")} />}
+            {c.state === "limit_issued" && <Usages orgId={c.org_id} canWrite={can("cases.score")} canRelease={can("limit.release")} />}</div>}
+          {tab === "documents" && <Documents c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} canOriginal={can("cases.original")} />}
           {tab === "form" && <Sections c={c} reload={q.reload} canReview={analyst && c.state === "document_review"} />}
           {tab === "financials" && <Financials c={c} reload={q.reload} canEdit={analyst} />}
           {tab === "inquiries" && <Inquiries c={c} canWrite={analyst} />}
-          {tab === "visit" && <VisitPanel c={c} reload={q.reload} canPropose={analyst && ["documents_complete", "document_review", "scoring"].includes(c.state)} canReport={has("technical_expert", "analyst")} />}
-          {tab === "scoring" && me && <Scoring c={c} reload={q.reload} meId={me.id} isAnalyst={can("cases.score")} isFundManager={can("cases.decide") || has("credit_manager")} canAdjust={has("fund_manager")} isCompliance={has("compliance_officer")} isCeo={has("fund_manager")} />}
+          {tab === "visit" && <VisitPanel c={c} reload={q.reload} canPropose={can("cases.visit") && ["documents_complete", "document_review", "scoring"].includes(c.state)} canReport={can("cases.visitReport")} />}
+          {tab === "scoring" && me && <Scoring c={c} reload={q.reload} meId={me.id} isAnalyst={can("cases.score")} isFundManager={can("cases.decide") || has("credit_manager")} canAdjust={can("cases.adjust")} isCompliance={can("cases.compliance")} isCeo={can("cases.decide")} />}
         </>)}
       </div>
     </Shell>

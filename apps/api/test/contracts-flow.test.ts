@@ -761,6 +761,54 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect((await t.db.query(`select pro_rata from facility_loans where request_id = $1`, [id])).rows[0].pro_rata).toBe(true);
   });
 
+  it("one company's text: clauses changed before signing, values locked, another person reads the difference (doc 10 C23)", async () => {
+    const a = await company(995);
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const values = { ...(await contractInput(t, fm, id, B(2), {}, "ij")).values, "مبلغ جعل (عدد)": B(2), "تعداد": "2", "مبلغ پرداخت مرحله اول": B(2) };
+    await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { template: "ij", values, collateral: [{ kind: "cheque", amount: B(2) }] } }).expect(200);
+    const cid = (await contracts(id)).contracts[0].id, C = `${V}/admin/contracts/${cid}`;
+    const read = async () => (await t.http.get(`${C}/text`).set(an.auth).expect(200)).body;
+    const edit = (s: Session, revision: number, e: object) => t.http.post(`${C}/text/edits`).set(s.auth).set(idem()).send({ revision, edit: e });
+    const t0 = await read();
+    expect(t0).toMatchObject({ revision: 0, own: false, changes: [] });
+    const free = t0.paragraphs.find((p: any) => p.editable && p.text.length > 80 && !p.text.includes("«")), money = t0.paragraphs.find((p: any) => p.editable && p.locked.includes("مبلغ جعل (عدد)"));
+    expect((await edit(fin, 0, { op: "delete", i: free.i })).status).toBe(403);
+    expect((await t.http.get(`${C}/text`).set(a.admin.auth).set(a.org)).status).toBe(403);
+    // the committee's amounts stay: not typed over, not removed with their clause
+    expect((await edit(an, 0, { op: "set", i: money.i, text: money.text.replace("«مبلغ جعل (عدد)»", "۵۰۰") })).body.error).toMatchObject({ code: "TEXT_LOCKED", details: { fields: ["مبلغ جعل (عدد)"] } });
+    expect((await edit(an, 0, { op: "delete", i: money.i })).body.error.code).toBe("TEXT_LOCKED");
+    expect((await edit(an, 0, { op: "set", i: t0.paragraphs.find((p: any) => p.table).i, text: "x" })).body.error.code).toBe("TEXT_INVALID");
+    const clause = "تبصره‌ی ویژه: شرکت گزارش «دوره گزارش» را به صندوق می‌دهد.";
+    const t1 = (await edit(an, 0, { op: "add", after: free.i, text: clause }).expect(200)).body;
+    expect(t1).toMatchObject({ revision: 1, own: true, changes: [{ op: "add", to: clause }] });
+    expect((await edit(an, 0, { op: "delete", i: free.i })).body.error.code).toBe("TEXT_CHANGED");
+    // words around a locked value may change
+    expect((await edit(an2, 1, { op: "set", i: t1.paragraphs.find((p: any) => p.locked.includes("مبلغ جعل (عدد)") && p.editable).i, text: `${money.text} (طبق مصوبه)` }).expect(200)).body.changes).toHaveLength(2);
+    const c1 = (await contracts(id)).contracts[0];
+    expect(c1.text_changes).toHaveLength(2);
+    expect(c1.fields.find((f: any) => f.label === "دوره گزارش" )).toMatchObject({ missing: true, editable: true }); // the expert fills it
+    const own = (await read()).paragraphs.find((p: any) => p.text.includes("دوره گزارش"));
+    expect(own.locked).toEqual([]);
+    // back to the standard, then the clause again: the version must follow the text
+    expect((await t.http.post(`${C}/text/reset`).set(an.auth).set(idem()).send({ revision: 2 }).expect(200)).body).toMatchObject({ own: false, changes: [], revision: 3 });
+    const fill = async () => { const c = (await contracts(id)).contracts[0]; await t.http.put(C).set(an.auth).send({ values: Object.fromEntries(c.fields.filter((f: any) => f.missing && f.editable).map((f: any) => [f.label, `نمونه ${f.label}`])) }).expect(200); };
+    await fill();
+    await t.http.post(`${C}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+    await edit(cm, 3, { op: "add", after: free.i, text: "تبصره‌ی ویژه: گزارش هر سه ماه داده می‌شود." }).expect(200);
+    expect((await sp(an, id, "contracts/submit")).body.error.code).toBe("VERSION_OUTDATED");
+    await t.http.post(`${C}/versions`).set(an.auth).set(idem()).send({}).expect(201);
+    await sp(an, id, "contracts/submit").expect(200);
+    expect((await edit(an, 4, { op: "delete", i: free.i })).body.error.code).toBe("WRONG_STATE");
+    // who changed a clause does not approve the contract, though someone else sent it
+    expect((await sp(cm, id, "contracts/decision", { decision: "approve" })).body.error.code).toBe("SELF_APPROVAL");
+    const cm3 = await staff(t, "09358880031", "credit_manager");
+    expect((await sp(cm3, id, "contracts/decision", { decision: "approve" }).expect(200)).body.status).toBe("signing");
+    const seen = (await t.http.get(`${V}/contracts/${cid}/preview`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(JSON.stringify(seen.blocks)).toContain("گزارش هر سه ماه داده می‌شود");
+    // the standard text and other companies' contracts are untouched
+    expect((await t.http.get(`${V}/admin/contract-types/ij`).set(an.auth).expect(200)).body.versions).toHaveLength(1);
+  });
+
   it("guarantee: multiple-use contract (gm), activation, deposit and fee from the wallet, issue, a second guarantee under it, return", async () => {
     const a = await company(921);
     await deposit(a, a.acct.iban, 5n * B1);

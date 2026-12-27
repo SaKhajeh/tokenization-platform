@@ -228,6 +228,8 @@ export interface ResolveInput {
   guarantee?: { deposit: bigint; fee: bigint; due_on: string; framework_until?: string | null };
   /** a multiple-use contract's end date */
   until?: string | null;
+  /** the text was changed for this company, so it may hold blanks the committee did not know */
+  ownText?: boolean;
   /** what the staff typed (party, manual, and corrections of fund and company values) */
   manual: Record<string, string>;
 }
@@ -327,7 +329,8 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
     const source = classifyField(label);
     let v = raw(label, source);
     // a value the system does not have (no input for the calculation, nothing in the request, no rows) is the expert's to type
-    const open = ["calc", "request", "rows"].includes(source) && (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length));
+    // a new blank of one company's text whose name sounds like a term of the deal: the committee never gave it (doc 10 C23)
+    const open = (["calc", "request", "rows"].includes(source) || (source === "committee" && c[label] === undefined && !!x.ownText)) && (v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length));
     if (open) v = source === "rows" ? (x.manual[label] ?? "").split(/[،,\n]/).map((t) => t.trim()).filter(Boolean) : x.manual[label] ?? "";
     const value: string | string[] = Array.isArray(v) ? v : v === null || v === undefined ? "" : typeof v === "bigint" ? (isMoneyField(label) ? rialText(v) : faDigits(v)) : isMoneyField(label) && /^\d+$/.test(String(v)) ? rialText(BigInt(String(v))) : source === "committee" && /^\d+(\.\d+)?$/.test(String(v)) ? faDigits(String(v)).replace(".", "٫") : String(v);
     const missing = label !== "تاریخ امضا" && (Array.isArray(value) ? !value.length : !value.trim());

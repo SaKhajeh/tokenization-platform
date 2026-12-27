@@ -48,19 +48,19 @@ export class ContractTypesController {
   constructor(private readonly svc: ContractTypesService) {}
 
   @Get("admin/contract-types")
-  @StaffOnly(...CONTRACT_STAFF)
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   list() { return this.svc.list(); }
 
   @Get("admin/contract-types/:id")
-  @StaffOnly(...CONTRACT_STAFF)
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   get(@Param() p: unknown) { return this.svc.get(parse(zTypeId, p).id); }
 
   @Get("admin/contract-types/:id/versions/:version/text")
-  @StaffOnly(...CONTRACT_STAFF)
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   text(@Param() p: any) { return this.svc.text(parse(zTypeId, { id: p.id }).id, parse(z.coerce.number().int().min(1).max(9999), p.version)); }
 
   @Get("admin/contract-types/:id/versions/:version/file")
-  @StaffOnly(...CONTRACT_STAFF)
+  @StaffOnly("analyst", "credit_manager", "fund_manager", "compliance_officer", "auditor")
   file(@Req() req: AppRequest, @Param() p: any) { return this.svc.download(req, parse(zTypeId, { id: p.id }).id, parse(z.coerce.number().int().min(1).max(9999), p.version)); }
 
   @Post("admin/contract-types")
@@ -153,6 +153,23 @@ export class ContractsController {
   @Get("admin/service-requests/:id/contracts")
   @StaffOnly(...CONTRACT_STAFF)
   list(@Param() p: unknown) { return this.svc.staffList(parse(zId, p).id); }
+
+  /** Doc 10 C23: the text of one company's contract, before it is sent for approval. */
+  @Get("admin/contracts/:id/text")
+  @StaffOnly(...CONTRACT_STAFF)
+  text(@Param() p: unknown) { return this.svc.text(parse(zId, p).id); }
+
+  @Post("admin/contracts/:id/text/edits")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  editText(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.editText(req, parse(zId, p).id, parse(z.object({ revision: z.number().int().min(0), edit: zEdit }), body)); }
+
+  @Post("admin/contracts/:id/text/reset")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  resetText(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.resetText(req, parse(zId, p).id, parse(z.object({ revision: z.number().int().min(0) }), body).revision); }
 
   @Put("admin/contracts/:id")
   @StaffOnly("analyst")

@@ -5,6 +5,9 @@
  * Every staff route keeps its built-in roles as the default (a read route: every role that may read anything in its
  * capability, so a page and its menu item agree); the permission matrix grants or revokes a capability per
  * role, which changes every route of that capability. Custom roles start from a role's capabilities.
+ *
+ * So a capability never mixes reading with acting, nor two actions that belong to different roles: granting it would give
+ * more than its name says (doc 10 C24; a test checks it against the routes).
  */
 
 export const BASE_STAFF_ROLES = ["super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "technical_expert", "credit_manager", "fund_manager", "finance_manager", "auditor"] as const;
@@ -18,11 +21,13 @@ export const CAPABILITIES: Capability[] = [
   C("limit.view", "دیدن حد اعتباری شرکت‌ها", "پرونده‌ی اعتباری", ["GET admin/orgs/:id/credit-limit"]),
   C("cases.comment", "پیام و یادداشت داخلی روی پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/comments"]),
   C("cases.assign", "تخصیص پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/assign"]),
-  C("cases.docs", "بررسی مدارک و برگرداندن پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/start-review", "POST admin/cases/:id/items/:itemId/review", "POST admin/cases/:id/sections/:section/review", "POST admin/cases/:id/requests", "POST admin/cases/:id/return", "POST admin/cases/:id/documents-complete", "POST admin/cases/:id/inquiries", "POST admin/cases/:id/items/:itemId/original-received"]),
+  C("cases.docs", "بررسی مدارک و برگرداندن پرونده", "پرونده‌ی اعتباری", ["POST admin/cases/:id/start-review", "POST admin/cases/:id/items/:itemId/review", "POST admin/cases/:id/sections/:section/review", "POST admin/cases/:id/requests", "POST admin/cases/:id/return", "POST admin/cases/:id/documents-complete", "POST admin/cases/:id/inquiries"]),
+  C("cases.original", "ثبت دریافت اصل مدارک", "پرونده‌ی اعتباری", ["POST admin/cases/:id/items/:itemId/original-received"]),
   C("cases.fin", "راستی‌آزمایی و قفل ارقام", "پرونده‌ی اعتباری", ["PUT admin/cases/:id/financials/:year/:field", "POST admin/cases/:id/financials/lock"]),
   C("cases.visit", "پیشنهاد زمان بازدید", "پرونده‌ی اعتباری", ["POST admin/cases/:id/visit"]),
   C("cases.visitReport", "گزارش بازدید", "پرونده‌ی اعتباری", ["POST admin/cases/:id/visit/report"]),
-  C("cases.score", "محاسبه‌ی حد، ارسال و دفتر مصرف حد", "پرونده‌ی اعتباری", ["POST admin/cases/:id/scoring", "POST admin/cases/:id/scoring/submit", "POST admin/orgs/:id/limit-usages", "POST admin/limit-usages/:id/release"]),
+  C("cases.score", "محاسبه‌ی حد، ارسال و دفتر مصرف حد", "پرونده‌ی اعتباری", ["POST admin/cases/:id/scoring", "POST admin/cases/:id/scoring/submit", "POST admin/orgs/:id/limit-usages"]),
+  C("limit.release", "آزاد کردن مصرف حد", "پرونده‌ی اعتباری", ["POST admin/limit-usages/:id/release"]),
   C("cases.compliance", "بررسی انطباق و ابلاغ", "پرونده‌ی اعتباری", ["POST admin/cases/:id/to-ceo", "POST admin/cases/:id/send-back", "POST admin/cases/:id/release"]),
   C("cases.decide", "تصمیم حد اعتباری (کمیته)", "پرونده‌ی اعتباری", ["POST admin/cases/:id/ceo-decision"]),
   C("cases.adjust", "اصلاح حد و معافیت کارمزد", "پرونده‌ی اعتباری", ["POST admin/orgs/:id/credit-limit/adjust", "POST admin/orgs/:id/fee-exemptions", "DELETE admin/orgs/:id/fee-exemptions/:exemptionId"]),
@@ -30,15 +35,19 @@ export const CAPABILITIES: Capability[] = [
   C("inq.view", "دیدن استعلام‌های غزال", "خدمات", ["GET admin/service-inquiries", "GET admin/service-inquiries/:id"]),
   C("inq.ghazal", "بررسی غزال و باز کردن خدمات", "خدمات", ["POST admin/service-inquiries/:id/ghazal", "POST admin/service-inquiries/:id/decision"]),
   C("sr.view", "دیدن درخواست‌های خدمات و کاربرگ", "خدمات", ["GET admin/service-requests", "GET admin/service-requests/:id", "GET admin/service-requests/:id/files/:docId/:action"]),
-  C("sr.review", "غربالگری، بررسی حد طرح، بازدید و پیش‌دفاع", "خدمات", ["POST admin/service-requests/:id/screening", "POST admin/service-requests/:id/limit-check", "POST admin/service-requests/:id/reject", "POST admin/service-requests/:id/visit", "POST admin/service-requests/:id/predefense"]),
+  C("sr.review", "غربالگری، بررسی حد طرح و پیش‌دفاع", "خدمات", ["POST admin/service-requests/:id/screening", "POST admin/service-requests/:id/limit-check", "POST admin/service-requests/:id/predefense"]),
+  C("sr.visit", "بازدید طرح و رد درخواست در بررسی", "خدمات", ["POST admin/service-requests/:id/visit", "POST admin/service-requests/:id/reject"]),
   C("sr.committee", "مصوبه‌ی کمیته‌ی درخواست خدمت", "خدمات", ["POST admin/service-requests/:id/committee"]),
   C("sr.contract", "تأییدیه‌ی صندوق نوآوری و قرارداد", "خدمات", ["POST admin/service-requests/:id/innov", "POST admin/service-requests/:id/complete"]),
   // contracts after the committee (doc 10)
-  C("contract.view", "دیدن قراردادها، دفاتر و چک‌ها", "قرارداد و پرداخت", ["GET admin/service-requests/:id/contracts", "GET admin/contracts/:id/preview", "GET admin/contracts/:id/file", "GET admin/service-requests/:id/contract-options", "GET admin/applications/:id/contract", "GET admin/contract-settings", "GET admin/contract-types", "GET admin/contract-types/:id", "GET admin/contract-types/:id/versions/:version/text", "GET admin/contract-types/:id/versions/:version/file", "GET admin/frameworks", "GET admin/registers", "GET admin/service-requests/:id/debt", "GET admin/service-requests/:id/payouts", "GET admin/service-requests/:id/stages", "GET admin/guarantees"]),
-  C("contract.draft", "تنظیم قرارداد، زمان امضا، امضای حضوری، خرید دین و صدور ضمانت‌نامه", "قرارداد و پرداخت", ["PUT admin/contracts/:id", "POST admin/contracts/:id/versions", "POST admin/service-requests/:id/contracts/submit", "POST admin/applications/:id/contract/submit", "POST admin/applications/:id/contract/in-person", "POST admin/service-requests/:id/slots", "POST admin/service-requests/:id/in-person", "POST admin/service-requests/:id/debt-scoring", "POST admin/service-requests/:id/cheques/review", "POST admin/service-requests/:id/fw-check", "POST admin/service-requests/:id/guarantee/issue", "POST admin/guarantees/:id/return"]),
+  C("contract.view", "دیدن قراردادها، دفاتر و چک‌ها", "قرارداد و پرداخت", ["GET admin/service-requests/:id/contracts", "GET admin/contracts/:id/preview", "GET admin/contracts/:id/text", "GET admin/contracts/:id/file", "GET admin/service-requests/:id/contract-options", "GET admin/applications/:id/contract", "GET admin/contract-settings", "GET admin/frameworks", "GET admin/registers", "GET admin/service-requests/:id/debt", "GET admin/service-requests/:id/payouts", "GET admin/service-requests/:id/stages", "GET admin/guarantees"]),
+  C("contract.draft", "تنظیم قرارداد، زمان امضا، امضای حضوری، خرید دین و صدور ضمانت‌نامه", "قرارداد و پرداخت", ["PUT admin/contracts/:id", "POST admin/contracts/:id/versions", "POST admin/service-requests/:id/contracts/submit", "POST admin/applications/:id/contract/submit", "POST admin/applications/:id/contract/in-person", "POST admin/service-requests/:id/slots", "POST admin/service-requests/:id/in-person", "POST admin/service-requests/:id/debt-scoring", "POST admin/service-requests/:id/cheques/review", "POST admin/service-requests/:id/fw-check", "POST admin/service-requests/:id/guarantee/issue"]),
+  C("guarantee.return", "ثبت برگشت ضمانت‌نامه و آزادسازی ودیعه", "قرارداد و پرداخت", ["POST admin/guarantees/:id/return"]),
+  C("contract.text", "تغییر بندهای قرارداد یک شرکت", "قرارداد و پرداخت", ["POST admin/contracts/:id/text/edits", "POST admin/contracts/:id/text/reset"]),
   C("contract.approve", "تأیید یا برگرداندن قرارداد", "قرارداد و پرداخت", ["POST admin/service-requests/:id/contracts/decision", "POST admin/applications/:id/contract/decision"]),
   C("contract.activate", "فعال‌سازی قرارداد دفعات، نرخ خرید دین و اعداد قرارداد تأمین مالی جمعی", "قرارداد و پرداخت", ["POST admin/frameworks/:id/activate", "POST admin/applications/:id/contract", "POST admin/service-requests/:id/debt-rate"]),
   C("contract.settings", "مشخصات صندوق و پیش‌فرض‌های قرارداد", "قرارداد و پرداخت", ["PUT admin/contract-settings"]),
+  C("ctype.view", "دیدن انواع قرارداد", "قرارداد و پرداخت", ["GET admin/contract-types", "GET admin/contract-types/:id", "GET admin/contract-types/:id/versions/:version/text", "GET admin/contract-types/:id/versions/:version/file"]),
   C("ctype.prepare", "افزودن و ویرایش انواع قرارداد", "قرارداد و پرداخت", ["POST admin/contract-types", "POST admin/contract-types/:id/versions", "PUT admin/contract-types/:id/draft", "POST admin/contract-types/:id/draft/edits", "POST admin/contract-types/:id/draft/upload-url", "POST admin/contract-types/:id/draft/upload-complete", "POST admin/contract-types/:id/draft/submit", "POST admin/contract-types/:id/draft/discard"]),
   C("ctype.approve", "تأیید انواع قرارداد و تعیین پیش‌فرض‌ها", "قرارداد و پرداخت", ["POST admin/contract-types/:id/decision", "POST admin/contract-types/:id/default", "POST admin/contract-types/:id/retire"]),
   C("stage.review", "بررسی درخواست مرحله‌های بعدی پرداخت", "قرارداد و پرداخت", ["POST admin/service-requests/:id/stages/review"]),
@@ -54,7 +63,9 @@ export const CAPABILITIES: Capability[] = [
   C("loan.decide", "تأیید حال‌کردن بدهی و زمان‌بندی تازه", "قرارداد و پرداخت", ["POST admin/loan-actions/:id/decision"]),
   C("loan.waive", "تأیید بخشش وجه التزام", "قرارداد و پرداخت", ["POST admin/loan-actions/:id/waiver-decision"]),
   C("collateral.return", "بازگرداندن وثایق", "قرارداد و پرداخت", ["POST admin/collateral/:id/return"]),
-  C("srpay.prepare", "آماده‌سازی و ارسال دستور پرداخت", "قرارداد و پرداخت", ["GET admin/service-payouts", "POST admin/service-requests/:id/payouts", "POST admin/service-payouts/:id/send", "POST admin/service-payouts/:id/cancel"]),
+  C("srpay.prepare", "آماده‌سازی و ارسال دستور پرداخت", "قرارداد و پرداخت", ["POST admin/service-requests/:id/payouts", "POST admin/service-payouts/:id/send"]),
+  C("srpay.cancel", "لغو دستور پرداخت", "قرارداد و پرداخت", ["POST admin/service-payouts/:id/cancel"]),
+  C("srpay.view", "دیدن صف پرداخت‌های پس از قرارداد", "قرارداد و پرداخت", ["GET admin/service-payouts"]),
   C("srpay.approve", "تأیید دستور پرداخت (مدیر مالی)", "قرارداد و پرداخت", ["POST admin/service-payouts/:id/approve"]),
   C("vp.view", "دیدن معرفی‌نامه‌های معاونت", "خدمات", ["GET admin/vp-letters", "GET admin/vp-letters/:id", "GET admin/vp-letters/:id/files/:docId/:action"]),
   C("vp.letters", "ثبت معرفی‌نامه، پرونده‌ی کوتاه و بهبوددهنده", "خدمات", ["POST admin/vp-letters/upload-url", "POST admin/vp-letters/upload-complete", "POST admin/vp-letters", "POST admin/vp-letters/:id/short", "POST admin/vp-letters/:id/improver", "POST admin/vp-letters/:id/cancel"]),
@@ -71,15 +82,20 @@ export const CAPABILITIES: Capability[] = [
   C("series.view", "دیدن فرصت‌ها و سری‌ها", "تأمین مالی جمعی", ["GET admin/series", "GET admin/series/:id"]),
   C("series.prepare", "تهیه و ارسال شرایط سری", "تأمین مالی جمعی", ["POST admin/applications/:id/series", "PATCH admin/series/:id", "POST admin/series/:id/submit"]),
   C("series.publish", "انتشار، بستن، لغو و انتشار توکن", "تأمین مالی جمعی", ["POST admin/series/:id/return", "POST admin/series/:id/publish", "POST admin/series/:id/close", "POST admin/series/:id/cancel", "POST admin/series/:id/issue", "POST admin/series/:id/default"]),
-  C("payout.prepare", "آماده‌سازی پرداخت به شرکت و دارندگان", "تأمین مالی جمعی", ["POST admin/series/:id/disbursements", "POST admin/disbursements/:id/send", "POST admin/disbursements/:id/cancel", "POST admin/series/:id/payout-runs", "POST admin/payout-runs/:id/cancel"]),
+  C("payout.prepare", "آماده‌سازی پرداخت به شرکت و دارندگان", "تأمین مالی جمعی", ["POST admin/series/:id/disbursements", "POST admin/disbursements/:id/send", "POST admin/series/:id/payout-runs"]),
+  C("payout.cancel", "لغو پرداخت به شرکت و دارندگان", "تأمین مالی جمعی", ["POST admin/disbursements/:id/cancel", "POST admin/payout-runs/:id/cancel"]),
   C("payout.approve", "تأیید پرداخت به شرکت و دارندگان", "تأمین مالی جمعی", ["POST admin/disbursements/:id/approve", "POST admin/payout-runs/:id/approve"]),
   // money and identity
-  C("kyb.decide", "احراز هویت سازمان و حساب بانکی", "پول و هویت", ["GET admin/kyb", "GET admin/kyb/:id", "POST admin/kyb/:id/decision", "GET admin/bank-accounts/pending", "POST admin/bank-accounts/:id/review"]),
+  C("kyb.decide", "تصمیم احراز هویت سازمان و حساب بانکی", "پول و هویت", ["POST admin/kyb/:id/decision", "POST admin/bank-accounts/:id/review"]),
+  C("kyb.view", "دیدن احراز هویت و حساب‌های بانکی", "پول و هویت", ["GET admin/kyb", "GET admin/kyb/:id", "GET admin/bank-accounts/pending"]),
   C("money.view", "دیدن برداشت‌ها", "پول و هویت", ["GET admin/withdrawals"]),
   C("ledger.view", "دیدن تراز دفتر کل", "پول و هویت", ["GET admin/ledger/trial-balance"]),
-  C("money.withdraw", "آماده‌سازی و ارسال برداشت", "پول و هویت", ["POST admin/withdrawals/:id/queue", "POST admin/withdrawals/:id/reject", "POST admin/withdrawals/:id/send", "POST admin/withdrawals/poll"]),
+  C("money.withdraw", "آماده‌سازی و ارسال برداشت", "پول و هویت", ["POST admin/withdrawals/:id/queue", "POST admin/withdrawals/:id/send"]),
+  C("money.poll", "به‌روزرسانی واریزها و برداشت‌ها از بانک", "پول و هویت", ["POST admin/withdrawals/poll", "POST admin/deposits/poll"]),
+  C("money.withdrawReject", "رد برداشت", "پول و هویت", ["POST admin/withdrawals/:id/reject"]),
   C("money.withdrawApprove", "تأیید برداشت", "پول و هویت", ["POST admin/withdrawals/:id/fund-approve"]),
-  C("money.deposits", "واریزهای در انتظار", "پول و هویت", ["POST admin/deposits/poll", "GET admin/deposits/lines", "POST admin/deposits/lines/:id/resolve"]),
+  C("money.deposits", "تعیین تکلیف واریزهای در انتظار", "پول و هویت", ["POST admin/deposits/lines/:id/resolve"]),
+  C("money.depositsView", "دیدن واریزهای در انتظار", "پول و هویت", ["GET admin/deposits/lines"]),
   C("fees.view", "دیدن صورتحساب‌ها و معافیت‌ها", "پول و هویت", ["GET admin/invoices", "GET admin/invoices/:id", "GET admin/orgs/:id/fee-exemptions"]),
   C("fees.waive", "بخشودن صورتحساب", "پول و هویت", ["POST admin/invoices/:id/waive"]),
   // parameters
@@ -87,15 +103,18 @@ export const CAPABILITIES: Capability[] = [
   C("param.approve", "تأیید تغییر پارامترها (کارمند دوم)", "پارامترها", ["POST admin/param-changes/:id/decision"]),
   C("param.rules", "ویرایش قواعد خدمات", "پارامترها", ["PUT admin/service-rules"]),
   C("param.rates", "ویرایش نرخ خدمات", "پارامترها", ["PUT admin/service-rates"]),
-  C("param.tariff", "ویرایش تعرفه و قالب مدارک", "پارامترها", ["PUT admin/tariffs", "POST admin/checklist-templates/:code/upload-url", "POST admin/checklist-templates/:code/complete"]),
+  C("param.tariff", "ویرایش تعرفه", "پارامترها", ["PUT admin/tariffs"]),
+  C("param.templates", "ویرایش قالب مدارک", "پارامترها", ["POST admin/checklist-templates/:code/upload-url", "POST admin/checklist-templates/:code/complete"]),
   C("param.method", "ویرایش روش محاسبه‌ی حد و سیاست نرخ", "پارامترها", ["PUT admin/scoring-method", "PUT admin/pricing/policy"]),
   C("param.calendar", "ویرایش تقویم و تعطیلات", "پارامترها", ["PUT admin/holidays/:date", "DELETE admin/holidays/:date"]),
   // operations
-  C("tickets", "تیکت‌ها", "عملیات", ["GET admin/tickets", "POST admin/tickets", "GET admin/tickets/:id", "POST admin/tickets/:id/messages", "POST admin/tickets/:id/upload-url", "POST admin/tickets/:id/upload-complete", "GET admin/tickets/:id/files/:docId", "POST admin/tickets/:id/assign", "POST admin/tickets/:id/close"]),
+  C("tickets", "ایجاد، پاسخ و بستن تیکت‌ها", "عملیات", ["POST admin/tickets", "POST admin/tickets/:id/messages", "POST admin/tickets/:id/upload-url", "POST admin/tickets/:id/upload-complete", "POST admin/tickets/:id/assign", "POST admin/tickets/:id/close"]),
+  C("tickets.view", "دیدن تیکت‌ها", "عملیات", ["GET admin/tickets", "GET admin/tickets/:id", "GET admin/tickets/:id/files/:docId"]),
   C("tasks", "داشبورد کارها، یادداشت‌ها و فهرست همکاران", "عملیات", ["GET admin/tasks", "GET admin/notes", "GET admin/staff"]),
-  C("chain.ops", "صف زنجیره", "عملیات", ["POST admin/chain/process", "GET admin/chain/txs", "POST admin/chain/txs/:id/retry"]),
+  C("chain.ops", "پردازش صف زنجیره", "عملیات", ["POST admin/chain/process", "POST admin/chain/txs/:id/retry"]),
+  C("chain.view", "دیدن صف زنجیره", "عملیات", ["GET admin/chain/txs"]),
   C("jobs.run", "اجرای کارهای زمان‌بندی‌شده", "عملیات", ["POST admin/jobs/:name/run"]),
-  C("admin.users", "کاربران، نقش‌ها، مجوزها و زنجیره‌ها", "عملیات", ["GET admin/access", "POST admin/access/staff", "PUT admin/access/staff/:userId/roles", "POST admin/access/staff/:userId/suspend", "POST admin/access/staff/:userId/reactivate", "PUT admin/access/permissions", "POST admin/access/roles", "POST admin/access/substitutions/upload-url", "POST admin/access/substitutions/upload-complete", "POST admin/access/substitutions", "POST admin/access/substitutions/:id/end", "PUT admin/access/chains/:key", "PUT admin/access/sod/:key", "GET admin/access/substitutions/:id/letter"]),
+  C("admin.users", "کاربران، نقش‌ها، مجوزها و زنجیره‌ها", "عملیات", ["GET admin/access", "POST admin/access/staff", "PUT admin/access/staff/:userId/roles", "POST admin/access/staff/:userId/suspend", "POST admin/access/staff/:userId/reactivate", "PUT admin/access/permissions", "POST admin/access/roles/:key/review", "POST admin/access/roles", "POST admin/access/substitutions/upload-url", "POST admin/access/substitutions/upload-complete", "POST admin/access/substitutions", "POST admin/access/substitutions/:id/end", "PUT admin/access/chains/:key", "PUT admin/access/sod/:key", "GET admin/access/substitutions/:id/letter"]),
 ];
 const ROUTE_CAP = new Map(CAPABILITIES.flatMap((c) => c.routes.map((r) => [r, c.key] as const)));
 /** The capability of a staff route ("METHOD path", path without the /api/v1 prefix). */
@@ -104,66 +123,67 @@ export const capabilityOf = (method: string, path: string): string | null => ROU
 export const LOCKED_FOR_SUPER_ADMIN = ["admin.users"];
 
 /** Workflow steps whose task goes to a role with a deadline; the chain screen edits the role and the hours. */
-export interface WorkflowStep { key: string; chain: string; fa: string; role: string; hours: number }
-const S = (key: string, chain: string, fa: string, role: string, hours: number): WorkflowStep => ({ key, chain, fa, role, hours });
+export interface WorkflowStep { key: string; chain: string; fa: string; role: string; hours: number; /** what the person must be allowed to do to finish the task */ cap: string }
+const S = (key: string, chain: string, fa: string, role: string, hours: number, cap: string): WorkflowStep => ({ key, chain, fa, role, hours, cap });
 export const WORKFLOW_STEPS: WorkflowStep[] = [
-  S("kyb.review", "احراز هویت و حساب", "بررسی احراز هویت سازمان", "compliance_officer", 48),
-  S("bank_account.review", "احراز هویت و حساب", "بررسی حساب بانکی", "compliance_officer", 48),
-  S("case.review", "تعیین حد اعتباری", "بررسی مدارک پرونده", "analyst", 72),
-  S("case.verify_financials", "تعیین حد اعتباری", "راستی‌آزمایی ارقام", "analyst", 72),
-  S("case.rescore", "تعیین حد اعتباری", "محاسبه‌ی دوباره", "analyst", 48),
-  S("case.to_ceo", "تعیین حد اعتباری", "بررسی انطباق", "compliance_officer", 48),
-  S("case.ceo_decision", "تعیین حد اعتباری", "تصمیم (کمیته)", "fund_manager", 120),
-  S("case.release", "تعیین حد اعتباری", "ابلاغ به شرکت", "compliance_officer", 24),
-  S("service.inquiry", "بررسی غزال و باز کردن خدمات", "بررسی دستی غزال و باز کردن خدمات", "analyst", 72),
-  S("worksheet.screen", "درخواست خدمت", "غربالگری کاربرگ", "analyst", 48),
-  S("worksheet.committee", "درخواست خدمت", "کمیته", "fund_manager", 120),
-  S("worksheet.innov", "درخواست خدمت", "تأییدیه‌ی صندوق نوآوری", "credit_manager", 240),
-  S("worksheet.contract", "درخواست خدمت", "قرارداد — پیگیری حضوری", "credit_manager", 240),
-  S("debt.scoring", "خرید دین", "امتیازدهی خرید دین", "analyst", 48),
-  S("debt.rate", "خرید دین", "تعیین نرخ", "fund_manager", 48),
-  S("debt.cheques", "خرید دین", "بررسی چک‌ها", "analyst", 48),
-  S("contract.draft", "قرارداد", "تنظیم قرارداد", "analyst", 72),
-  S("contract.approve", "قرارداد", "تأیید قرارداد", "credit_manager", 48),
-  S("contract.slots", "قرارداد", "پیشنهاد زمان امضای حضوری", "analyst", 48),
-  S("contract.in_person", "قرارداد", "امضای حضوری و دریافت وثایق", "analyst", 24),
-  S("framework.activate", "قرارداد", "فعال‌سازی قرارداد دفعات", "fund_manager", 72),
-  S("stage.review", "پرداخت پس از قرارداد", "بررسی مرحله‌ی بعدی پرداخت", "analyst", 72),
-  S("stage.approve", "پرداخت پس از قرارداد", "تأیید مرحله‌ی پرداخت", "credit_manager", 48),
-  S("payout.prepare", "پرداخت پس از قرارداد", "دستور پرداخت", "finance_officer", 48),
-  S("repay.schedule", "بازپرداخت تسهیلات", "ثبت جدول بازپرداخت", "credit_manager", 72),
-  S("repay.collect", "بازپرداخت تسهیلات", "وصول چک سررسیدشده", "finance_officer", 24),
-  S("repay.overdue", "بازپرداخت تسهیلات", "پیگیری قسط معوق", "analyst", 72),
-  S("repay.serious", "بازپرداخت تسهیلات", "تأخیر بیش از ۲ ماه یا چک برگشتی", "credit_manager", 48),
-  S("ctype.approve", "انواع قرارداد", "تأیید متن و قواعد نوع قرارداد", "fund_manager", 72),
-  S("ctype.fix", "انواع قرارداد", "اصلاح نوع قرارداد برگشت‌خورده", "credit_manager", 72),
-  S("repay.outside", "بازپرداخت تسهیلات", "تأیید پرداخت خارج از کیف پول", "finance_manager", 24),
-  S("loan.decide", "بازپرداخت تسهیلات", "تصمیم درباره‌ی حال‌کردن بدهی یا زمان‌بندی تازه", "credit_manager", 48),
-  S("loan.waive", "بازپرداخت تسهیلات", "تصمیم درباره‌ی بخشش وجه التزام", "fund_manager", 72),
-  S("loan.notice", "بازپرداخت تسهیلات", "ابلاغ کتبی به شرکت و ضامنین", "analyst", 24),
-  S("collateral.return", "بازپرداخت تسهیلات", "بازگرداندن وثایق", "analyst", 120),
-  S("sr_payout.approve", "پرداخت پس از قرارداد", "تأیید دستور پرداخت", "finance_manager", 24),
-  S("sr_payout.send", "پرداخت پس از قرارداد", "ارسال دستور پرداخت", "finance_officer", 24),
-  S("guarantee.fw_check", "ضمانت‌نامه", "بررسی ذیل قرارداد دفعات", "analyst", 24),
-  S("guarantee.issue", "ضمانت‌نامه", "صدور ضمانت‌نامه", "analyst", 48),
-  S("vp.short_review", "معرفی‌نامه‌ی معاونت", "بررسی پرونده‌ی کوتاه", "analyst", 72),
-  S("vp.improver", "معرفی‌نامه‌ی معاونت", "بررسی بهبوددهنده", "analyst", 72),
-  S("vp.rejection_notice", "معرفی‌نامه‌ی معاونت", "اعلام رد به معاونت", "credit_manager", 72),
-  S("consultation.confirm", "مشاوره", "تأیید قرار", "analyst", 24),
-  S("investment.review", "تصمیم سرمایه‌گذاری", "بررسی درخواست سرمایه‌گذاری", "tokenisation_officer", 120),
-  S("application.screen", "تأمین مالی جمعی", "غربالگری درخواست", "analyst", 48),
-  S("application.credit", "تأمین مالی جمعی", "بررسی حد", "analyst", 72),
-  S("series.prepare", "تأمین مالی جمعی", "تهیه‌ی شرایط سری", "tokenisation_officer", 120),
-  S("series.publish", "تأمین مالی جمعی", "انتشار سری", "fund_manager", 72),
-  S("series.issue", "تأمین مالی جمعی", "تأیید انتشار توکن", "fund_manager", 48),
-  S("series.disburse", "پرداخت و بازپرداخت", "پرداخت به شرکت", "finance_officer", 48),
-  S("disbursement.approve", "پرداخت و بازپرداخت", "تأیید پرداخت به شرکت", "fund_manager", 24),
-  S("disbursement.send", "پرداخت و بازپرداخت", "ارسال پرداخت", "finance_officer", 24),
-  S("series.payout", "پرداخت و بازپرداخت", "پرداخت به دارندگان", "finance_officer", 48),
-  S("payout.approve", "پرداخت و بازپرداخت", "تأیید پرداخت به دارندگان", "fund_manager", 24),
-  S("withdrawal.finance", "برداشت از کیف پول", "آماده‌سازی", "finance_officer", 24),
-  S("withdrawal.fund_approval", "برداشت از کیف پول", "تأیید", "fund_manager", 24),
-  S("deposit.review", "برداشت از کیف پول", "واریز در انتظار", "compliance_officer", 24),
+  S("kyb.review", "احراز هویت و حساب", "بررسی احراز هویت سازمان", "compliance_officer", 48, "kyb.decide"),
+  S("bank_account.review", "احراز هویت و حساب", "بررسی حساب بانکی", "compliance_officer", 48, "kyb.decide"),
+  S("case.review", "تعیین حد اعتباری", "بررسی مدارک پرونده", "analyst", 72, "cases.docs"),
+  S("case.verify_financials", "تعیین حد اعتباری", "راستی‌آزمایی ارقام", "analyst", 72, "cases.fin"),
+  S("case.rescore", "تعیین حد اعتباری", "محاسبه‌ی دوباره", "analyst", 48, "cases.score"),
+  S("case.to_ceo", "تعیین حد اعتباری", "بررسی انطباق", "compliance_officer", 48, "cases.compliance"),
+  S("case.ceo_decision", "تعیین حد اعتباری", "تصمیم (کمیته)", "fund_manager", 120, "cases.decide"),
+  S("case.release", "تعیین حد اعتباری", "ابلاغ به شرکت", "compliance_officer", 24, "cases.compliance"),
+  S("service.inquiry", "بررسی غزال و باز کردن خدمات", "بررسی دستی غزال و باز کردن خدمات", "analyst", 72, "inq.ghazal"),
+  S("worksheet.screen", "درخواست خدمت", "غربالگری کاربرگ", "analyst", 48, "sr.review"),
+  S("worksheet.committee", "درخواست خدمت", "کمیته", "fund_manager", 120, "sr.committee"),
+  S("worksheet.innov", "درخواست خدمت", "تأییدیه‌ی صندوق نوآوری", "credit_manager", 240, "sr.contract"),
+  S("worksheet.contract", "درخواست خدمت", "قرارداد — پیگیری حضوری", "credit_manager", 240, "sr.contract"),
+  S("debt.scoring", "خرید دین", "امتیازدهی خرید دین", "analyst", 48, "contract.draft"),
+  S("debt.rate", "خرید دین", "تعیین نرخ", "fund_manager", 48, "contract.activate"),
+  S("debt.cheques", "خرید دین", "بررسی چک‌ها", "analyst", 48, "contract.draft"),
+  S("contract.draft", "قرارداد", "تنظیم قرارداد", "analyst", 72, "contract.draft"),
+  S("contract.approve", "قرارداد", "تأیید قرارداد", "credit_manager", 48, "contract.approve"),
+  S("contract.slots", "قرارداد", "پیشنهاد زمان امضای حضوری", "analyst", 48, "contract.draft"),
+  S("contract.in_person", "قرارداد", "امضای حضوری و دریافت وثایق", "analyst", 24, "contract.draft"),
+  S("framework.activate", "قرارداد", "فعال‌سازی قرارداد دفعات", "fund_manager", 72, "contract.activate"),
+  S("stage.review", "پرداخت پس از قرارداد", "بررسی مرحله‌ی بعدی پرداخت", "analyst", 72, "stage.review"),
+  S("stage.approve", "پرداخت پس از قرارداد", "تأیید مرحله‌ی پرداخت", "credit_manager", 48, "stage.approve"),
+  S("payout.prepare", "پرداخت پس از قرارداد", "دستور پرداخت", "finance_officer", 48, "srpay.prepare"),
+  S("repay.schedule", "بازپرداخت تسهیلات", "ثبت جدول بازپرداخت", "credit_manager", 72, "repay.schedule"),
+  S("repay.collect", "بازپرداخت تسهیلات", "وصول چک سررسیدشده", "finance_officer", 24, "repay.collect"),
+  S("repay.overdue", "بازپرداخت تسهیلات", "پیگیری قسط معوق", "analyst", 72, "loan.propose"),
+  S("repay.serious", "بازپرداخت تسهیلات", "تأخیر بیش از ۲ ماه یا چک برگشتی", "credit_manager", 48, "loan.propose"),
+  S("access.review", "عملیات", "بررسی مجوزهای نقش‌های سفارشی", "super_admin", 120, "admin.users"),
+  S("ctype.approve", "انواع قرارداد", "تأیید متن و قواعد نوع قرارداد", "fund_manager", 72, "ctype.approve"),
+  S("ctype.fix", "انواع قرارداد", "اصلاح نوع قرارداد برگشت‌خورده", "credit_manager", 72, "ctype.prepare"),
+  S("repay.outside", "بازپرداخت تسهیلات", "تأیید پرداخت خارج از کیف پول", "finance_manager", 24, "repay.confirm"),
+  S("loan.decide", "بازپرداخت تسهیلات", "تصمیم درباره‌ی حال‌کردن بدهی یا زمان‌بندی تازه", "credit_manager", 48, "loan.decide"),
+  S("loan.waive", "بازپرداخت تسهیلات", "تصمیم درباره‌ی بخشش وجه التزام", "fund_manager", 72, "loan.waive"),
+  S("loan.notice", "بازپرداخت تسهیلات", "ابلاغ کتبی به شرکت و ضامنین", "analyst", 24, "loan.propose"),
+  S("collateral.return", "بازپرداخت تسهیلات", "بازگرداندن وثایق", "analyst", 120, "collateral.return"),
+  S("sr_payout.approve", "پرداخت پس از قرارداد", "تأیید دستور پرداخت", "finance_manager", 24, "srpay.approve"),
+  S("sr_payout.send", "پرداخت پس از قرارداد", "ارسال دستور پرداخت", "finance_officer", 24, "srpay.prepare"),
+  S("guarantee.fw_check", "ضمانت‌نامه", "بررسی ذیل قرارداد دفعات", "analyst", 24, "contract.draft"),
+  S("guarantee.issue", "ضمانت‌نامه", "صدور ضمانت‌نامه", "analyst", 48, "contract.draft"),
+  S("vp.short_review", "معرفی‌نامه‌ی معاونت", "بررسی پرونده‌ی کوتاه", "analyst", 72, "vp.letters"),
+  S("vp.improver", "معرفی‌نامه‌ی معاونت", "بررسی بهبوددهنده", "analyst", 72, "vp.letters"),
+  S("vp.rejection_notice", "معرفی‌نامه‌ی معاونت", "اعلام رد به معاونت", "credit_manager", 72, "vp.notice"),
+  S("consultation.confirm", "مشاوره", "تأیید قرار", "analyst", 24, "consult.act"),
+  S("investment.review", "تصمیم سرمایه‌گذاری", "بررسی درخواست سرمایه‌گذاری", "tokenisation_officer", 120, "inv.decide"),
+  S("application.screen", "تأمین مالی جمعی", "غربالگری درخواست", "analyst", 48, "apps.review"),
+  S("application.credit", "تأمین مالی جمعی", "بررسی حد", "analyst", 72, "apps.review"),
+  S("series.prepare", "تأمین مالی جمعی", "تهیه‌ی شرایط سری", "tokenisation_officer", 120, "series.prepare"),
+  S("series.publish", "تأمین مالی جمعی", "انتشار سری", "fund_manager", 72, "series.publish"),
+  S("series.issue", "تأمین مالی جمعی", "تأیید انتشار توکن", "fund_manager", 48, "series.publish"),
+  S("series.disburse", "پرداخت و بازپرداخت", "پرداخت به شرکت", "finance_officer", 48, "payout.prepare"),
+  S("disbursement.approve", "پرداخت و بازپرداخت", "تأیید پرداخت به شرکت", "fund_manager", 24, "payout.approve"),
+  S("disbursement.send", "پرداخت و بازپرداخت", "ارسال پرداخت", "finance_officer", 24, "payout.prepare"),
+  S("series.payout", "پرداخت و بازپرداخت", "پرداخت به دارندگان", "finance_officer", 48, "payout.prepare"),
+  S("payout.approve", "پرداخت و بازپرداخت", "تأیید پرداخت به دارندگان", "fund_manager", 24, "payout.approve"),
+  S("withdrawal.finance", "برداشت از کیف پول", "آماده‌سازی", "finance_officer", 24, "money.withdraw"),
+  S("withdrawal.fund_approval", "برداشت از کیف پول", "تأیید", "fund_manager", 24, "money.withdrawApprove"),
+  S("deposit.review", "برداشت از کیف پول", "واریز در انتظار", "compliance_officer", 24, "money.deposits"),
 ];
 
 /** Separation-of-duty rules; "locked" ones are always on (CLAUDE.md, maker–checker), the others are settings. */
@@ -185,7 +205,46 @@ export const SR_PART: Record<string, "review" | "committee" | "contract"> = {
 export const PARAMETERS: { fa: string; cap: string; href: string }[] = [
   { fa: "قواعد خدمات (مرز فروش، سقف هر خدمت، استفاده از بازدید)", cap: "param.rules", href: "/service-rules" },
   { fa: "نرخ سود و کارمزد خدمات", cap: "param.rates", href: "/service-rules" },
-  { fa: "تعرفه‌ی کارمزد ارزیابی و قالب مدارک", cap: "param.tariff", href: "/config" },
+  { fa: "تعرفه‌ی کارمزد ارزیابی", cap: "param.tariff", href: "/config" },
+  { fa: "قالب مدارک", cap: "param.templates", href: "/config" },
   { fa: "روش محاسبه‌ی حد و سیاست نرخ", cap: "param.method", href: "/config" },
   { fa: "تقویم و تعطیلات رسمی", cap: "param.calendar", href: "/consultations" },
 ];
+
+/** مدیر اعتبارات leads the analysts: every analyst permission comes with the role (the guard and the checks below agree). */
+export const expandRoles = (roles: readonly string[]): string[] => (roles.includes("credit_manager") && !roles.includes("analyst") ? [...roles, "analyst"] : [...roles]);
+
+/** The page an action is done on: granting the action brings its reading with it. */
+const PAGE: [RegExp, string][] = [
+  [/^kyb\./, "kyb.view"], [/^srpay\./, "srpay.view"], [/^money\.deposits$/, "money.depositsView"], [/^money\.withdraw/, "money.view"], [/^tickets$/, "tickets.view"], [/^chain\.ops$/, "chain.view"], [/^ctype\./, "ctype.view"],
+  [/^(contract|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
+];
+export const pageOf = (cap: string): string | null => { const v = PAGE.find(([re]) => re.test(cap))?.[1] ?? null; return v === cap ? null : v; };
+
+/** Work that one person prepares and another approves: two different active people are needed (maker–checker). */
+export const MAKER_CHECKER: [string, string][] = [
+  ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["ctype.prepare", "ctype.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
+  ["repay.outside", "repay.confirm"], ["loan.propose", "loan.decide"], ["loan.propose", "loan.waive"], ["payout.prepare", "payout.approve"], ["series.prepare", "series.publish"],
+];
+export type AccessIssue =
+  | { kind: "nobody"; cap: string }                              // no active person holds it
+  | { kind: "pair"; maker: string; checker: string }             // only one and the same person could do both
+  | { kind: "step"; step: string; role: string; cap: string }    // the task goes to a role that may not do it
+  | { kind: "empty"; step: string; role: string };               // the task goes to a role no active person has
+/** What in the roles and permissions would stop work (doc 10 C24). `effective`: the roles that hold each capability. */
+export function accessIssues(x: { effective: Record<string, string[]>; people: { id: string; roles: string[] }[]; steps: { key: string; role: string; cap: string }[] }): AccessIssue[] {
+  const people = x.people.map((p) => ({ id: p.id, roles: expandRoles(p.roles) }));
+  const who = (cap: string) => people.filter((p) => p.roles.some((r) => (x.effective[cap] ?? []).includes(r))).map((p) => p.id);
+  const out: AccessIssue[] = [];
+  const none = Object.keys(x.effective).filter((c) => !who(c).length);
+  out.push(...none.map((cap) => ({ kind: "nobody" as const, cap })));
+  for (const [maker, checker] of MAKER_CHECKER) {
+    const a = who(maker), b = who(checker);
+    if (a.length && b.length && !a.some((p) => b.some((q) => q !== p))) out.push({ kind: "pair", maker, checker });
+  }
+  for (const s of x.steps) {
+    if (!expandRoles([s.role]).some((r) => (x.effective[s.cap] ?? []).includes(r))) out.push({ kind: "step", step: s.key, role: s.role, cap: s.cap });
+    else if (!none.includes(s.cap) && !people.some((p) => p.roles.includes(s.role))) out.push({ kind: "empty", step: s.key, role: s.role });
+  }
+  return out;
+}

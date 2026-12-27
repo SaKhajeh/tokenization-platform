@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-27 (doc 10 C23–C24): migration 035, one company's contract text, split capabilities and the access check._
+
 _Updated 2026-12-27 (doc 10 C22): migration 034, the contract library._
 
 _Updated 2026-12-27 (doc 10 C18–C20): migration 033, the committee's instalment plan, payments outside the wallet, payouts that settle an old debt._
@@ -678,7 +680,7 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
 
 
-## Services and contracts (doc 10, migrations 026–034)
+## Services and contracts (doc 10, migrations 026–035)
 
 Migration 026: `service_requests.service` gains `internal` and `debt`; the status check gains `debt_scoring, debt_rate, cheques,
 cheque_review, contract_draft, contract_review, signing, slots, slot_pick, in_person, activation, payout, deposit, issue, fw_check`;
@@ -722,6 +724,8 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
 - Repayments (031): `GET repayments`, `GET service-requests/:id/repayments`, `POST† service-requests/:id/repayments` `{amount}`; `GET admin/repayments?status=active|settled`,
   `GET admin/service-requests/:id/repayments`, `PUT …/repayments/schedule` `{items:[{due, amount}]}` (a contract without instalments), `POST …/repayments/cheques` `{items:[{bank, sayad, due_on, amount}]}`,
   `POST admin/instalment-cheques/:id/outcome` `{outcome: collected|bounced|returned, on, reason}`, `POST admin/debt-cheques/:id/outcome`, `POST admin/collateral/:id/return`. Job `repayments.daily` (hourly; run-now name `repayments`).
+- One company's text (035): `GET admin/contracts/:id/text`, `POST …/text/edits` `{revision, edit}`, `POST …/text/reset` `{revision}`; `422 TEXT_LOCKED` names the values that must stay, `409 TEXT_CHANGED` an old revision; a contract shows `text_changes`.
+- Access (035): `GET admin/access` adds `issues` (`nobody | pair | step | empty`) and `suggestions`; `POST admin/access/roles/:key/review` `{grant}` decides a custom role's later capabilities.
 - Contract library (034), under `admin/contract-types`: `GET /`, `GET /:id`, `GET /:id/versions/:v/text` (sample text and paragraphs) and `/file`; credit manager: `POST /` `{copy_of, base, title}`, `POST /:id/versions`, `PUT /:id/draft` `{revision, title, rules, note}`, `POST /:id/draft/edits` `{revision, edit: set | add | delete}`, `…/upload-url`, `…/upload-complete`, `…/submit`, `…/discard`; fund manager: `POST† /:id/decision` `{revision, decision, note}`, `POST† /:id/default` `{slot}`, `POST /:id/retire`.
   A changed draft answers `409 TYPE_CHANGED` to an old revision; `422 TYPE_INCOMPLETE` lists what stops the approval; `422 TYPE_FILE_INVALID` says why a Word file is refused. The committee's `contract.template` is a type's id.
 - Flexible repayment (033): the committee's `contract.plan` `[{month | due, amount}]` (`422 PLAN_INVALID` with `why: template | dates | spacing | sum`); `contract-options` gives `own_plan`, `regular` and `printed` for each template.

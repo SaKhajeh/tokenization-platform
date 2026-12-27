@@ -52,7 +52,10 @@ export default function ContractTypePage() {
   const [view, setView] = useState<number | null>(null);
   const [edit, setEdit] = useState(false);
   const shown = view ?? o?.version ?? d?.in_force?.version ?? null;
-  const text = useQuery(shown ? `ctext:${id}:${shown}:${shown === o?.version ? o.revision : 0}` : null, () => api.get<{ blocks: ContractBlock[]; paragraphs: Paragraph[] }>(`${base}/versions/${shown}/text`));
+  const text = useQuery(shown ? `ctext:${id}:${shown}:${shown === o?.version ? o.revision : 0}` : null, () => api.get<{ version: number; revision: number; blocks: ContractBlock[]; paragraphs: Paragraph[] }>(`${base}/versions/${shown}/text`));
+  // the text on screen stays until the next one arrives, so an open clause is not lost when the page refreshes
+  const [words, setWords] = useState<typeof text.data>(undefined);
+  useEffect(() => { if (text.data) setWords(text.data); }, [text.data]);
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [rules, setRules] = useState<ContractRules | null>(null);
@@ -64,7 +67,7 @@ export default function ContractTypePage() {
     setBack(""); q.reload(); setToast(m);
   });
   const save = useAction(async () => { await api.put(`${base}/draft`, { revision: o!.revision, title: title.trim(), rules, note: note.trim() || null }); q.reload(); setToast("ذخیره شد"); });
-  const para = useAction(async (idem, e: TextEdit) => { await api.post(`${base}/draft/edits`, { revision: o!.revision, edit: e }, { idem }); q.reload(); setToast("متن تغییر کرد"); return true; });
+  const para = useAction(async (idem, e: TextEdit) => { await api.post(`${base}/draft/edits`, { revision: words!.revision, edit: e }, { idem }); q.reload(); setToast("متن تغییر کرد"); return true; });
   const drop = useAction(async (idem) => { const r = await api.post<{ exists: boolean }>(`${base}/draft/discard`, {}, { idem }); if (r.exists) { setEdit(false); setView(null); q.reload(); } else router.push("/contract-types"); });
   if (!d) return <Shell title="نوع قرارداد"><ErrorBanner error={q.error} /></Shell>;
   const prepare = can("ctype.prepare"), approve = can("ctype.approve"), mine = !!o && !!me && o.editors.includes(me.id);
@@ -114,9 +117,9 @@ export default function ContractTypePage() {
         </div></Card>}
         {d.versions.length > 1 && <Card title="نسخه‌ها"><ul className="list">{d.versions.map((v) => <li key={v.version}><span className="grow">نسخه‌ی {fa(v.version)}<div className="t-small t-muted">{[v.approved_at && `تأیید ${v.approver ?? ""} در ${jdate(v.approved_at)}`, v.note].filter(Boolean).join(" · ")}</div></span><button type="button" className="linklike" onClick={() => { setEdit(false); setView(v.version); }}>دیدن متن</button></li>)}</ul></Card>}
         <ErrorBanner error={text.error} />
-        {text.data && (edit && o?.status === "draft" && shown === o.version
-          ? <Card title="ویرایش متن"><TextEditor paragraphs={text.data.paragraphs} busy={para.busy} onEdit={async (e) => (await para.run(e)) === true} /></Card>
-          : <Card title={`متن نسخه‌ی ${fa(shown!)} با مقدارهای نمونه`}><ContractText blocks={text.data.blocks} mark /></Card>)}
+        {words && (edit && o?.status === "draft" && words.version === o.version
+          ? <Card title="ویرایش متن"><TextEditor paragraphs={words.paragraphs} busy={para.busy} onEdit={async (e) => (await para.run(e)) === true} /></Card>
+          : <Card title={`متن نسخه‌ی ${fa(words.version)} با مقدارهای نمونه`}><ContractText blocks={words.blocks} mark /></Card>)}
       </div>
       <Toast message={toast} onDone={() => setToast(null)} />
     </Shell>

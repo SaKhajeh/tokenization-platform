@@ -2,6 +2,8 @@
 
 _Date: 2026-11-04, updated 2026-11-24 · Companion to 02-prd-v1.md (FR IDs) and 04-integrations-jibit.md · Product language: Farsi (RTL), Jalali dates, Persian digits · Figma: https://www.figma.com/design/9pHyREdF55vvZKEEUHN1wE_
 
+_Updated 2026-12-27 (doc 10 C23–C24): the contract builder has «تغییر بندهای این قرارداد» and shows the difference to the approver; `/access` has the tab «بررسی دسترسی‌ها»; the matrix shows the analysts' permissions under the credit manager._
+
 _Updated 2026-12-27 (doc 10 C22): `/contract-types` («انواع قرارداد») lists the types by category with the default of each service; a type's page has its rules, text, versions, the text editor and the approval with what changed._
 
 _Updated 2026-12-27 (doc 10 C18–C20): the committee's form has «شیوه‌ی بازپرداخت» with a table of instalments; the fund's repayment card has «ثبت پرداخت به روش دیگر» and its confirmation; the payout form can settle an old debt; the company sees how each payment was made._

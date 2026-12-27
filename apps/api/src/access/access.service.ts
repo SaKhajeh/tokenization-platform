@@ -10,13 +10,14 @@ import { ModulesContainer } from "@nestjs/core";
 const PATH_METADATA = "path", METHOD_METADATA = "method";
 import { RequestMethod } from "@nestjs/common";
 import {
-  BASE_STAFF_ROLES, CAPABILITIES, LOCKED_FOR_SUPER_ADMIN, PARAMETERS, SOD_RULES, WORKFLOW_STEPS, capabilityOf,
+  BASE_STAFF_ROLES, CAPABILITIES, LOCKED_FOR_SUPER_ADMIN, PARAMETERS, SOD_RULES, WORKFLOW_STEPS, accessIssues, capabilityOf, expandRoles,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { STAFF_ROLES } from "../common/guards.js";
+import { staffTask } from "../common/workflow.js";
 
 export interface StaffRoute { method: string; path: string; roles: string[]; cap: string | null }
-interface State { at: number; overrides: Map<string, Map<string, boolean>>; custom: { key: string; title: string; based_on: string | null }[]; sod: Map<string, boolean>; routes: Map<string, { role: string; due_hours: number }> }
+interface State { at: number; overrides: Map<string, Map<string, boolean>>; custom: { key: string; title: string; based_on: string | null; created_at: Date }[]; sod: Map<string, boolean>; routes: Map<string, { role: string; due_hours: number }> }
 
 /** One shared state: the guard, the workflow helper and this service read it (one process per instance). */
 let state: State | null = null;
@@ -25,7 +26,7 @@ export async function loadAccess(db: Queryable): Promise<State> {
   if (state && Date.now() - state.at < 30_000) return state;
   const [p, c, s, r] = await Promise.all([
     db.query(`select role, cap, granted from role_permissions`),
-    db.query(`select key, title, based_on from custom_roles order by created_at`),
+    db.query(`select key, title, based_on, created_at from custom_roles order by created_at`),
     db.query(`select key, enabled from sod_settings`),
     db.query(`select key, role, due_hours from workflow_routes`),
   ]);
@@ -55,9 +56,13 @@ export class AccessService implements OnApplicationBootstrap {
   private routesCache: StaffRoute[] | null = null;
   constructor(@Inject(DB) private readonly db: Db, private readonly modules: ModulesContainer) {}
 
-  onApplicationBootstrap() {
+  async onApplicationBootstrap() {
     readDefaults.clear();
     for (const r of this.routes()) if (r.cap && r.method === "GET") readDefaults.set(r.cap, [...new Set([...(readDefaults.get(r.cap) ?? []), ...r.roles])]);
+    // capabilities this version brings: custom roles are copies, so someone must decide what they get (doc 10 C24)
+    const added = (await this.db.query(`insert into capability_log (cap) select unnest($1::text[]) on conflict do nothing returning cap`, [CAPABILITIES.map((c) => c.key)])).rows.length;
+    if (added && (await this.suggestions()).length && !(await this.db.query(`select 1 from tasks where workflow_key = 'access.review' and status in ('open','in_progress')`)).rows[0])
+      await staffTask(this.db, { title: "مجوزهای نقش‌های سفارشی را با امکانات تازه به‌روز کنید", linkedType: "access", linkedId: "roles", role: "super_admin", key: "access.review", dueInHours: 120 });
   }
 
   /** Every staff route with its built-in roles (read from the controllers' decorators). */
@@ -103,6 +108,26 @@ export class AccessService implements OnApplicationBootstrap {
   async capsOf(roles: string[]) {
     const m = await this.matrix();
     return m.filter((c) => c.effective.some((r) => roles.includes(r))).map((c) => c.key);
+  }
+
+  /** Custom roles that were made before a capability appeared: what the role they came from holds and they were never asked about. */
+  async suggestions() {
+    const st = await loadAccess(this.db), m = await this.matrix();
+    const at = new Map((await this.db.query(`select cap, added_at from capability_log`)).rows.map((r: any) => [r.cap as string, +new Date(r.added_at)]));
+    return st.custom.flatMap((r) => {
+      if (!r.based_on) return [];
+      const from = expandRoles([r.based_on]);
+      const caps = m.filter((c) => !(r.key in c.overrides) && c.effective.some((x) => from.includes(x))
+        // a copy of the credit manager also missed what comes to that role through the analysts
+        && ((at.get(c.key) ?? 0) > +new Date(r.created_at) || !c.effective.includes(r.based_on!))).map((c) => c.key);
+      return caps.length ? [{ role: r.key, title: r.title, based_on: r.based_on, caps }] : [];
+    });
+  }
+  /** What in the roles, permissions and task routing would stop work. */
+  async issues() {
+    const people = (await this.db.query(`select r.user_id as id, array_agg(r.role) as roles from staff_roles r where r.revoked_at is null and not exists (select 1 from staff_profiles p where p.user_id = r.user_id and p.suspended_at is not null) group by r.user_id`)).rows as { id: string; roles: string[] }[];
+    const chains = (await this.summary()).chains;
+    return accessIssues({ effective: Object.fromEntries((await this.matrix()).map((c) => [c.key, c.effective])), people, steps: chains });
   }
 
   async state() { return loadAccess(this.db); }

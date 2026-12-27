@@ -1,7 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { makeApp, TestApp, idem, staff, approvedOrg, stepUp, Session } from "./helpers.js";
 import { AccessService } from "../src/access/access.service.js";
-import { CAPABILITIES } from "@tp/domain";
+import { CAPABILITIES, WORKFLOW_STEPS, expandRoles } from "@tp/domain";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { MIGRATIONS_DIR, migrate } from "../src/db/migrate.js";
+import { invalidateAccess } from "../src/access/access.service.js";
 
 let t: TestApp;
 let sa: Session, fm: Session, an: Session, an2: Session, cm: Session, co: Session;
@@ -32,6 +37,86 @@ describe("staff administration (doc 09 S11)", () => {
     expect(routes.filter((r) => !r.cap).map((r) => `${r.method} ${r.path}`)).toEqual([]);
     const all = CAPABILITIES.flatMap((c) => c.routes);
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it("a capability never mixes reading with acting, or two roles' actions, so a grant gives only what it says (doc 10 C24)", async () => {
+    const by = new Map<string, Set<string>>();
+    for (const c of CAPABILITIES) {
+      const rs = t.app.get(AccessService).routes().filter((r) => r.cap === c.key);
+      if (rs.some((r) => r.method !== "GET" && !/pricing\/quote$/.test(r.path))) by.set(c.key, new Set(rs.map((r) => expandRoles(r.roles.includes("analyst") ? r.roles.filter((x) => x !== "credit_manager") : r.roles).sort().join())));
+    }
+    expect([...by].filter(([, v]) => v.size > 1).map(([k, v]) => [k, [...v]])).toEqual([]);
+    // the built-in role of every step may finish its task
+    const m = Object.fromEntries((await t.app.get(AccessService).matrix()).map((c) => [c.key, c.effective]));
+    expect(WORKFLOW_STEPS.filter((x) => !expandRoles([x.role]).some((r) => m[x.cap].includes(r))).map((x) => x.key)).toEqual([]);
+  });
+
+  it("a role made from the auditor reads and cannot act", async () => {
+    const role = (await t.http.post(`${V}/admin/access/roles`).set(fm.auth).send({ title: "ناظر بیرونی", based_on: "auditor" }).expect(201)).body.key;
+    await t.http.post(`${V}/admin/access/staff`).set(fm.auth).send({ mobile: "09354440198", full_name: "ناظر", roles: [role] }).expect(201);
+    const { login } = await import("./helpers.js"), x = await login(t, "09354440198"), none = "00000000-0000-7000-8000-000000000000";
+    await t.http.get(`${V}/admin/kyb`).set(x.auth).expect(200);
+    await t.http.get(`${V}/admin/service-payouts`).set(x.auth).expect(200);
+    for (const [path, body] of [[`kyb/${none}/decision`, { decision: "approve" }], [`service-requests/${none}/payouts`, {}], [`service-payouts/${none}/cancel`, { reason: "آزمون آزمون" }], [`deposits/lines/${none}/resolve`, {}], ["chain/process", {}], [`tickets`, {}]] as const)
+      expect((await t.http.post(`${V}/admin/${path}`).set(x.auth).set(idem()).send(body)).status, path).toBe(403);
+    // a role made from the credit manager also has what the analysts have
+    const cr = (await t.http.post(`${V}/admin/access/roles`).set(fm.auth).send({ title: "معاون اعتبارات", based_on: "credit_manager" }).expect(201)).body.key;
+    const m = (await t.http.get(`${V}/admin/access`).set(fm.auth)).body;
+    for (const c of ["contract.draft", "contract.approve", "cases.docs"]) expect(m.matrix.find((y: any) => y.key === c).effective).toContain(cr);
+    expect(m.suggestions).toEqual([]);
+  });
+
+  it("a custom role is asked about capabilities that came after it; a declined one is not asked again", async () => {
+    const role = (await t.http.post(`${V}/admin/access/roles`).set(fm.auth).send({ title: "کارشناس قرارداد", based_on: "analyst" }).expect(201)).body.key;
+    await t.db.query(`delete from role_permissions where role = $1 and cap in ('contract.text','loan.propose')`, [role]);
+    await t.db.query(`update capability_log set added_at = now() + interval '1 second' where cap in ('contract.text','loan.propose','ctype.approve')`);
+    invalidateAccess();
+    const get = async () => (await t.http.get(`${V}/admin/access`).set(fm.auth).expect(200)).body;
+    const mine = async () => (await get()).suggestions.find((x: any) => x.role === role);
+    expect((await mine()).caps.sort()).toEqual(["contract.text", "loan.propose"]); // the analysts do not approve types
+    await t.db.query(`insert into tasks (id, title, linked_type, linked_id, assignee_role, source, workflow_key) values (gen_random_uuid(), 'x', 'access', 'roles', 'super_admin', 'workflow', 'access.review')`);
+    const review = (s: Session, grant: string[]) => t.http.post(`${V}/admin/access/roles/${role}/review`).set(s.auth).send({ grant });
+    expect((await review(an, [])).status).toBe(403);
+    expect((await review(fm, ["ctype.approve"])).body.error.code).toBe("UNKNOWN_CAPABILITY");
+    await review(fm, ["contract.text"]).expect(200);
+    expect(await mine()).toBeUndefined();
+    const eff = (await get()).matrix;
+    expect(["contract.text", "loan.propose"].map((c) => eff.find((x: any) => x.key === c).effective.includes(role))).toEqual([true, false]);
+    expect((await t.db.query(`select status from tasks where workflow_key = 'access.review'`)).rows.every((x: any) => x.status === "done")).toBe(true);
+    // taking one away in the matrix is also a decision
+    await perm(fm, role, "contract.text", null).expect(200);
+    expect(await mine()).toBeUndefined();
+  });
+
+  it("the access page says what would stop work", async () => {
+    const issues = async () => (await t.http.get(`${V}/admin/access`).set(fm.auth).expect(200)).body.issues;
+    expect(await issues()).toContainEqual({ kind: "nobody", cap: "srpay.prepare" }); // no finance officer in this test
+    await t.http.put(`${V}/admin/access/chains/contract.approve`).set(fm.auth).send({ role: "compliance_officer", hours: 10 }).expect(200);
+    expect(await issues()).toContainEqual({ kind: "step", step: "contract.approve", role: "compliance_officer", cap: "contract.approve" });
+    await t.http.put(`${V}/admin/access/chains/contract.approve`).set(fm.auth).send({ role: null, hours: null }).expect(200);
+    expect((await issues()).some((x: any) => x.step === "contract.approve")).toBe(false);
+  });
+
+  it("updating a copy with custom roles: decisions are kept, powers copied by mistake are taken back (migration 035)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "mig-"));
+    for (const f of readdirSync(MIGRATIONS_DIR).filter((x) => x < "035")) cpSync(join(MIGRATIONS_DIR, f), join(dir, f));
+    const { PgliteDb } = await import("../src/db/db.js"), { PGlite } = await import("@electric-sql/pglite");
+    const db = new PgliteDb(new PGlite());
+    try {
+      await migrate(db, dir);
+      await db.query(`insert into custom_roles (key, title, based_on, created_at) values ('custom_1','ناظر','auditor','2026-12-01'), ('custom_2','کارشناس','analyst','2026-12-01'), ('custom_3','از ناظر','custom_1','2026-12-02')`);
+      await db.query(`insert into role_permissions (role, cap, granted, updated_at) values
+        ('custom_1','kyb.decide',true,'2026-12-01'), ('custom_1','srpay.prepare',true,'2026-12-05'), ('custom_1','tickets',true,'2026-12-01'), ('custom_3','kyb.decide',true,'2026-12-02'),
+        ('custom_2','contract.draft',true,'2026-12-01'), ('custom_2','sr.review',true,'2026-12-01'), ('analyst','tickets',false,'2026-12-03')`);
+      await migrate(db);
+      const has = (await db.query(`select role, cap, granted from role_permissions order by role, cap`)).rows.map((r: any) => `${r.role} ${r.cap} ${r.granted}`);
+      expect(has).toEqual([
+        "analyst tickets false", "analyst tickets.view false",
+        "custom_1 kyb.view true", // copied from the auditor: reading only
+        "custom_1 srpay.cancel true", "custom_1 srpay.prepare true", "custom_1 srpay.view true", // given later by a person: kept whole
+        "custom_1 tickets.view true", "custom_2 contract.draft true", "custom_2 guarantee.return true", "custom_2 sr.review true", "custom_2 sr.visit true", "custom_3 kyb.view true",
+      ]);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("a read allows every role that may read anything in its capability, so the menu and the page agree", async () => {

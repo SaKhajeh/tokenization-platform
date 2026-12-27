@@ -41,7 +41,7 @@ export default function Withdrawals() {
                     {w.status === "org_approved" && can("money.withdraw") && <Button size="sm" onClick={() => act.run(w, "queue")}>بررسی و صف</Button>}
                     {w.status === "finance_queued" && w.needs_fund_approval && can("money.withdrawApprove") && <Button size="sm" onClick={() => act.run(w, "fund-approve")}>تأیید مدیر</Button>}
                     {(w.status === "internal_approved" || (w.status === "finance_queued" && !w.needs_fund_approval)) && can("money.withdraw") && <Button size="sm" onClick={() => act.run(w, "send")}>ارسال</Button>}
-                    {["org_approved", "finance_queued"].includes(w.status) && can("money.withdraw") && <Button size="sm" variant="ghost" onClick={() => act.run(w, "reject")}>رد</Button>}
+                    {["org_approved", "finance_queued"].includes(w.status) && can("money.withdrawReject") && <Button size="sm" variant="ghost" onClick={() => act.run(w, "reject")}>رد</Button>}
                   </div></td>
                 </tr>
               ))}</tbody>

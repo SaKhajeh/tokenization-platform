@@ -11,11 +11,11 @@ type Item = [href: string, label: string, caps: string[]];
 const NAV: [string | null, Item[]][] = [
   [null, [["/", "داشبورد", []]]],
   ["صف‌ها", [
-    ["/kyb", "احراز هویت سازمان‌ها", ["kyb.decide"]],
-    ["/bank", "حساب‌های بانکی", ["kyb.decide"]],
+    ["/kyb", "احراز هویت سازمان‌ها", ["kyb.view"]],
+    ["/bank", "حساب‌های بانکی", ["kyb.view"]],
     ["/withdrawals", "برداشت‌ها", ["money.view"]],
-    ["/deposits", "واریزهای در انتظار", ["money.deposits"]],
-    ["/tickets", "تیکت‌ها", ["tickets"]],
+    ["/deposits", "واریزهای در انتظار", ["money.depositsView"]],
+    ["/tickets", "تیکت‌ها", ["tickets.view"]],
   ]],
   ["اعتبارسنجی", [
     ["/cases", "پرونده‌های اعتباری", ["cases.view"]],
@@ -30,9 +30,9 @@ const NAV: [string | null, Item[]][] = [
     ["/service-rules", "قواعد و نرخ خدمات", ["param.rules", "param.rates", "param.view"]],
   ]],
   ["تأمین مالی جمعی", [["/investments", "درخواست‌های سرمایه‌گذاری", ["inv.view"]], ["/series", "فرصت‌ها و پذیره‌نویسی", ["series.view"]]]],
-  ["مالی", [["/payouts", "پرداخت‌های پس از قرارداد", ["srpay.prepare", "srpay.approve"]], ["/repayments", "بازپرداخت تسهیلات", ["repay.view"]], ["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
-  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]], ["/contract-types", "انواع قرارداد", ["ctype.prepare", "ctype.approve", "contract.draft"]], ["/contract-settings", "مشخصات صندوق در قراردادها", ["contract.settings", "contract.draft"]],
-    ["/ops", "عملیات و ممیزی", ["chain.ops", "ledger.view", "jobs.run"]],
+  ["مالی", [["/payouts", "پرداخت‌های پس از قرارداد", ["srpay.view"]], ["/repayments", "بازپرداخت تسهیلات", ["repay.view"]], ["/invoices", "صورتحساب‌ها", ["fees.view"]]]],
+  ["تنظیمات", [["/config", "تعرفه و روش محاسبه", ["param.view"]], ["/contract-types", "انواع قرارداد", ["ctype.view"]], ["/contract-settings", "مشخصات صندوق در قراردادها", ["contract.settings", "contract.draft"]],
+    ["/ops", "عملیات و ممیزی", ["chain.view", "ledger.view", "jobs.run"]],
     ["/access", "کاربران، نقش‌ها و زنجیره‌ها", ["admin.users"]]]],
 ];
 

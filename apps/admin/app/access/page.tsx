@@ -12,9 +12,11 @@ interface Overview {
   substitutions: { id: string; absent: { id: string; name: string | null; mobile: string | null }; substitute: { id: string; name: string | null; mobile: string | null }; from_date: string; to_date: string; note: string | null; letter_name: string | null; ended_at: string | null; active: boolean }[];
   sod: { key: string; fa: string; enabled: boolean; locked?: boolean; built: boolean }[];
   chains: { key: string; chain: string; fa: string; role: string; hours: number; default_role: string; default_hours: number }[];
+  issues: Issue[]; suggestions: { role: string; title: string; based_on: string; caps: string[] }[];
   parameters: { fa: string; cap: string; href: string }[];
 }
-type Tab = "users" | "perm" | "subs" | "chains" | "params" | "sod";
+type Issue = { kind: "nobody"; cap: string } | { kind: "pair"; maker: string; checker: string } | { kind: "step"; step: string; role: string; cap: string } | { kind: "empty"; step: string; role: string };
+type Tab = "check" | "users" | "perm" | "subs" | "chains" | "params" | "sod";
 
 /** Staff administration (doc 09 S29): staff and roles, the permission matrix, substitutes, chains, parameters, separation of duties. */
 export default function AccessPage() {
@@ -25,12 +27,14 @@ export default function AccessPage() {
   const d = q.data;
   const rname = (k: string) => STAFF_ROLE_FA[k] ?? d?.roles.find((r) => r.key === k)?.title ?? k;
   const done = (m: string) => { q.reload(); setToast(m); };
+  const n = d ? d.issues.length + d.suggestions.length : 0;
   return (
     <Shell title="کاربران، نقش‌ها و زنجیره‌ها">
       <div className="stack">
-        <Tabs tabs={[["users", "کاربران"], ["perm", "نقش‌ها و مجوزها"], ["subs", "جانشینی"], ["chains", "زنجیره‌های تأیید"], ["params", "پارامترها"], ["sod", "تفکیک وظایف"]]} value={tab} onChange={setTab} />
+        <Tabs tabs={[["users", "کاربران"], ["check", `بررسی دسترسی‌ها${n ? ` (${fa(n)})` : ""}`], ["perm", "نقش‌ها و مجوزها"], ["subs", "جانشینی"], ["chains", "زنجیره‌های تأیید"], ["params", "پارامترها"], ["sod", "تفکیک وظایف"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={q.error} />
         {d && tab === "users" && <Users d={d} rname={rname} done={done} />}
+        {d && tab === "check" && <Checks d={d} rname={rname} done={done} />}
         {d && tab === "perm" && <Matrix d={d} rname={rname} done={done} />}
         {d && tab === "subs" && <Subs d={d} rname={rname} done={done} />}
         {d && tab === "chains" && <Chains d={d} rname={rname} done={done} />}
@@ -83,6 +87,40 @@ function Users({ d, rname, done }: P) {
   );
 }
 
+/** What in the roles and permissions would stop work, and custom roles that were never asked about later capabilities (doc 10 C24). */
+function Checks({ d, rname, done }: P) {
+  const cap = (k: string) => `«${d.matrix.find((c) => c.key === k)?.fa ?? k}»`, step = (k: string) => { const s = d.chains.find((x) => x.key === k); return `«${s ? `${s.chain} — ${s.fa}` : k}»`; };
+  const none = d.issues.filter((i) => i.kind === "nobody") as { cap: string }[], rest = d.issues.filter((i) => i.kind !== "nobody");
+  return (
+    <div className="stack">
+      {d.suggestions.map((s) => <Review key={s.role} s={s} d={d} rname={rname} done={done} />)}
+      <Card title="آنچه کار را متوقف می‌کند">
+        {!d.issues.length ? <Banner tone="success">هر مجوز دست‌کم یک کارمند فعال دارد، تهیه و تأیید هر کار با دو نفر ممکن است و کارها به نقش درست می‌رسد.</Banner> : <div className="stack">
+          {rest.map((i) => <Banner key={JSON.stringify(i)} tone="danger">{i.kind === "pair" ? <>تهیه و تأیید باید با دو نفر باشد، ولی فقط یک نفر هر دو مجوز {cap(i.maker)} و {cap(i.checker)} را دارد. یکی از این دو را به نقش یا کارمند دیگری هم بدهید.</>
+            : i.kind === "step" ? <>کار {step(i.step)} به «{rname(i.role)}» می‌رسد، ولی این نقش مجوز {cap(i.cap)} را ندارد. نقش را در «زنجیره‌های تأیید» یا مجوز را در «نقش‌ها و مجوزها» اصلاح کنید.</>
+            : i.kind === "empty" ? <>کار {step(i.step)} به «{rname(i.role)}» می‌رسد، ولی هیچ کارمند فعالی این نقش را ندارد.</> : null}</Banner>)}
+          {none.length > 0 && <Banner tone="warning"><p>هیچ کارمند فعالی این مجوزها را ندارد:</p><ul>{none.map((i) => <li key={i.cap}>{d.matrix.find((c) => c.key === i.cap)?.fa} <span className="t-small">({d.matrix.find((c) => c.key === i.cap)?.effective.map(rname).join("، ") || "هیچ نقشی"})</span></li>)}</ul></Banner>}
+        </div>}
+      </Card>
+    </div>
+  );
+}
+function Review({ s, d, rname, done }: P & { s: Overview["suggestions"][number] }) {
+  const api = useApi();
+  const [on, setOn] = useState<string[]>([]);
+  const save = useAction(async () => { await api.post(`/admin/access/roles/${s.role}/review`, { grant: on }); done("مجوزهای نقش ثبت شد"); });
+  return (
+    <Card title={`نقش «${s.title}»: ${fa(s.caps.length)} امکان بدون تصمیم`} highlight>
+      <div className="stack">
+        <p>این نقش پیش از این امکانات (یا بدون آن‌ها) از روی «{rname(s.based_on)}» ساخته شده است. آنچه لازم دارد تیک بزنید؛ بقیه داده نمی‌شود و دوباره پرسیده نمی‌شود.</p>
+        <div className="coll-grid">{s.caps.map((c) => <Check key={c} checked={on.includes(c)} onValue={(v) => setOn(v ? [...on, c] : on.filter((x) => x !== c))}>{d.matrix.find((x) => x.key === c)?.fa ?? c}</Check>)}</div>
+        <ErrorBanner error={save.error} />
+        <div className="row"><Button busy={save.busy} onClick={() => save.run()}>ثبت تصمیم ({fa(on.length)} مجوز)</Button><Button variant="ghost" onClick={() => setOn(on.length === s.caps.length ? [] : s.caps)}>{on.length === s.caps.length ? "برداشتن همه" : `همه، مانند «${rname(s.based_on)}»`}</Button></div>
+      </div>
+    </Card>
+  );
+}
+
 function Matrix({ d, rname, done }: P) {
   const api = useApi();
   const [nr, setNr] = useState({ title: "", based_on: "analyst" });
@@ -103,8 +141,10 @@ function Matrix({ d, rname, done }: P) {
             <tr className="tot"><td colSpan={d.roles.length + 1}><b>{g}</b></td></tr>
             {d.matrix.filter((c) => c.group === g).map((c) => (
               <tr key={c.key}><td>{c.fa}</td>{d.roles.map((r) => {
-                const on = c.effective.includes(r.key), changed = r.key in c.overrides;
-                return <td key={r.key} className={changed ? "changed" : ""}><input type="checkbox" checked={on} disabled={c.locked.includes(r.key) || set.busy} aria-label={`${c.fa} — ${rname(r.key)}`} onChange={(e) => set.run(r.key, c, e.target.checked)} /></td>;
+                const own = c.effective.includes(r.key), changed = r.key in c.overrides;
+                // every analyst permission comes with the credit manager's role
+                const via = r.key === "credit_manager" && !own && c.effective.includes("analyst"), on = own || via;
+                return <td key={r.key} className={changed ? "changed" : ""}><input type="checkbox" checked={on} disabled={via || c.locked.includes(r.key) || set.busy} title={via ? `همراه با «${rname("analyst")}»` : undefined} aria-label={`${c.fa} — ${rname(r.key)}`} onChange={(e) => set.run(r.key, c, e.target.checked)} /></td>;
               })}</tr>
             ))}
           </Fragment>

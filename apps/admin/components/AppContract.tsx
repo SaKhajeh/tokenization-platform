@@ -37,7 +37,7 @@ export function AppContract({ id, amount }: { id: string; amount: string }) {
   const ready = c.version > 0 && !c.fields.some((f) => f.missing);
   return (
     <>
-      {c.status === "review" && can("contract.approve") && <ContractDecision path={`${base}/decision`} preparedByMe={c.prepared_by === me?.id} onDone={q.reload} />}
+      {c.status === "review" && can("contract.approve") && <ContractDecision path={`${base}/decision`} preparedByMe={c.prepared_by === me?.id || !!c.text_editors?.includes(me?.id ?? "")} onDone={q.reload} />}
       {c.status === "published" && <Banner tone="info">قرارداد منتظر امضای دیجیتال شرکت است.</Banner>}
       {c.status === "signed" && can("contract.draft") && <InPerson path={`${base}/in-person`} proposed={c.collateral ?? []} onDone={q.reload} />}
       <ContractEditor c={c} canEdit={can("contract.draft")} onSaved={q.reload} />

@@ -13,7 +13,7 @@ export const REQUEST_FA: Record<string, [string, "neutral" | "info" | "warning" 
 };
 /** The capability that acts at each stage (the permission matrix decides who holds it, doc 09 S29). */
 export const STAGE_CAP: Record<string, string> = {
-  submitted: "sr.review", screening: "sr.review", limitcheck: "sr.review", visit: "sr.review", predefense: "sr.review",
+  submitted: "sr.review", screening: "sr.review", limitcheck: "sr.review", visit: "sr.visit", predefense: "sr.review",
   committee: "sr.committee", innov: "sr.contract", contract: "sr.contract",
   debt_scoring: "contract.draft", debt_rate: "contract.activate", cheque_review: "contract.draft", contract_draft: "contract.draft", contract_review: "contract.approve", slots: "contract.draft",
   in_person: "contract.draft", activation: "contract.activate", payout: "srpay.prepare", stage_review: "stage.review", stage_approval: "stage.approve", issue: "contract.draft", fw_check: "contract.draft",
