@@ -4,9 +4,11 @@ import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { ApiError } from "@tp/client";
 import { Banner, Button, Card, Chip, JalaliDateInput, KV, Progress, Select, TextInput, fa, jdate, latin, toman } from "@tp/ui";
 import { R } from "@/components/CommitteeContract";
+import { LoanActions, type LoanForActions } from "@/components/LoanActions";
 import { useStaff } from "@/lib/me";
 
-interface Loan {
+interface Loan extends LoanForActions {
+  penalty_waived: string;
   status: string; has_schedule: boolean; editable: boolean; total: string; repaid: string; remaining: string; overdue: string; penalty: string; penalty_paid: string; outstanding: string; late: { kind: string; rate: string };
   rows: { seq: number; due: string; amount: string; paid: string; state: "paid" | "overdue" | "due"; days_late: number }[];
   payments: { id: string; amount: string; method: string; paid_on: string }[];
@@ -58,14 +60,15 @@ export function RepaymentDesk({ id, onDone }: { id: string; onDone: (m: string) 
   const open = (f: "cheques" | "schedule") => { setLines(f === "cheques" ? x.rows.filter((r) => r.state !== "paid" && !covered.has(r.due)).map((r) => ({ due: r.due, amount: ((BigInt(r.amount) - BigInt(r.paid)) / 10n).toString(), sayad: "" })) : [{ due: "", amount: "", sayad: "" }]); setForm(f); };
   const ready = lines.length > 0 && lines.every((l) => l.due && R(l.amount) && (form === "schedule" || latin(l.sayad).replace(/\D/g, "").length === 16)) && (form === "schedule" || bank.trim().length >= 2);
   return (
-    <Card title="بازپرداخت" highlight={x.overdue !== "0" || !x.has_schedule} action={<Chip tone={x.status === "settled" ? "success" : x.overdue !== "0" ? "danger" : "info"}>{x.status === "settled" ? "تسویه شد" : x.overdue !== "0" ? "معوق" : "در جریان"}</Chip>}>
+    <Card title="بازپرداخت" highlight={x.overdue !== "0" || !x.has_schedule} action={<Chip tone={x.status === "settled" ? "success" : x.overdue !== "0" ? "danger" : "info"}>{x.status === "settled" ? "تسویه شد" : x.called ? "حال‌شده" : x.overdue !== "0" ? "معوق" : "در جریان"}</Chip>}>
       <div className="stack">
         {!x.has_schedule ? <Banner tone="warning">این قرارداد جدول قسط ندارد؛ {can("repay.schedule") ? "تاریخ و مبلغ بازپرداخت‌ها (اصل و سهم سود) را ثبت کنید." : "مدیر اعتبارات آن را ثبت می‌کند."}</Banner> : <>
           <Progress value={Number(BigInt(x.repaid) / 1_000_000n)} max={Number(BigInt(x.total) / 1_000_000n) || 1} label="بازپرداخت‌شده" />
-          <KV rows={[["کل بدهی", toman(x.total)], ["پرداخت‌شده", toman(x.repaid)], ["مانده", toman(x.remaining)], ["معوق", toman(x.overdue)], ["وجه التزام تأخیر تا امروز", `${toman(x.penalty)} (${fa(x.late.rate.replace(".", "٫"))} ${x.late.kind === "daily" ? "در هزار روزانه" : "٪ سالانه"})`], ...(x.penalty_paid !== "0" ? [["وجه التزام دریافت‌شده", toman(x.penalty_paid)] as [string, string]] : [])]} />
+          <KV rows={[["کل بدهی", toman(x.total)], ["پرداخت‌شده", toman(x.repaid)], ["مانده", toman(x.remaining)], ["معوق", toman(x.overdue)], ["وجه التزام تأخیر تا امروز", `${toman(x.penalty)} (${fa(x.late.rate.replace(".", "٫"))} ${x.late.kind === "daily" ? "در هزار روزانه" : "٪ سالانه"})`], ...(x.penalty_paid !== "0" ? [["وجه التزام دریافت‌شده", toman(x.penalty_paid)] as [string, string]] : []), ...(x.penalty_waived !== "0" ? [["وجه التزام بخشیده‌شده", toman(x.penalty_waived)] as [string, string]] : [])]} />
           <div className="table-wrap"><table className="table"><thead><tr><th>قسط</th><th>سررسید</th><th>مبلغ</th><th>پرداخت‌شده</th><th>وضعیت</th></tr></thead>
             <tbody>{x.rows.map((r) => <tr key={r.seq}><td>{fa(r.seq)}</td><td>{jdate(r.due)}</td><td className="num">{toman(r.amount)}</td><td className="num">{toman(r.paid)}</td><td><Chip tone={r.state === "paid" ? "success" : r.state === "overdue" ? "danger" : "neutral"}>{r.state === "paid" ? "پرداخت شد" : r.state === "overdue" ? `${fa(r.days_late)} روز تأخیر` : "در موعد"}</Chip></td></tr>)}</tbody></table></div>
         </>}
+        <LoanActions id={id} x={x} onDone={(m) => { q.reload(); onDone(m); }} />
         {x.cheques.length > 0 && <><h3 className="t-h3">چک‌های اقساط</h3><div className="table-wrap"><table className="table"><thead><tr><th>بانک و صیاد</th><th>سررسید</th><th>مبلغ</th><th>وضعیت</th><th /></tr></thead>
           <tbody>{x.cheques.map((c) => <tr key={c.id}><td>{c.bank}<div className="t-small"><span className="ltr">{c.sayad}</span></div></td><td>{jdate(c.due_on)}</td><td className="num">{toman(c.amount)}</td>
             <td><Chip tone={CH_FA[c.status][1]}>{CH_FA[c.status][0]}</Chip>{(c.outcome_on || c.reason) && <div className="t-small">{[c.outcome_on && jdate(c.outcome_on), c.reason].filter(Boolean).join(" — ")}</div>}</td>

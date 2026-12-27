@@ -7,6 +7,7 @@
  */
 import { daysBetween, jalaliToIso, type IsoDate } from "./jalali.js";
 import { addJalaliMonthsClamped } from "./contracts.js";
+import type { Machine } from "./stateMachines.js";
 
 export interface Instalment { due: IsoDate; amount: bigint }
 export interface LateRule { kind: "daily" | "annual"; rate: string }
@@ -65,45 +66,83 @@ export function owedInstalments(rows: Instalment[], paidOut: bigint, approved: b
 }
 
 export interface LoanRow { seq: number; due: IsoDate; amount: bigint; paid: bigint; state: "paid" | "overdue" | "due"; days_late: number }
-export interface LoanState { rows: LoanRow[]; total: bigint; repaid: bigint; remaining: bigint; overdue: bigint; penalty: bigint; penalty_paid: bigint; outstanding: bigint; next: LoanRow | null }
+export interface LoanState { rows: LoanRow[]; total: bigint; repaid: bigint; remaining: bigint; overdue: bigint; penalty: bigint; penalty_paid: bigint; penalty_waived: bigint; outstanding: bigint; next: LoanRow | null }
+/** What the fund decided about a loan (doc 10 C17), from the day it took effect. `at` orders events of the same day. */
+export type LoanEvent = { on: IsoDate; at?: string } & (
+  | { type: "call"; pay_by: IsoDate }                 // everything unpaid falls due by this day
+  | { type: "reschedule"; items: Instalment[] }       // the unpaid part of the debt gets these instalments
+  | { type: "waive"; amount: bigint });               // so much of the penalty is forgiven
 /**
- * Where a loan stands on `today`. Payments go to overdue instalments first, then the penalty, then the coming ones.
+ * Where a loan stands on `today`: the instalments, the payments and the fund's decisions replayed in order of their dates.
+ * Payments go to overdue instalments first, then the penalty, then the coming ones.
  * `proRata`: the instalment-sale contract divides a late payment between the debt and the penalty in proportion.
  */
-export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; amount: bigint }[]; late: LateRule; proRata?: boolean; today: IsoDate }): LoanState {
-  const rem = x.rows.map((r) => r.amount);
+export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; at?: string; amount: bigint }[]; events?: LoanEvent[]; late: LateRule; proRata?: boolean; today: IsoDate }): LoanState {
+  let cur = x.rows.map((r) => ({ due: r.due, amount: r.amount, rem: r.amount }));
   const [i, f = ""] = x.late.rate.split(".");
   const num = BigInt(i + f.padEnd(6, "0")), den = 1_000_000n * (x.late.kind === "daily" ? 1000n : 36500n);
-  let rialDays = 0n, penPaid = 0n, last = x.rows.length ? x.rows.reduce((a, r) => (r.due < a ? r.due : a), x.rows[0].due) : x.today;
+  let rialDays = 0n, penPaid = 0n, waived = 0n, last = cur.length ? cur.reduce((a, r) => (r.due < a ? r.due : a), cur[0].due) : x.today;
   const accrue = (to: IsoDate) => {
     if (to <= last) return;
-    x.rows.forEach((r, k) => { if (rem[k] > 0n && r.due < to) rialDays += rem[k] * BigInt(daysBetween(r.due > last ? r.due : last, to)); });
+    for (const r of cur) if (r.rem > 0n && r.due < to) rialDays += r.rem * BigInt(daysBetween(r.due > last ? r.due : last, to));
     last = to;
   };
-  const penalty = () => (rialDays * num) / den - penPaid;
+  const penalty = () => (rialDays * num) / den - penPaid - waived;
   const settle = (amount: bigint, which: (due: IsoDate) => boolean) => {
-    x.rows.forEach((r, k) => { if (amount > 0n && rem[k] > 0n && which(r.due)) { const a = rem[k] < amount ? rem[k] : amount; rem[k] -= a; amount -= a; } });
+    for (const r of cur) if (amount > 0n && r.rem > 0n && which(r.due)) { const a = r.rem < amount ? r.rem : amount; r.rem -= a; amount -= a; }
     return amount;
   };
-  for (const p of [...x.payments].filter((q) => q.on <= x.today).sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))) {
-    accrue(p.on);
-    let left = p.amount;
-    const late = (due: IsoDate) => due < p.on;
-    const o = x.rows.reduce((a, r, k) => a + (late(r.due) ? rem[k] : 0n), 0n), n = penalty();
-    if (x.proRata && o > 0n && n > 0n && left < o + n) { const toPen = (left * n) / (o + n); penPaid += toPen; settle(left - toPen, late); continue; }
+  const pay = (on: IsoDate, amount: bigint) => {
+    let left = amount;
+    const late = (due: IsoDate) => due < on;
+    const o = cur.reduce((a, r) => a + (late(r.due) ? r.rem : 0n), 0n), n = penalty();
+    if (x.proRata && o > 0n && n > 0n && left < o + n) { const toPen = (left * n) / (o + n); penPaid += toPen; settle(left - toPen, late); return; }
     left = settle(left, late);
     const toPen = left < n ? left : n;
     penPaid += toPen;
     settle(left - toPen, () => true);
-  }
+  };
+  const decide = (e: LoanEvent) => {
+    if (e.type === "waive") { const n = penalty(); waived += e.amount < n ? e.amount : n; return; }
+    if (e.type === "call") { cur = cur.map((r) => (r.rem > 0n && r.due > e.pay_by ? { ...r, due: e.pay_by } : r)); return; }
+    let open = cur.reduce((a, r) => a + r.rem, 0n);
+    // what was already paid stays as it is; the rest follows the new dates. A payment recorded later with an earlier
+    // date changes what was open that day: the last instalments absorb the difference.
+    const next: typeof cur = [];
+    e.items.forEach((r, k) => { const a = k === e.items.length - 1 || r.amount > open ? open : r.amount; if (a > 0n) next.push({ due: r.due, amount: a, rem: a }); open -= a; });
+    cur = [...cur.filter((r) => r.amount > r.rem).map((r) => ({ due: r.due, amount: r.amount - r.rem, rem: 0n })), ...next];
+  };
+  const steps = [
+    ...x.payments.map((p) => ({ on: p.on, at: p.at ?? "", run: () => pay(p.on, p.amount) })),
+    ...(x.events ?? []).map((e) => ({ on: e.on, at: e.at ?? "", run: () => decide(e) })),
+  ].filter((s) => s.on <= x.today).sort((a, b) => (a.on !== b.on ? (a.on < b.on ? -1 : 1) : a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+  for (const s of steps) { accrue(s.on); s.run(); }
   accrue(x.today);
-  const rows = x.rows.map((r, k): LoanRow => ({ seq: k + 1, due: r.due, amount: r.amount, paid: r.amount - rem[k], state: rem[k] === 0n ? "paid" : r.due < x.today ? "overdue" : "due", days_late: rem[k] > 0n && r.due < x.today ? daysBetween(r.due, x.today) : 0 }));
+  const rows = cur.map((r, k): LoanRow => ({ seq: k + 1, due: r.due, amount: r.amount, paid: r.amount - r.rem, state: r.rem === 0n ? "paid" : r.due < x.today ? "overdue" : "due", days_late: r.rem > 0n && r.due < x.today ? daysBetween(r.due, x.today) : 0 }));
   const sum = (g: (r: LoanRow) => bigint) => rows.reduce((a, r) => a + g(r), 0n);
-  const remaining = rem.reduce((a, b) => a + b, 0n), pen = penalty();
-  return { rows, total: sum((r) => r.amount), repaid: sum((r) => r.paid), remaining, overdue: sum((r) => (r.state === "overdue" ? r.amount - r.paid : 0n)), penalty: pen, penalty_paid: penPaid, outstanding: remaining + pen, next: rows.find((r) => r.state !== "paid") ?? null };
+  const remaining = sum((r) => r.amount - r.paid), pen = penalty();
+  return { rows, total: sum((r) => r.amount), repaid: sum((r) => r.paid), remaining, overdue: sum((r) => (r.state === "overdue" ? r.amount - r.paid : 0n)), penalty: pen, penalty_paid: penPaid, penalty_waived: waived, outstanding: remaining + pen, next: rows.find((r) => r.state !== "paid") ?? null };
 }
-/** More than two months late: the contracts let the fund call the whole debt and require it to tell the guarantors. */
-export const seriouslyLate = (due: IsoDate, today: IsoDate) => addJalaliMonthsClamped(due, 2) < today;
+
+/**
+ * How late an instalment must be before the contract lets the fund call the whole debt: more than one month in the
+ * internal and VP jo'ale, two in the credit line's contracts, and from the first missed instalment in the others.
+ */
+const CALL_AFTER_MONTHS: Record<string, number> = { ij: 1, vj: 1, vjn: 1, cj: 2, cq: 2 };
+export const callAfterMonths = (template: string) => CALL_AFTER_MONTHS[template] ?? 0;
+export const callable = (template: string, due: IsoDate, today: IsoDate) => { const m = callAfterMonths(template); return (m ? addJalaliMonthsClamped(due, m) : due) < today; };
+/** In these contracts the guarantor agreed in advance to any new dates; elsewhere the fund needs their written consent. */
+export const guarantorsPreConsent = (template: string) => ["ij", "vj", "cj", "cq", "vjn", "vqn"].includes(template);
+
+export const LOAN_ACTIONS = ["call", "reschedule", "waive"] as const;
+export type LoanActionKind = (typeof LOAN_ACTIONS)[number];
+export type LoanActionStatus = "proposed" | "offered" | "done" | "rejected" | "declined" | "cancelled";
+/** Proposed by one person, decided by another; new dates are then offered to the company, which accepts or declines. */
+export const LOAN_ACTION: Machine<LoanActionStatus> = { proposed: ["offered", "done", "rejected", "cancelled"], offered: ["done", "declined", "cancelled"], done: [], rejected: [], declined: [], cancelled: [] };
+
+/** When staff must decide and tell the guarantors: when the debt may be called, and at the latest after two months. */
+export const seriousMonths = (template: string) => callAfterMonths(template) || 2;
+export const seriouslyLate = (due: IsoDate, today: IsoDate, template = "") => addJalaliMonthsClamped(due, seriousMonths(template)) < today;
 export const REMIND_DAYS = [7, 1];
 export const LATE_NOTICE_DAYS = [1, 7, 30];
 /** The reminder that fits today for an unpaid instalment, or null. */

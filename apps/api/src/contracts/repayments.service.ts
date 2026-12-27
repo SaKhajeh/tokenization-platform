@@ -9,7 +9,7 @@
  * multiple-use contract are freed and the collateral goes back.
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { CHEQUE, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanState } from "@tp/domain";
+import { CHEQUE, LOAN_ACTION, callable, callAfterMonths, contractSchedule, guarantorsPreConsent, seriousMonths, lateRule, loanState, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -34,9 +34,25 @@ const E = {
   rows: () => new ApiError(422, "SCHEDULE_INVALID", "Instalments must have rising dates and amounts", "تاریخ قسط‌ها باید پشت سر هم و مبلغ هر قسط بیش از صفر باشد."),
   fixed: () => new ApiError(409, "SCHEDULE_FIXED", "The contract's instalments cannot be replaced", "قسط‌های این قرارداد از متن آن آمده یا پرداخت آن شروع شده است و تغییر نمی‌کند."),
   framework: () => new ApiError(409, "FRAMEWORK_ACTIVE", "The collateral secures an active multiple-use contract", "این وثیقه پشتوانه‌ی «قرارداد دفعات» فعال شرکت است و تا پایان آن بازگردانده نمی‌شود."),
+  stages: () => new ApiError(409, "STAGES_OPEN", "End the payment stages first", "پرداخت این تسهیلات هنوز تمام نشده است؛ ابتدا مرحله‌های باقی‌مانده را پایان دهید."),
+  notLate: (m: number) => new ApiError(422, "NOT_CALLABLE", "The contract does not allow calling the debt yet", m ? `طبق این قرارداد، بدهی فقط با بیش از ${m === 1 ? "یک" : "دو"} ماه تأخیر در یک قسط حال می‌شود.` : "قسط سررسیدگذشته‌ای نیست.", { months: m }),
+  called: () => new ApiError(409, "ALREADY_CALLED", "The debt is already called", "کل این بدهی پیش‌تر حال شده است."),
+  payBy: () => new ApiError(422, "DATE_INVALID", "The date must be in the future", "تاریخ باید از فردا به بعد باشد."),
+  sum: (left: bigint) => new ApiError(422, "SCHEDULE_SUM", "The new instalments must add up to the unpaid debt", "جمع قسط‌های تازه باید برابر مانده‌ی بدهی (بدون وجه التزام) باشد.", { remaining: left.toString() }),
+  consent: () => new ApiError(422, "GUARANTOR_CONSENT", "The guarantors' written consent is needed", "در این نوع قرارداد، برای تغییر قسط‌ها رضایت کتبی ضامنین و وثیقه‌گذاران لازم است."),
+  penalty: (max: bigint) => new ApiError(422, "WAIVER_INVALID", "More than the unpaid penalty", "مبلغ بخشش از وجه التزام پرداخت‌نشده بیشتر است.", { max: max.toString() }),
+  open: () => new ApiError(409, "ACTION_OPEN", "One is already waiting", "پیشنهاد دیگری از همین نوع در جریان است."),
+  self: () => new ApiError(403, "SELF_APPROVAL", "The proposer cannot decide", "پیشنهاددهنده نمی‌تواند خودش تصمیم بگیرد."),
+  stale: () => new ApiError(409, "ACTION_STALE", "The loan has changed since", "وضعیت بدهی از زمان این پیشنهاد تغییر کرده است؛ آن را لغو و دوباره پیشنهاد کنید."),
+  notice: () => new ApiError(422, "DATE_INVALID", "Between the day of the call and today", "تاریخ ابلاغ باید از روز حال‌شدن بدهی تا امروز باشد."),
+  note: () => new ApiError(422, "REASON_REQUIRED", "A reason is required", "دلیل رد را بنویسید."),
   unpaid: () => new ApiError(409, "LOAN_NOT_SETTLED", "The facility is not settled", "تا بدهی تسویه نشده، وثیقه بازگردانده نمی‌شود."),
 };
-interface Loaded { loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; state: LoanState }
+export type LoanProposal = { reason: string } & (
+  | { kind: "call"; ground: "late" | "breach"; pay_by: string }
+  | { kind: "reschedule"; items: { due: string; amount: string }[]; guarantor_consent?: boolean }
+  | { kind: "waive"; amount: string });
+interface Loaded { actions: any[]; template: string; loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; state: LoanState }
 
 @Injectable()
 export class RepaymentsService {
@@ -71,11 +87,24 @@ export class RepaymentsService {
     const paidOut = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [requestId])).rows[0].s);
     const all: Instalment[] = loan.rows.map((x: any) => ({ due: x.due, amount: big(x.amount) }));
     const rows = loan.source === "staff" ? all : owedInstalments(all, paidOut, big(request.approved_amount));
-    const state = loanState({ rows, payments: payments.map((p: any) => ({ on: iso(p.paid_on), amount: big(p.amount) })), late: { kind: loan.late_kind, rate: loan.late_rate }, proRata: loan.pro_rata, today: tehranToday() });
-    return { loan, request, rows, payments, paidOut, state };
+    const actions = (await q.query(`select a.*, u.full_name as proposer, d.full_name as decider from loan_actions a left join users u on u.id = a.proposed_by left join users d on d.id = a.decided_by where a.request_id = $1 order by a.created_at`, [requestId])).rows;
+    const events = actions.filter((a: any) => a.status === "done").map((a: any): LoanEvent => {
+      const e = { on: iso(a.effective_on), at: new Date(a.effective_at).toISOString() }, y = a.payload;
+      return a.kind === "call" ? { ...e, type: "call", pay_by: y.pay_by } : a.kind === "waive" ? { ...e, type: "waive", amount: big(y.amount) } : { ...e, type: "reschedule", items: y.items.map((r: any) => ({ due: r.due, amount: big(r.amount) })) };
+    });
+    const template = String((await q.query(`select template from contracts where id = $1`, [loan.contract_id])).rows[0]?.template ?? "");
+    const state = loanState({ rows, events, payments: payments.map((p: any) => ({ on: iso(p.paid_on), at: new Date(p.created_at).toISOString(), amount: big(p.amount) })), late: { kind: loan.late_kind, rate: loan.late_rate }, proRata: loan.pro_rata, today: tehranToday() });
+    return { loan, request, rows, payments, paidOut, state, actions, template };
   }
-  private brief({ loan, request: r, state: s, rows }: Loaded) {
+  /** The call in force: the last one, unless new dates were agreed after it. */
+  private called(x: Loaded) {
+    const done = x.actions.filter((a: any) => a.status === "done" && a.kind !== "waive").sort((a: any, b: any) => +new Date(a.effective_at) - +new Date(b.effective_at)).pop();
+    return done?.kind === "call" ? { on: iso(done.effective_on), pay_by: done.payload.pay_by as string, reason: done.reason as string } : null;
+  }
+  private brief(x: Loaded) {
+    const { loan, request: r, state: s, rows } = x;
     return {
+      called: this.called(x), offer: x.actions.some((a: any) => a.status === "offered"),
       request_id: r.id, request_no: r.request_no, service: r.service, status: loan.status, has_schedule: rows.length > 0, total: s.total.toString(), repaid: s.repaid.toString(), remaining: s.remaining.toString(),
       overdue: s.overdue.toString(), penalty: s.penalty.toString(), outstanding: s.outstanding.toString(), days_late: Math.max(0, ...s.rows.map((x) => x.days_late)),
       next: s.next ? { seq: s.next.seq, due: s.next.due, amount: (s.next.amount - s.next.paid).toString() } : null,
@@ -84,14 +113,20 @@ export class RepaymentsService {
   private async view(q: Queryable, x: Loaded, staff: boolean) {
     const cheques = (await q.query(`select * from instalment_cheques where request_id = $1 order by due_on, created_at`, [x.request.id])).rows;
     return {
-      ...this.brief(x), paid_out: x.paidOut.toString(), late: { kind: x.loan.late_kind, rate: x.loan.late_rate }, penalty_paid: x.state.penalty_paid.toString(), source: x.loan.source, settled_at: x.loan.settled_at,
+      ...this.brief(x), paid_out: x.paidOut.toString(), late: { kind: x.loan.late_kind, rate: x.loan.late_rate }, penalty_paid: x.state.penalty_paid.toString(), penalty_waived: x.state.penalty_waived.toString(), source: x.loan.source, settled_at: x.loan.settled_at,
       rows: x.state.rows.map((r) => ({ ...r, amount: r.amount.toString(), paid: r.paid.toString() })),
       payments: x.payments.map((p: any) => ({ id: p.id, amount: String(p.amount), method: p.method, paid_on: iso(p.paid_on) })).reverse(),
       cheques: cheques.map((c: any) => ({ id: c.id, bank: c.bank, sayad: c.sayad, due_on: iso(c.due_on), amount: String(c.amount), status: c.status, reason: c.reason, outcome_on: c.outcome_on ? iso(c.outcome_on) : null })),
-      ...(staff ? { org_name: x.request.legal_name, editable: this.editable(x) } : {}),
+      // the company sees what is in force and what is offered to it; proposals, refusals and waiver reasons are the fund's
+      actions: x.actions.filter((a: any) => staff || a.status === "offered" || a.status === "done").map((a: any) => ({
+        id: a.id, kind: a.kind, status: a.status, payload: a.kind === "reschedule" && !staff ? { items: a.payload.items } : a.kind === "call" && !staff ? { pay_by: a.payload.pay_by } : a.payload, effective_on: a.effective_on ? iso(a.effective_on) : null,
+        reason: staff || a.kind !== "waive" ? a.reason : null, ...(staff ? { proposer: a.proposer, proposed_by: a.proposed_by, proposed_at: a.proposed_at, decider: a.decider, decision_note: a.decision_note, notice_on: a.notice_on ? iso(a.notice_on) : null } : {}),
+      })).reverse(),
+      ...(staff ? { org_name: x.request.legal_name, editable: this.editable(x), call_after_months: callAfterMonths(x.template), callable: this.lateEnough(x), pre_consent: guarantorsPreConsent(x.template), stages_open: x.request.status !== "completed" } : {}),
     };
   }
-  private editable(x: Loaded) { return !x.payments.length && (x.loan.source === "staff" || !x.loan.rows.length); }
+  private lateEnough(x: Loaded) { return x.state.rows.some((r) => r.state === "overdue" && callable(x.template, r.due, tehranToday())); }
+  private editable(x: Loaded) { return !x.payments.length && !x.actions.some((a: any) => ["proposed", "offered", "done"].includes(a.status)) && (x.loan.source === "staff" || !x.loan.rows.length); }
 
   async forCompany(req: AppRequest, requestId: string) { return this.view(this.db, await this.load(this.db, requestId, { orgId: req.org!.id }), false); }
   async forStaff(requestId: string) { return this.view(this.db, await this.load(this.db, requestId), true); }
@@ -116,6 +151,9 @@ export class RepaymentsService {
     }
     if (x.loan.status !== "active" || !x.rows.length || x.state.outstanding > 0n || x.request.status !== "completed") return x;
     await q.query(`update facility_loans set status = 'settled', settled_at = now() where request_id = $1`, [requestId]);
+    await q.query(`update loan_actions set status = 'cancelled' where request_id = $1 and status in ('proposed','offered')`, [requestId]);
+    await this.closeTasks(q, requestId, ["loan.decide", "loan.waive", "loan.notice"], by);
+    await this.notifications.done(q, x.request.org_id, `loan_offer:${requestId}`);
     await this.free(q, x.request, "facility settled");
     if (!(await this.framework(q, requestId))) await staffTask(q, { title: `بازگرداندن وثایق ${x.request.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: requestId, role: "analyst", key: "collateral.return", dueInHours: 120 });
     await this.notifications.notify(q, { to: { orgId: x.request.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.settled", params: { no: x.request.request_no ?? "", id: requestId }, dedupeKey: `repay_settled:${requestId}` });
@@ -199,6 +237,137 @@ export class RepaymentsService {
     });
   }
 
+  // ------------------------------------------------------------------ problem loans (doc 10 C17)
+  private async closeTasks(q: Queryable, requestId: string, keys: string[], by: string | null) {
+    await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = any($3) and status in ('open','in_progress')`, [requestId, by, keys]);
+  }
+  /** The proposal must fit the loan as it stands now — checked when proposed, when approved and when accepted. */
+  private check(x: Loaded, kind: LoanActionKind, y: any) {
+    if (x.loan.status !== "active" || !x.rows.length) throw err.state("Changing the loan", x.loan.status);
+    const today = tehranToday();
+    if (kind === "waive") { if (big(y.amount) <= 0n || big(y.amount) > x.state.penalty) throw E.penalty(x.state.penalty); return; }
+    if (x.request.status !== "completed") throw E.stages(); // money still to be paid out would change the debt
+    if (kind === "call") {
+      if (this.called(x)) throw E.called();
+      if (y.ground === "late" && !this.lateEnough(x)) throw E.notLate(callAfterMonths(x.template));
+      if (x.state.remaining === 0n) throw err.state("Calling the debt", "nothing unpaid");
+      if (y.pay_by <= today) throw E.payBy();
+      return;
+    }
+    const items: { due: string; amount: string }[] = y.items;
+    if (items.some((r, i) => i > 0 && r.due <= items[i - 1].due)) throw E.rows();
+    if (items[0].due <= today) throw E.payBy();
+    if (items.reduce((a, r) => a + big(r.amount), 0n) !== x.state.remaining) throw E.sum(x.state.remaining);
+  }
+  /** The same check for a proposal made earlier: anything that no longer fits means it must be proposed again. */
+  private recheck(x: Loaded, a: any) {
+    try { this.check(x, a.kind, a.payload); } catch (e) { if (e instanceof ApiError && e.status === 422) throw E.stale(); throw e; }
+  }
+  private async moveAction(q: Queryable, a: any, to: LoanActionStatus) {
+    transition("loan_action", LOAN_ACTION, a.status as LoanActionStatus, to);
+    await q.query(`update loan_actions set status = $2, effective_on = $3, effective_at = case when $2 = 'done' then clock_timestamp() end where id = $1`, [a.id, to, to === "done" ? tehranToday() : null]);
+  }
+
+  async propose(req: AppRequest, requestId: string, input: LoanProposal) {
+    return this.db.tx(async (q) => {
+      const x = await this.load(q, requestId, { lock: true });
+      const { kind, reason, ...payload } = input as any;
+      if (x.actions.some((a: any) => a.kind === kind && ["proposed", "offered"].includes(a.status))) throw E.open();
+      this.check(x, kind, payload);
+      if (kind === "reschedule" && !guarantorsPreConsent(x.template) && !payload.guarantor_consent) throw E.consent();
+      const id = uuidv7();
+      await q.query(`insert into loan_actions (id, org_id, request_id, kind, payload, reason, proposed_by) values ($1,$2,$3,$4,$5,$6,$7)`, [id, x.request.org_id, requestId, kind, JSON.stringify(payload), reason, req.user!.id]);
+      const no = x.request.request_no ?? "";
+      const title = kind === "call" ? `تصمیم: حال‌کردن کل بدهی ${no}` : kind === "waive" ? `تصمیم: بخشش وجه التزام ${no}` : `تصمیم: زمان‌بندی تازه‌ی اقساط ${no}`;
+      await staffTask(q, { title: title.trim(), description: reason, linkedType: "service_request", linkedId: requestId, role: kind === "waive" ? "fund_manager" : "credit_manager", key: kind === "waive" ? "loan.waive" : "loan.decide", dueInHours: 48 });
+      await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: `loan.${kind}_proposed`, entityType: "loan_action", entityId: id, after: { ...payload, reason } });
+      return this.view(q, await this.load(q, requestId), true);
+    });
+  }
+  private async lockAction(q: Queryable, id: string, o: { orgId?: string; requestId?: string } = {}) {
+    const a0 = (await q.query(`select request_id from loan_actions where id = $1`, [id])).rows[0];
+    if (!a0 || (o.requestId && a0.request_id !== o.requestId)) throw Errors.notFound("Loan action");
+    const x = await this.load(q, a0.request_id, { orgId: o.orgId, lock: true });
+    return { x, a: (await q.query(`select * from loan_actions where id = $1 for update`, [id])).rows[0] };
+  }
+  private async stillOpen(q: Queryable, requestId: string, key: "loan.decide" | "loan.waive", by: string) {
+    const kinds = key === "loan.waive" ? ["waive"] : ["call", "reschedule"];
+    if (!(await q.query(`select 1 from loan_actions where request_id = $1 and status = 'proposed' and kind = any($2)`, [requestId, kinds])).rows[0]) await this.closeTasks(q, requestId, [key], by);
+  }
+
+  /** Another person approves with OTP, or rejects with a reason. A waiver has its own, narrower permission. */
+  async decide(req: AppRequest, id: string, kinds: LoanActionKind[], input: { decision: "approve" | "reject"; note?: string | null }) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockAction(q, id);
+      if (!kinds.includes(a.kind)) throw Errors.notFound("Loan action");
+      if (a.status !== "proposed") throw err.state("Deciding", a.status);
+      if (a.proposed_by === req.user!.id) throw E.self();
+      const note = input.note?.trim() || null, r = x.request, no = r.request_no ?? "";
+      if (input.decision === "reject") {
+        if (!note) throw E.note();
+        await this.moveAction(q, a, "rejected");
+      } else {
+        this.recheck(x, a);
+        await this.moveAction(q, a, a.kind === "reschedule" ? "offered" : "done");
+      }
+      await q.query(`update loan_actions set decided_by = $2, decided_at = now(), decision_note = $3 where id = $1`, [id, req.user!.id, note]);
+      await this.stillOpen(q, r.id, a.kind === "waive" ? "loan.waive" : "loan.decide", req.user!.id);
+      if (input.decision === "approve") {
+        const to = { orgId: r.org_id, orgRoles: ["org_admin", "approver"] as any };
+        if (a.kind === "call") {
+          const left = x.state.outstanding.toString();
+          await this.notifications.notify(q, { to, event: "loan.called", params: { no, id: r.id, amount: left, date: a.payload.pay_by, reason: a.reason }, action: `repay:${r.id}`, dedupeKey: `loan_called:${id}` });
+          await staffTask(q, { title: `ابلاغ کتبی حال‌شدن بدهی به شرکت و ضامنین ${no}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "loan.notice", priority: "p0", dueInHours: 24 });
+        } else if (a.kind === "waive") await this.notifications.notify(q, { to, event: "loan.waived", params: { no, id: r.id, amount: String(a.payload.amount) }, dedupeKey: `loan_waived:${id}` });
+        else await this.notifications.notify(q, { to, event: "loan.offer", params: { no, id: r.id, n: a.payload.items.length }, action: `loan_offer:${r.id}`, dedupeKey: `loan_offer:${id}` });
+      }
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `loan.${a.kind}_${input.decision === "approve" ? "approved" : "rejected"}`, entityType: "loan_action", entityId: id, after: { note } });
+      return this.view(q, await this.after(q, r.id, req.user!.id), true); // forgiving the last of the penalty can settle the loan
+    });
+  }
+  /** Taken back by the fund, before the decision or before the company answered. */
+  async cancelAction(req: AppRequest, id: string) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockAction(q, id);
+      await this.moveAction(q, a, "cancelled");
+      await this.stillOpen(q, x.request.id, a.kind === "waive" ? "loan.waive" : "loan.decide", req.user!.id);
+      if (a.status === "offered") await this.notifications.done(q, x.request.org_id, `loan_offer:${x.request.id}`);
+      await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: `loan.${a.kind}_cancelled`, entityType: "loan_action", entityId: id });
+      return this.view(q, await this.load(q, x.request.id), true);
+    });
+  }
+  /** The written notice of a called debt, which the contracts require: its date closes the task and stays as a record. */
+  async notice(req: AppRequest, id: string, on: string) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockAction(q, id);
+      if (a.kind !== "call" || a.status !== "done" || a.notice_on) throw err.state("Recording the notice", a.notice_on ? "recorded" : a.status);
+      if (on > tehranToday() || on < iso(a.effective_on)) throw E.notice();
+      await q.query(`update loan_actions set notice_on = $2, notice_by = $3 where id = $1`, [id, on, req.user!.id]);
+      await this.closeTasks(q, x.request.id, ["loan.notice"], req.user!.id);
+      await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: "loan.call_notice_sent", entityType: "loan_action", entityId: id, after: { on } });
+      return this.view(q, await this.load(q, x.request.id), true);
+    });
+  }
+  /** The company's answer to new instalment dates; accepted with OTP, they replace the unpaid instalments today. */
+  async answer(req: AppRequest, requestId: string, id: string, accept: boolean) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockAction(q, id, { orgId: req.org!.id, requestId });
+      if (a.status === "proposed" || a.status === "rejected") throw Errors.notFound("Loan action"); // the company was never told
+      if (a.status !== "offered") throw err.state("Answering the offer", a.status);
+      if (accept) this.recheck(x, a);
+      await this.moveAction(q, a, accept ? "done" : "declined");
+      await q.query(`update loan_actions set answered_by = $2, answered_at = now() where id = $1`, [id, req.user!.id]);
+      await this.notifications.done(q, req.org!.id, `loan_offer:${requestId}`);
+      const no = x.request.request_no ?? "";
+      const cheques = (await q.query(`select 1 from instalment_cheques where request_id = $1 and status = 'held' limit 1`, [requestId])).rows[0];
+      if (!accept || cheques) await staffTask(q, { title: (accept ? `قسط‌های تازه پذیرفته شد؛ چک‌ها را عوض کنید ${no}` : `شرکت زمان‌بندی تازه را نپذیرفت ${no}`).trim(), linkedType: "service_request", linkedId: requestId, role: "analyst", key: "repay.overdue", dueInHours: 72 });
+      await this.audit.append(q, { ...actor(req), orgId: req.org!.id, action: `loan.reschedule_${accept ? "accepted" : "declined"}`, entityType: "loan_action", entityId: id });
+      const y = await this.load(q, requestId);
+      if (accept) await this.notifications.done(q, req.org!.id, `repay:${requestId}`);
+      return this.view(q, y, false);
+    });
+  }
+
   /** A purchased cheque (debt purchase): collected from its issuer, or bounced — the company is told, it guarantees them. */
   async debtOutcome(req: AppRequest, chequeId: string, input: { outcome: "collected" | "bounced"; on?: string | null; reason?: string | null }) {
     return this.db.tx(async (q) => {
@@ -211,12 +380,13 @@ export class RepaymentsService {
       if (input.outcome === "bounced" && !reason) throw E.reason();
       if (on > tehranToday() || on < iso(c.due_on)) throw E.future();
       await q.query(`update debt_cheques set status = $2, reason = $3, outcome_on = $4, outcome_by = $5 where id = $1`, [chequeId, input.outcome, reason, on, req.user!.id]);
-      const open = (await q.query(`select count(*) filter (where status in ('ok','bounced'))::int as n, count(*) filter (where status = 'ok' and due_on <= $2)::int as due from debt_cheques where request_id = $1`, [r.id, tehranToday()])).rows[0];
+      const open = (await q.query(`select count(*) filter (where status in ('ok','bounced'))::int as n, count(*) filter (where status = 'ok' and due_on <= $2)::int as due, count(*) filter (where status = 'bounced')::int as bounced from debt_cheques where request_id = $1`, [r.id, tehranToday()])).rows[0];
       if (input.outcome === "bounced") {
         await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "debt.cheque_bounced", params: { no: r.request_no ?? "", id: r.id, issuer: c.issuer, amount: String(c.amount), reason }, dedupeKey: `debt_bounced:${chequeId}` });
         await staffTask(q, { title: `پیگیری چک برگشتی ${r.request_no ?? ""}`.trim(), description: `${c.issuer} — ${reason}`, linkedType: "service_request", linkedId: r.id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 });
       }
       if (!open.due) await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'repay.collect' and status in ('open','in_progress')`, [r.id, req.user!.id]);
+      if (!open.bounced) await this.closeTasks(q, r.id, ["repay.serious"], req.user!.id);
       if (!open.n) await this.free(q, r, "purchased cheques collected");
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `debt.cheque_${input.outcome}`, entityType: "debt_cheque", entityId: chequeId, after: { on, reason } });
       return { id: chequeId, status: input.outcome, outcome_on: on };
@@ -262,18 +432,24 @@ export class RepaymentsService {
         try {
           await this.db.tx(async (q) => {
             const x = await this.load(q, id, { lock: true });
-            const r = x.request, marks = new Set<string>(x.loan.marks);
-            for (const row of x.state.rows.filter((y) => y.state !== "paid")) {
+            const r = x.request, marks = new Set<string>(x.loan.marks), called = this.called(x);
+            // one entry for each due date: after a call everything unpaid shares one
+            const byDue = new Map<string, { seq: number; due: string; left: bigint; days_late: number; state: string; what: string }>();
+            for (const y of x.state.rows) if (y.state !== "paid") {
+              const g = byDue.get(y.due);
+              if (g) { g.left += y.amount - y.paid; g.what = "بدهی"; } else byDue.set(y.due, { seq: y.seq, due: y.due, left: y.amount - y.paid, days_late: y.days_late, state: y.state, what: called ? "بدهی" : `قسط ${y.seq}` });
+            }
+            for (const row of byDue.values()) {
               const n = noticeFor(row.due, today);
               if (n) {
-                const late = n.startsWith("late"), mark = `${n}:${row.seq}`;
+                const late = n.startsWith("late"), mark = `${n}:${row.due}`;
                 if (!marks.has(mark)) {
                   marks.add(mark); out.notices++;
-                  await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: late ? "repayment.overdue" : "repayment.due", params: { no: r.request_no ?? "", id, seq: row.seq, amount: (row.amount - row.paid).toString(), date: row.due, days: row.days_late }, action: `repay:${id}`, dedupeKey: `repay:${id}:${mark}` });
+                  await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: late ? "repayment.overdue" : "repayment.due", params: { no: r.request_no ?? "", id, what: row.what, amount: row.left.toString(), date: row.due, days: row.days_late }, action: `repay:${id}`, dedupeKey: `repay:${id}:${mark}` });
                 }
               }
-              if (row.state === "overdue" && !marks.has(`task:${row.seq}`)) { marks.add(`task:${row.seq}`); out.tasks++; await staffTask(q, { title: `پیگیری قسط معوق ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "analyst", key: "repay.overdue", dueInHours: 72 }); }
-              if (seriouslyLate(row.due, today) && !marks.has(`serious:${row.seq}`)) { marks.add(`serious:${row.seq}`); out.tasks++; await staffTask(q, { title: `بیش از ۲ ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
+              if (row.state === "overdue" && !marks.has(`task:${row.due}`)) { marks.add(`task:${row.due}`); out.tasks++; await staffTask(q, { title: `پیگیری قسط معوق ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "analyst", key: "repay.overdue", dueInHours: 72 }); }
+              if (seriouslyLate(row.due, today, x.template) && !marks.has(`serious:${row.due}`)) { marks.add(`serious:${row.due}`); out.tasks++; await staffTask(q, { title: `بیش از ${seriousMonths(x.template) === 1 ? "یک" : "دو"} ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
             }
             await q.query(`update facility_loans set marks = $2 where request_id = $1`, [id, [...marks]]);
             if ((await this.after(q, id, null)).loan.status === "settled") out.settled++;

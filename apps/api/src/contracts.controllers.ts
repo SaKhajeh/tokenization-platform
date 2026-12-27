@@ -357,6 +357,8 @@ export class StagesController {
   close(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.close(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 500) }), body).reason); }
 }
 
+const zLoanDecision = z.object({ decision: z.enum(["approve", "reject"]), note: z.string().trim().max(1000).nullish() });
+
 /** Repayment of facilities, instalment cheques, purchased cheques' outcome and the return of collateral (doc 10 C15). */
 @Controller()
 export class RepaymentsController {
@@ -414,6 +416,56 @@ export class RepaymentsController {
   @Idempotent()
   debt(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
     return this.svc.debtOutcome(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["collected", "bounced"]), on: zDate.nullish(), reason: z.string().trim().max(500).nullish() }), body));
+  }
+
+  /** Doc 10 C17: calling the debt, new dates, forgiving the penalty — proposed here, decided by another person. */
+  @Post("admin/service-requests/:id/loan-actions")
+  @HttpCode(201)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  propose(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const reason = zText(5, 1000);
+    return this.svc.propose(req, parse(zId, p).id, parse(z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("call"), reason, ground: z.enum(["late", "breach"]), pay_by: zDate }),
+      z.object({ kind: z.literal("reschedule"), reason, items: z.array(z.object({ due: zDate, amount: zRial })).min(1).max(120), guarantor_consent: z.boolean().optional() }),
+      z.object({ kind: z.literal("waive"), reason, amount: zRial }),
+    ]), body) as any);
+  }
+
+  @Post("admin/loan-actions/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @StepUp()
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decide(req, parse(zId, p).id, ["call", "reschedule"], parse(zLoanDecision, body)); }
+
+  @Post("admin/loan-actions/:id/waiver-decision")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @StepUp()
+  @Idempotent()
+  waiver(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decide(req, parse(zId, p).id, ["waive"], parse(zLoanDecision, body)); }
+
+  @Post("admin/loan-actions/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  cancelAction(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.cancelAction(req, parse(zId, p).id); }
+
+  @Post("admin/loan-actions/:id/notice")
+  @HttpCode(200)
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  notice(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.notice(req, parse(zId, p).id, parse(z.object({ on: zDate }), body).on); }
+
+  @Post("service-requests/:id/loan-actions/:actionId/answer")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  answer(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    const x = parse(z.object({ id: zUuid, actionId: zUuid }), p);
+    return this.svc.answer(req, x.id, x.actionId, parse(z.object({ accept: z.boolean() }), body).accept);
   }
 
   @Post("admin/collateral/:id/return")

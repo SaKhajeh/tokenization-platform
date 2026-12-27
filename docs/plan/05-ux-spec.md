@@ -2,6 +2,8 @@
 
 _Date: 2026-11-04, updated 2026-11-24 · Companion to 02-prd-v1.md (FR IDs) and 04-integrations-jibit.md · Product language: Farsi (RTL), Jalali dates, Persian digits · Figma: https://www.figma.com/design/9pHyREdF55vvZKEEUHN1wE_
 
+_Updated 2026-12-27 (doc 10 C17): the fund's repayment card proposes and decides calling the debt, new dates and forgiving the penalty; the company answers an offer of new dates on the request page and sees it on its home._
+
 _Updated 2026-12-26 (doc 10 C15): repayments on the request pages, `/repayments` in the fund panel, cheque outcomes and the return of collateral in the registers, overdue instalments first on the company's home._
 
 _Updated 2026-12-26 (doc 10 C14): the request page shows a facility's payments and the form for the next stage; the fund's request page has the stage review, the stages table and ending the rest._

@@ -9,6 +9,7 @@ import { useMe } from "@/lib/me";
 interface Row { seq: number; due: string; amount: string; paid: string; state: "paid" | "overdue" | "due"; days_late: number }
 interface Loan {
   status: "active" | "settled"; has_schedule: boolean; total: string; repaid: string; remaining: string; overdue: string; penalty: string; outstanding: string; late: { kind: "daily" | "annual"; rate: string };
+  called: { pay_by: string; reason: string } | null; penalty_waived: string; actions: { id: string; kind: string; status: string; payload: { items?: { due: string; amount: string }[] } }[];
   next: { seq: number; due: string; amount: string } | null; rows: Row[]; payments: { id: string; amount: string; method: "wallet" | "cheque"; paid_on: string }[];
   cheques: { id: string; bank: string; sayad: string; due_on: string; amount: string; status: "held" | "collected" | "bounced" | "returned"; reason: string | null }[];
 }
@@ -30,6 +31,10 @@ export function Repayments({ requestId }: { requestId: string }) {
     await stepUp("POST", `/service-requests/${requestId}/repayments`, { amount: rial.toString() }, { idem, title: "پرداخت قسط از کیف پول", summary: <span>{toman(rial)}</span> });
     setAmt(""); q.reload(); bal.reload();
   });
+  const answer = useAction(async (idem, id: string, accept: boolean) => {
+    await stepUp("POST", `/service-requests/${requestId}/loan-actions/${id}/answer`, { accept }, { idem, title: accept ? "پذیرش قسط‌های تازه" : "نپذیرفتن قسط‌های تازه" });
+    q.reload();
+  });
   if (!x) return q.error ? <ErrorBanner error={q.error} /> : null;
   if (!x.has_schedule) return <Card title="بازپرداخت"><p className="t-muted">جدول بازپرداخت این قرارداد را صندوق ثبت می‌کند.</p></Card>;
   const late = BigInt(x.overdue) > 0n || BigInt(x.penalty) > 0n;
@@ -37,13 +42,28 @@ export function Repayments({ requestId }: { requestId: string }) {
   const over = rial > BigInt(x.outstanding), short = !!bal.data && rial > BigInt(bal.data.available);
   const canPay = ["org_admin", "approver"].includes(org?.my_role ?? "");
   const cheque = x.cheques.some((c) => c.status === "held");
-  return (
-    <Card title="بازپرداخت" highlight={late} action={x.status === "settled" ? <Chip tone="success">تسویه شد</Chip> : late ? <Chip tone="danger">معوق</Chip> : undefined}>
+  const offer = x.actions.find((a) => a.status === "offered");
+  return (<>
+    {offer && (
+      <Card title="پیشنهاد زمان‌بندی تازه‌ی اقساط" highlight>
+        <div className="stack">
+          <p>صندوق پیشنهاد داده است مانده‌ی بدهی ({toman(x.remaining)}) با این قسط‌ها پرداخت شود:</p>
+          <ul className="list">{offer.payload.items!.map((r, i) => <li key={r.due}><span className="grow">{fa(i + 1)}. {toman(r.amount)}</span><span className="t-small t-muted">{jdate(r.due)}</span></li>)}</ul>
+          {x.penalty !== "0" && <p className="t-small t-muted">وجه التزام تأخیر تا امروز ({toman(x.penalty)}) جداگانه باقی می‌ماند.</p>}
+          {cheque && <p className="t-small t-muted">پس از پذیرش، کارشناس صندوق برای عوض‌کردن چک‌های اقساط با شما هماهنگ می‌کند.</p>}
+          <ErrorBanner error={answer.error} />
+          {canPay ? <div className="row"><Button busy={answer.busy} onClick={() => answer.run(offer.id, true)}>می‌پذیرم؛ امضا</Button><Button variant="ghost" busy={answer.busy} onClick={() => answer.run(offer.id, false)}>نمی‌پذیرم</Button></div> : <p className="t-small t-muted">پاسخ با مدیر یا تأییدکننده‌ی شرکت است.</p>}
+        </div>
+      </Card>
+    )}
+    <Card title="بازپرداخت" highlight={late || !!x.called} action={x.status === "settled" ? <Chip tone="success">تسویه شد</Chip> : late ? <Chip tone="danger">معوق</Chip> : undefined}>
       <div className="stack">
         <Progress value={Number(BigInt(x.repaid) / 1_000_000n)} max={Number(BigInt(x.total) / 1_000_000n) || 1} label="بازپرداخت‌شده" />
         <KV rows={[["کل بازپرداخت", toman(x.total)], ["پرداخت‌شده", toman(x.repaid)], ["مانده", toman(x.remaining)],
           ...(late ? [["معوق", toman(x.overdue)], ["وجه التزام تأخیر تا امروز", toman(x.penalty)]] as [string, string][] : x.next ? [["قسط بعدی", `${toman(x.next.amount)} — ${jdate(x.next.due)}`]] as [string, string][] : [])]} />
-        {late && <Banner tone="danger">تا پرداخت قسط معوق، هر روز وجه التزام ({fa(x.late.rate.replace(".", "٫"))} {x.late.kind === "daily" ? "در هزار روزانه" : "درصد سالانه"} طبق قرارداد) اضافه می‌شود.</Banner>}
+        {x.called && x.status === "active" && <Banner tone="danger">صندوق طبق قرارداد کل بدهی را حال کرده است؛ مهلت پرداخت {jdate(x.called.pay_by)}. دلیل: {x.called.reason}</Banner>}
+        {x.penalty_waived !== "0" && <Banner tone="success">{toman(x.penalty_waived)} از وجه التزام تأخیر بخشیده شد.</Banner>}
+        {x.overdue !== "0" && <Banner tone="danger">تا پرداخت قسط معوق، هر روز وجه التزام ({fa(x.late.rate.replace(".", "٫"))} {x.late.kind === "daily" ? "در هزار روزانه" : "درصد سالانه"} طبق قرارداد) اضافه می‌شود.</Banner>}
         {x.status === "active" && (canPay ? <>
           {cheque && !late && <p className="t-small t-muted">برای قسط‌ها چک داده‌اید؛ صندوق آن‌ها را در سررسید وصول می‌کند. اگر از کیف پول بپردازید، چک همان قسط را از صندوق پس بگیرید.</p>}
           <TextInput label="مبلغ پرداخت از کیف پول (تومان)" ltr digits value={amt} onValue={setAmt} hint={bal.data ? `موجودی: ${toman(bal.data.available)}` : undefined} error={over ? "بیش از مانده‌ی بدهی است." : undefined} />
@@ -65,5 +85,5 @@ export function Repayments({ requestId }: { requestId: string }) {
           <li key={p.id}><span className="grow">{toman(p.amount)}<span className="v2-item-s">{jdate(p.paid_on)}</span></span><span className="t-small t-muted">{p.method === "wallet" ? "از کیف پول" : "وصول چک"}</span></li>))}</ul></details>}
       </div>
     </Card>
-  );
+  </>);
 }

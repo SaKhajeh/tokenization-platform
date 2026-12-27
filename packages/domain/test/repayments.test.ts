@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+import { callable, guarantorsPreConsent, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
 
 const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
 const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
@@ -59,5 +59,38 @@ describe("where a loan stands", () => {
     expect(["2026-01-01", "2025-12-31", "2025-12-26", "2025-12-20", "2026-01-02", "2026-01-09", "2026-03-01"].map((d) => noticeFor("2026-01-01", d))).toEqual(["in1", "in1", "in7", null, "late1", "late7", "late30"]);
     expect(seriouslyLate("2026-01-01", "2026-02-28")).toBe(false);
     expect(seriouslyLate("2026-01-01", "2026-03-05")).toBe(true);
+  });
+});
+
+describe("problem loans (doc 10 C17)", () => {
+  const at = (n: number) => `2026-01-11T0${n}:00:00Z`;
+  it("a called debt falls due by the given day; the penalty counts on all of it only after that day", () => {
+    const events = [{ type: "call" as const, on: "2026-01-11", pay_by: "2026-01-21" }];
+    expect(loanState({ rows, payments: [], events, late, today: "2026-01-21" })).toMatchObject({ overdue: 1000n, penalty: 20n, remaining: 3000n });
+    expect(loanState({ rows, payments: [], events, late, today: "2026-01-31" })).toMatchObject({ overdue: 3000n, penalty: 50n }); // 30 days on one, 10 on two
+    expect(loanState({ rows, payments: [], events, late, today: "2026-01-10" })).toMatchObject({ overdue: 1000n }); // not before its day
+  });
+  it("new dates replace what is unpaid, keep what was paid and the penalty so far", () => {
+    const items = [{ due: "2026-06-01", amount: 1000n }, { due: "2026-07-01", amount: 1500n }];
+    const s = loanState({ rows, payments: [{ on: "2026-01-01", amount: 500n }], events: [{ type: "reschedule", on: "2026-01-11", items }], late, today: "2026-02-20" });
+    expect(s).toMatchObject({ total: 3000n, repaid: 500n, remaining: 2500n, overdue: 0n, penalty: 5n });
+    expect(s.rows.map((r) => [r.due, r.amount, r.state])).toEqual([["2026-01-01", 500n, "paid"], ["2026-06-01", 1000n, "due"], ["2026-07-01", 1500n, "due"]]);
+    // a cheque found later to have been collected before that day: the last instalment gives way, the total stays
+    const t = loanState({ rows, payments: [{ on: "2026-01-01", amount: 500n }, { on: "2026-01-05", amount: 700n }], events: [{ type: "reschedule", on: "2026-01-11", items }], late, today: "2026-02-20" });
+    expect(t).toMatchObject({ total: 3000n, repaid: 1200n - 2n, penalty_paid: 2n });
+    expect(t.rows.reduce((a, r) => a + r.amount, 0n)).toBe(3000n);
+  });
+  it("a forgiven penalty is gone, but a debt still overdue makes a new one; events of a day keep their order", () => {
+    const waive = { type: "waive" as const, on: "2026-01-11", at: at(2), amount: 10n };
+    expect(loanState({ rows, payments: [], events: [waive], late, today: "2026-01-11" })).toMatchObject({ penalty: 0n, penalty_waived: 10n });
+    expect(loanState({ rows, payments: [], events: [waive], late, today: "2026-01-16" }).penalty).toBe(5n);
+    // paid at 1, forgiven at 2: nothing was left to forgive; the other way round the money goes further
+    expect(loanState({ rows, payments: [{ on: "2026-01-11", at: at(1), amount: 1010n }], events: [waive], late, today: "2026-01-11" })).toMatchObject({ remaining: 2000n, penalty_waived: 0n });
+    expect(loanState({ rows, payments: [{ on: "2026-01-11", at: at(3), amount: 1010n }], events: [waive], late, today: "2026-01-11" })).toMatchObject({ remaining: 1990n, penalty_waived: 10n });
+  });
+  it("when each contract lets the fund call the debt, and whose guarantors agreed in advance", () => {
+    expect(["ij", "cj", "ii"].map((t) => [callable(t, "2026-01-01", "2026-01-02"), callable(t, "2026-01-01", "2026-02-05"), callable(t, "2026-01-01", "2026-03-05")])).toEqual([[false, true, true], [false, false, true], [true, true, true]]);
+    expect([guarantorsPreConsent("cj"), guarantorsPreConsent("ii")]).toEqual([true, false]);
+    expect(seriouslyLate("2026-01-01", "2026-02-05", "ij")).toBe(true);
   });
 });

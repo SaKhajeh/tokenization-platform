@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-27 (doc 10 C17): migration 032, problem loans._
+
 _Updated 2026-12-26 (doc 10 C14–C16): migrations 029–031, payment stages, repayments._
 
 _Updated 2026-12-22 (doc 10): migration 028, the committee's contract options, the application's contract, held deposits in the balances, finance roles read service requests, `DEV_FUND_BALANCE`._
@@ -672,7 +674,7 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
 
 
-## Services and contracts (doc 10, migrations 026–031)
+## Services and contracts (doc 10, migrations 026–032)
 
 Migration 026: `service_requests.service` gains `internal` and `debt`; the status check gains `debt_scoring, debt_rate, cheques,
 cheque_review, contract_draft, contract_review, signing, slots, slot_pick, in_person, activation, payout, deposit, issue, fw_check`;
@@ -716,6 +718,8 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
 - Repayments (031): `GET repayments`, `GET service-requests/:id/repayments`, `POST† service-requests/:id/repayments` `{amount}`; `GET admin/repayments?status=active|settled`,
   `GET admin/service-requests/:id/repayments`, `PUT …/repayments/schedule` `{items:[{due, amount}]}` (a contract without instalments), `POST …/repayments/cheques` `{items:[{bank, sayad, due_on, amount}]}`,
   `POST admin/instalment-cheques/:id/outcome` `{outcome: collected|bounced|returned, on, reason}`, `POST admin/debt-cheques/:id/outcome`, `POST admin/collateral/:id/return`. Job `repayments.daily` (hourly; run-now name `repayments`).
+- Problem loans (032): `POST admin/service-requests/:id/loan-actions` `{kind: call|reschedule|waive, reason, …}`, `POST† admin/loan-actions/:id/decision` (call, reschedule) and `POST† …/waiver-decision` `{decision: approve|reject, note}`,
+  `POST …/cancel`, `POST …/notice` `{on}`; `POST† service-requests/:id/loan-actions/:actionId/answer` `{accept}`.
 - Development only: `DEV_FUND_BALANCE` (rials) creates the fund's organisation with that much in its wallet.
 - Company: `GET contracts(?request_id)`, `GET contracts/:id/preview`; `POST† service-requests/:id/contracts/sign`; `POST service-requests/:id/slot`
   (`index` or `none`); `GET service-requests/:id/debt`, `POST service-requests/:id/cheques`, `PUT|DELETE service-requests/:id/cheques/:chequeId`,

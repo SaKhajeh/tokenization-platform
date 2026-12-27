@@ -27,7 +27,7 @@ export default function Home() {
   const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
   const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
   const obl = useQuery(k && `obligations:${k}`, () => api.get<Obligation[]>("/obligations"));
-  const loans = useQuery(k && `loans:${k}`, () => api.get<{ request_id: string; request_no: string; service: string; status: string; overdue: string; penalty: string; days_late: number; next: { due: string; amount: string } | null }[]>("/repayments"));
+  const loans = useQuery(k && `loans:${k}`, () => api.get<{ request_id: string; request_no: string; service: string; status: string; overdue: string; penalty: string; days_late: number; called: { pay_by: string } | null; outstanding: string; offer: boolean; next: { due: string; amount: string } | null }[]>("/repayments"));
   const vp = useQuery(k && `vp:${k}`, () => api.get<{ id: string; letter_no: string; status: string; can_start: boolean; improver_required: boolean; improver_status: string; improver_deadline: string | null; mode: string; short_approved_at: string | null }[]>("/vp-letters"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
   if (!org) return <Shell><span /></Shell>;
@@ -50,7 +50,9 @@ export default function Home() {
   // instalments (doc 10 C15): overdue ones come before everything else, the next one in its last two weeks
   for (const l of (loans.data ?? []).filter((x) => x.status === "active")) {
     const href = `/services/requests/${l.request_id}`;
-    if (l.overdue !== "0" || l.penalty !== "0") nexts.unshift({ tone: "danger", kicker: "سررسید گذشته است", title: `قسط معوق: ${tomanShort((BigInt(l.overdue) + BigInt(l.penalty)).toString())}`, sub: `${l.request_no}${l.days_late ? ` · ${fa(l.days_late)} روز تأخیر` : ""}`, label: "پرداخت از کیف پول", href });
+    if (l.offer) add({ tone: "warning", kicker: "نوبت شماست", title: "پیشنهاد زمان‌بندی تازه‌ی اقساط", sub: l.request_no, label: "دیدن و پاسخ", href });
+    if (l.called) nexts.unshift({ tone: "danger", kicker: "کل بدهی حال شده است", title: `پرداخت ${tomanShort(l.outstanding)}`, sub: `مهلت ${jdate(l.called.pay_by)} · ${l.request_no}`, label: "پرداخت از کیف پول", href });
+    else if (l.overdue !== "0" || l.penalty !== "0") nexts.unshift({ tone: "danger", kicker: "سررسید گذشته است", title: `قسط معوق: ${tomanShort((BigInt(l.overdue) + BigInt(l.penalty)).toString())}`, sub: `${l.request_no}${l.days_late ? ` · ${fa(l.days_late)} روز تأخیر` : ""}`, label: "پرداخت از کیف پول", href });
     else if (l.next && Date.parse(l.next.due) - Date.now() < 14 * 86400_000) add({ tone: "warning", kicker: "قسط نزدیک است", title: `قسط ${tomanShort(l.next.amount)}`, sub: `سررسید ${jdate(l.next.due)} · ${l.request_no}`, label: "مشاهده و پرداخت", href });
   }
   // a VP letter (doc 09 S28): the request to start, an improver due, the short case to send or fix
