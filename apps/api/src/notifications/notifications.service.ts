@@ -3,7 +3,7 @@
  * In-app rows for every recipient; important events also queue an SMS, sent by the worker through Jibit
  * (production needs one pre-approved Jibit pattern per event key; dev uses the in-memory sender).
  */
-import { formatJalali, VISIT_INSTRUCTIONS_FA, jalaliText } from "@tp/domain";
+import { OUTSIDE_WAY_FA, type OutsideWay, formatJalali, VISIT_INSTRUCTIONS_FA, jalaliText } from "@tp/domain";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { uuidv7 } from "../common/ids.js";
@@ -103,6 +103,8 @@ export const TEMPLATES = {
   "loan.called": { title: "کل بدهی حال شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `صندوق طبق قرارداد، کل بدهی درخواست ${p.no} (${rial(p.amount)} ریال) را حال کرد. مهلت پرداخت: ${jalaliText(String(p.date))}. دلیل: ${p.reason}` },
   "loan.offer": { title: "پیشنهاد زمان‌بندی تازه‌ی اقساط", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `صندوق برای مانده‌ی بدهی درخواست ${p.no} ${p.n} قسط تازه پیشنهاد داده است. آن را ببینید و پاسخ دهید.` },
   "loan.waived": { title: "بخشش وجه التزام تأخیر", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `${rial(p.amount)} ریال از وجه التزام تأخیر درخواست ${p.no} بخشیده شد.` },
+  "repayment.recorded": { title: "پرداخت شما ثبت شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `صندوق پرداخت ${rial(p.amount)} ریال شما در ${jalaliText(String(p.date))} (${OUTSIDE_WAY_FA[p.way as OutsideWay]}) را برای بدهی درخواست ${p.no} ثبت کرد.` },
+  "repayment.refinanced": { title: "بدهی از محل تسهیلات تازه پرداخت شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `${rial(p.amount)} ریال از تسهیلات تازه‌ی ${p.from} بابت بدهی درخواست ${p.no} برداشته شد؛ این مبلغ به حساب بانکی واریز نمی‌شود.` },
   "repayment.settled": { title: "تسهیلات تسویه شد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `بدهی درخواست ${p.no} کامل پرداخت شد؛ حد اعتباری شما آزاد شد. وثایق پس از پایان همه‌ی تعهداتی که پشتوانه‌ی آن‌هاست بازگردانده می‌شود.` },
   "debt.cheque_bounced": { title: "چک خریداری‌شده برگشت خورد", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `چک ${p.issuer} به مبلغ ${rial(p.amount)} ریال در درخواست ${p.no} برگشت خورد: ${p.reason}. کارشناس صندوق با شما تماس می‌گیرد.` },
   "stage.open": { title: "مرحله‌ی بعدی پرداخت", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `${rial(p.left)} ریال از مبلغ مصوب درخواست ${p.no} مانده است؛ با پیشرفت طرح، گزارش بفرستید و مرحله‌ی بعد را درخواست کنید.` },

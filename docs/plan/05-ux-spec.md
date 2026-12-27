@@ -2,6 +2,8 @@
 
 _Date: 2026-11-04, updated 2026-11-24 · Companion to 02-prd-v1.md (FR IDs) and 04-integrations-jibit.md · Product language: Farsi (RTL), Jalali dates, Persian digits · Figma: https://www.figma.com/design/9pHyREdF55vvZKEEUHN1wE_
 
+_Updated 2026-12-27 (doc 10 C18–C20): the committee's form has «شیوه‌ی بازپرداخت» with a table of instalments; the fund's repayment card has «ثبت پرداخت به روش دیگر» and its confirmation; the payout form can settle an old debt; the company sees how each payment was made._
+
 _Updated 2026-12-27 (doc 10 C17): the fund's repayment card proposes and decides calling the debt, new dates and forgiving the penalty; the company answers an offer of new dates on the request page and sees it on its home._
 
 _Updated 2026-12-26 (doc 10 C15): repayments on the request pages, `/repayments` in the fund panel, cheque outcomes and the return of collateral in the registers, overdue instalments first on the company's home._

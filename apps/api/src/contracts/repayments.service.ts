@@ -5,11 +5,12 @@
  * without instalments (partnership) waits for the credit manager's schedule. The company pays from its wallet with OTP
  * (company org_available → fund org_available), or the fund holds its instalment cheques and records their outcome.
  * A cheque is collected at the fund's own bank, so it is in this register and not in the wallet ledger. Debt purchase
- * is repaid only by its purchased cheques. When nothing is left the loan is settled: the credit limit and the
+ * is repaid only by its purchased cheques. Money that came another way is recorded with a document and confirmed by
+ * another person (C19), and a new facility's payout may settle an old one (C20). Neither moves wallet money. When nothing is left the loan is settled: the credit limit and the
  * multiple-use contract are freed and the collateral goes back.
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { CHEQUE, LOAN_ACTION, callable, callAfterMonths, contractSchedule, guarantorsPreConsent, seriousMonths, lateRule, loanState, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
+import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, callAfterMonths, contractSchedule, guarantorsPreConsent, seriousMonths, lateRule, loanState, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -19,6 +20,10 @@ import { actor, type AppRequest } from "../common/context.js";
 import { uuidv7 } from "../common/ids.js";
 import { staffTask } from "../common/workflow.js";
 import { withLease } from "../common/lease.js";
+import { CONFIG } from "../common/tokens.js";
+import type { AppConfig } from "../config.js";
+import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
+import { ALLOWED_MIME } from "../documents/documents.service.js";
 import { tehranToday } from "../applications/applications.service.js";
 import { ContractsService, err } from "./contracts.service.js";
 
@@ -46,13 +51,18 @@ const E = {
   stale: () => new ApiError(409, "ACTION_STALE", "The loan has changed since", "وضعیت بدهی از زمان این پیشنهاد تغییر کرده است؛ آن را لغو و دوباره پیشنهاد کنید."),
   notice: () => new ApiError(422, "DATE_INVALID", "Between the day of the call and today", "تاریخ ابلاغ باید از روز حال‌شدن بدهی تا امروز باشد."),
   note: () => new ApiError(422, "REASON_REQUIRED", "A reason is required", "دلیل رد را بنویسید."),
+  paidOn: (from: string) => new ApiError(422, "DATE_INVALID", "Between the start of the loan and today", "تاریخ پرداخت باید از شروع تسهیلات تا امروز باشد.", { from }),
+  doc: () => new ApiError(422, "DOCUMENT_INVALID", "Upload the payment's document first", "سند پرداخت را بارگذاری کنید."),
+  mime: () => new ApiError(422, "MIME_NOT_ALLOWED", "File type not allowed", "این نوع فایل پذیرفته نمی‌شود."),
+  upload: () => new ApiError(422, "UPLOAD_INCOMPLETE", "The file was not uploaded completely", "فایل کامل بارگذاری نشد."),
+  reserved: () => new ApiError(409, "PAYOUT_SETTLES_THIS", "A payout under way settles this debt", "یک دستور پرداخت در جریان، بخشی از این بدهی را تسویه می‌کند؛ پس از انجام یا لغو آن ادامه دهید."),
   unpaid: () => new ApiError(409, "LOAN_NOT_SETTLED", "The facility is not settled", "تا بدهی تسویه نشده، وثیقه بازگردانده نمی‌شود."),
 };
 export type LoanProposal = { reason: string } & (
   | { kind: "call"; ground: "late" | "breach"; pay_by: string }
   | { kind: "reschedule"; items: { due: string; amount: string }[]; guarantor_consent?: boolean }
   | { kind: "waive"; amount: string });
-interface Loaded { actions: any[]; template: string; loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; state: LoanState }
+interface Loaded { actions: any[]; template: string; loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; /** taken by payouts under way that settle this debt (C20) */ reserved: bigint; replay: (extra: { on: string; amount: bigint }[]) => LoanState; state: LoanState }
 
 @Injectable()
 export class RepaymentsService {
@@ -63,6 +73,8 @@ export class RepaymentsService {
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
     private readonly contracts: ContractsService,
+    @Inject(STORAGE) private readonly storage: ObjectStorage,
+    @Inject(CONFIG) private readonly cfg: AppConfig,
   ) {}
 
   /** Opens the loan of a facility that has been paid to the company (once). */
@@ -83,7 +95,7 @@ export class RepaymentsService {
     const loan = (await q.query(`select * from facility_loans where request_id = $1 ${o.orgId ? "and org_id = $2" : ""} ${o.lock ? "for update" : ""}`, o.orgId ? [requestId, o.orgId] : [requestId])).rows[0];
     if (!loan) throw Errors.notFound("Loan");
     const request = (await q.query(`select r.*, o.legal_name from service_requests r join orgs o on o.id = r.org_id where r.id = $1`, [requestId])).rows[0];
-    const payments = (await q.query(`select * from facility_repayments where request_id = $1 order by paid_on, created_at`, [requestId])).rows;
+    const payments = (await q.query(`select p.*, o.way, o.reference, n.request_no as from_no, n.id as from_id from facility_repayments p left join outside_payments o on o.id = p.outside_id left join service_payouts s on s.id = p.payout_id left join service_requests n on n.id = s.request_id where p.request_id = $1 order by p.paid_on, p.created_at`, [requestId])).rows;
     const paidOut = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [requestId])).rows[0].s);
     const all: Instalment[] = loan.rows.map((x: any) => ({ due: x.due, amount: big(x.amount) }));
     const rows = loan.source === "staff" ? all : owedInstalments(all, paidOut, big(request.approved_amount));
@@ -93,8 +105,14 @@ export class RepaymentsService {
       return a.kind === "call" ? { ...e, type: "call", pay_by: y.pay_by } : a.kind === "waive" ? { ...e, type: "waive", amount: big(y.amount) } : { ...e, type: "reschedule", items: y.items.map((r: any) => ({ due: r.due, amount: big(r.amount) })) };
     });
     const template = String((await q.query(`select template from contracts where id = $1`, [loan.contract_id])).rows[0]?.template ?? "");
-    const state = loanState({ rows, events, payments: payments.map((p: any) => ({ on: iso(p.paid_on), at: new Date(p.created_at).toISOString(), amount: big(p.amount) })), late: { kind: loan.late_kind, rate: loan.late_rate }, proRata: loan.pro_rata, today: tehranToday() });
-    return { loan, request, rows, payments, paidOut, state, actions, template };
+    const replay = (extra: { on: string; amount: bigint }[]) => loanState({ rows, events, payments: [...payments.map((p: any) => ({ on: iso(p.paid_on), at: new Date(p.created_at).toISOString(), amount: big(p.amount) })), ...extra.map((p) => ({ ...p, at: "~" }))], late: { kind: loan.late_kind, rate: loan.late_rate }, proRata: loan.pro_rata, today: tehranToday() });
+    const reserved = big((await q.query(`select coalesce(sum(settle_amount), 0)::text as s from service_payouts where settle_request_id = $1 and status in ('prepared','approved','sent')`, [requestId])).rows[0].s);
+    return { loan, request, rows, payments, paidOut, reserved, replay, state: replay([]), actions, template };
+  }
+  /** A new payment must find something to pay, on its own date and beside what payouts under way will settle. */
+  private fits(x: Loaded, amount: bigint, on = tehranToday()) {
+    const over = x.replay([{ on, amount }, ...(x.reserved > 0n ? [{ on: tehranToday(), amount: x.reserved }] : [])]).unapplied - x.state.unapplied;
+    if (over > 0n) throw E.over(over < amount ? amount - over : 0n);
   }
   /** The call in force: the last one, unless new dates were agreed after it. */
   private called(x: Loaded) {
@@ -115,14 +133,16 @@ export class RepaymentsService {
     return {
       ...this.brief(x), paid_out: x.paidOut.toString(), late: { kind: x.loan.late_kind, rate: x.loan.late_rate }, penalty_paid: x.state.penalty_paid.toString(), penalty_waived: x.state.penalty_waived.toString(), source: x.loan.source, settled_at: x.loan.settled_at,
       rows: x.state.rows.map((r) => ({ ...r, amount: r.amount.toString(), paid: r.paid.toString() })),
-      payments: x.payments.map((p: any) => ({ id: p.id, amount: String(p.amount), method: p.method, paid_on: iso(p.paid_on) })).reverse(),
+      payments: x.payments.map((p: any) => ({ id: p.id, amount: String(p.amount), method: p.method, paid_on: iso(p.paid_on), way: p.way, reference: p.reference, from_no: p.from_no, from_id: p.from_id })).reverse(),
+      reserved: x.reserved.toString(),
       cheques: cheques.map((c: any) => ({ id: c.id, bank: c.bank, sayad: c.sayad, due_on: iso(c.due_on), amount: String(c.amount), status: c.status, reason: c.reason, outcome_on: c.outcome_on ? iso(c.outcome_on) : null })),
       // the company sees what is in force and what is offered to it; proposals, refusals and waiver reasons are the fund's
       actions: x.actions.filter((a: any) => staff || a.status === "offered" || a.status === "done").map((a: any) => ({
         id: a.id, kind: a.kind, status: a.status, payload: a.kind === "reschedule" && !staff ? { items: a.payload.items } : a.kind === "call" && !staff ? { pay_by: a.payload.pay_by } : a.payload, effective_on: a.effective_on ? iso(a.effective_on) : null,
         reason: staff || a.kind !== "waive" ? a.reason : null, ...(staff ? { proposer: a.proposer, proposed_by: a.proposed_by, proposed_at: a.proposed_at, decider: a.decider, decision_note: a.decision_note, notice_on: a.notice_on ? iso(a.notice_on) : null } : {}),
       })).reverse(),
-      ...(staff ? { org_name: x.request.legal_name, editable: this.editable(x), call_after_months: callAfterMonths(x.template), callable: this.lateEnough(x), pre_consent: guarantorsPreConsent(x.template), stages_open: x.request.status !== "completed" } : {}),
+      ...(staff ? { outside: (await q.query(`select a.*, u.full_name as recorder, d.full_name as decider, f.filename from outside_payments a join users u on u.id = a.recorded_by left join users d on d.id = a.decided_by join documents f on f.id = a.document_id where a.request_id = $1 order by a.recorded_at desc`, [x.request.id])).rows.map((a: any) => ({
+        id: a.id, amount: String(a.amount), paid_on: iso(a.paid_on), way: a.way, reference: a.reference, reason: a.reason, filename: a.filename, status: a.status, recorder: a.recorder, recorded_by: a.recorded_by, decider: a.decider, note: a.note })), org_name: x.request.legal_name, editable: this.editable(x), call_after_months: callAfterMonths(x.template), callable: this.lateEnough(x), pre_consent: guarantorsPreConsent(x.template), stages_open: x.request.status !== "completed" } : {}),
     };
   }
   private lateEnough(x: Loaded) { return x.state.rows.some((r) => r.state === "overdue" && callable(x.template, r.due, tehranToday())); }
@@ -171,7 +191,7 @@ export class RepaymentsService {
     return this.db.tx(async (q) => {
       const x = await this.load(q, requestId, { orgId: req.org!.id, lock: true });
       if (x.loan.status !== "active" || !x.rows.length) throw err.state("Repaying", x.loan.status);
-      if (amount > x.state.outstanding) throw E.over(x.state.outstanding);
+      this.fits(x, amount);
       const fund = (await q.query(`select id from orgs where org_kind = 'fund' limit 1`)).rows[0];
       if (!fund) throw E.noFund();
       const from = await this.ledger.account(q, "org_available", req.org!.id);
@@ -214,7 +234,7 @@ export class RepaymentsService {
       const reason = input.reason?.trim() || null;
       if (input.outcome === "bounced" && !reason) throw E.reason();
       if (input.outcome !== "returned" && (on > tehranToday() || on < iso(c.due_on))) throw E.future();
-      if (input.outcome === "collected" && big(c.amount) > x.state.outstanding) throw E.over(x.state.outstanding);
+      if (input.outcome === "collected") this.fits(x, big(c.amount), on);
       await q.query(`update instalment_cheques set status = $2, reason = $3, outcome_on = $4, outcome_by = $5 where id = $1`, [chequeId, input.outcome, reason, on, req.user!.id]);
       if (input.outcome === "collected") await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, cheque_id, recorded_by) values ($1,$2,$3,$4,'cheque',$5,$6,$7)`, [uuidv7(), c.org_id, c.request_id, String(c.amount), on, chequeId, req.user!.id]);
       if (input.outcome === "bounced") await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.cheque_bounced", params: { no: x.request.request_no ?? "", id: c.request_id, amount: String(c.amount), reason }, action: `repay:${c.request_id}`, dedupeKey: `repay_bounced:${chequeId}` });
@@ -237,6 +257,120 @@ export class RepaymentsService {
     });
   }
 
+  // ------------------------------------------------------------------ paid another way (doc 10 C19)
+  async uploadUrl(req: AppRequest, requestId: string, input: { filename: string; mime: string; size: number }) {
+    const x = await this.load(this.db, requestId);
+    if (!(ALLOWED_MIME as readonly string[]).includes(input.mime)) throw E.mime();
+    const id = uuidv7(), key = `orgs/${x.request.org_id}/${id}`;
+    await this.db.query(`insert into documents (id, owner_type, owner_id, org_id, category, access_level, filename, mime, size_bytes, storage_key, uploaded_by) values ($1,'platform',$2,$3,'outside_payment','internal',$4,$5,$6,$7,$8)`,
+      [id, requestId, x.request.org_id, input.filename, input.mime, input.size, key, req.user!.id]);
+    return { document_id: id, upload_url: await this.storage.presignPut(key, input.mime, input.size, this.cfg.documentUrlTtlSec), method: "PUT", headers: { "content-type": input.mime } };
+  }
+  async uploadComplete(requestId: string, documentId: string, sha256: string) {
+    const d = (await this.db.query(`select * from documents where id = $1 and category = 'outside_payment' and owner_id = $2`, [documentId, requestId])).rows[0];
+    if (!d) throw Errors.notFound("Document");
+    const head = await this.storage.head(d.storage_key);
+    if (!head || head.size !== Number(d.size_bytes)) throw E.upload();
+    await this.db.query(`update documents set status = 'uploaded', sha256 = $2, uploaded_at = now() where id = $1`, [documentId, sha256]);
+    return { document_id: documentId, filename: d.filename };
+  }
+  async outsideFile(req: AppRequest, id: string) {
+    const d = (await this.db.query(`select d.* from outside_payments a join documents d on d.id = a.document_id where a.id = $1`, [id])).rows[0];
+    if (!d) throw Errors.notFound("File");
+    await this.db.query(`insert into document_access_log (id, document_id, user_id, org_id, action, ip) values ($1,$2,$3,null,'view',$4)`, [uuidv7(), d.id, req.user!.id, req.ip ?? null]);
+    return { url: await this.storage.presignGet(d.storage_key, d.filename, this.cfg.documentUrlTtlSec, { disposition: "inline", mime: d.mime }), filename: d.filename };
+  }
+  /** Finance records what was paid outside the wallet, on the day it was paid; the debt changes only when it is confirmed. */
+  async recordOutside(req: AppRequest, requestId: string, input: { amount: string; paid_on: string; way: OutsideWay; reference?: string | null; reason: string; document_id: string }) {
+    return this.db.tx(async (q) => {
+      const x = await this.load(q, requestId, { lock: true });
+      this.outsideOk(x, input);
+      const from = await this.since(q, x);
+      if (input.paid_on < from || input.paid_on > tehranToday()) throw E.paidOn(from);
+      if (!(await q.query(`select 1 from documents where id = $1 and category = 'outside_payment' and owner_id = $2 and status = 'uploaded'`, [input.document_id, requestId])).rows[0]) throw E.doc();
+      const id = uuidv7();
+      await q.query(`insert into outside_payments (id, org_id, request_id, amount, paid_on, way, reference, reason, document_id, recorded_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        [id, x.request.org_id, requestId, input.amount, input.paid_on, input.way, input.reference?.trim() || null, input.reason, input.document_id, req.user!.id]);
+      await staffTask(q, { title: `تأیید پرداخت خارج از کیف پول ${x.request.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: requestId, role: "finance_manager", key: "repay.outside", dueInHours: 24 });
+      await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: "loan.outside_recorded", entityType: "outside_payment", entityId: id, after: { amount: input.amount, paid_on: input.paid_on, way: input.way } });
+      return this.view(q, x, true);
+    });
+  }
+  private outsideOk(x: Loaded, p: { amount: unknown; paid_on: string }) {
+    if (x.loan.status !== "active" || !x.rows.length) throw err.state("Recording a payment", x.loan.status);
+    this.fits(x, big(p.amount), p.paid_on);
+  }
+  /** The first money paid to the company, or the first instalment when that is earlier. */
+  private async since(q: Queryable, x: Loaded) {
+    const p = (await q.query(`select to_char(min(updated_at at time zone 'Asia/Tehran'), 'YYYY-MM-DD') as d from service_payouts where request_id = $1 and status = 'completed'`, [x.request.id])).rows[0]?.d as string | null;
+    return p && p < x.rows[0].due ? p : x.rows[0].due;
+  }
+  private async lockOutside(q: Queryable, id: string) {
+    const a0 = (await q.query(`select request_id from outside_payments where id = $1`, [id])).rows[0];
+    if (!a0) throw Errors.notFound("Payment");
+    const x = await this.load(q, a0.request_id, { lock: true });
+    return { x, a: (await q.query(`select * from outside_payments where id = $1 for update`, [id])).rows[0] };
+  }
+  private async moveOutside(q: Queryable, req: AppRequest, a: any, to: OutsideStatus, note: string | null) {
+    transition("outside_payment", OUTSIDE_PAYMENT, a.status as OutsideStatus, to);
+    await q.query(`update outside_payments set status = $2, note = $3 ${to === "cancelled" ? "" : ", decided_by = $4, decided_at = now()"} where id = $1`, [a.id, to, note, ...(to === "cancelled" ? [] : [req.user!.id])]);
+    if (!(await q.query(`select 1 from outside_payments where request_id = $1 and status = 'recorded'`, [a.request_id])).rows[0]) await this.closeTasks(q, a.request_id, ["repay.outside"], req.user!.id);
+  }
+  /** Another person confirms with OTP, or rejects with a reason. The payment counts from the day it was made. */
+  async decideOutside(req: AppRequest, id: string, input: { decision: "approve" | "reject"; note?: string | null }) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockOutside(q, id);
+      if (a.status !== "recorded") throw err.state("Deciding", a.status);
+      if (a.recorded_by === req.user!.id) throw E.self();
+      const note = input.note?.trim() || null, r = x.request;
+      if (input.decision === "reject") {
+        if (!note) throw E.note();
+        await this.moveOutside(q, req, a, "rejected", note);
+      } else {
+        this.outsideOk(x, { amount: a.amount, paid_on: iso(a.paid_on) });
+        await this.moveOutside(q, req, a, "confirmed", note);
+        await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, outside_id, recorded_by) values ($1,$2,$3,$4,'outside',$5,$6,$7)`, [uuidv7(), r.org_id, r.id, String(a.amount), iso(a.paid_on), id, a.recorded_by]);
+        await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.recorded", params: { no: r.request_no ?? "", id: r.id, amount: String(a.amount), date: iso(a.paid_on), way: a.way }, dedupeKey: `repay_outside:${id}` });
+      }
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `loan.outside_${input.decision === "approve" ? "confirmed" : "rejected"}`, entityType: "outside_payment", entityId: id, after: { note } });
+      return this.view(q, input.decision === "approve" ? await this.after(q, r.id, req.user!.id) : x, true);
+    });
+  }
+  async cancelOutside(req: AppRequest, id: string) {
+    return this.db.tx(async (q) => {
+      const { x, a } = await this.lockOutside(q, id);
+      await this.moveOutside(q, req, a, "cancelled", null);
+      await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: "loan.outside_cancelled", entityType: "outside_payment", entityId: id });
+      return this.view(q, x, true);
+    });
+  }
+
+  // ------------------------------------------------------------------ settled from a new facility (doc 10 C20)
+  /** The company's other open debts, with what a new facility's payout may still settle of each. */
+  async settleable(q: Queryable, orgId: string, exceptId: string) {
+    const out = [];
+    for (const { request_id } of (await q.query(`select request_id from facility_loans where org_id = $1 and request_id <> $2 and status = 'active' order by created_at`, [orgId, exceptId])).rows) {
+      const x = await this.load(q, request_id), max = x.state.outstanding - x.reserved;
+      if (x.rows.length && max > 0n) out.push({ request_id, request_no: x.request.request_no, max: max.toString(), overdue: x.state.overdue.toString(), penalty: x.state.penalty.toString() });
+    }
+    return out;
+  }
+  /** Checks a settlement when it is prepared (`amount` is new) and when it is approved (it is already reserved). */
+  async checkSettle(q: Queryable, orgId: string, requestId: string, amount: bigint) {
+    const x = await this.load(q, requestId, { orgId, lock: true });
+    if (x.loan.status !== "active" || !x.rows.length) throw err.state("Settling the debt", x.loan.status);
+    this.fits(x, amount);
+    return x.request;
+  }
+  /** The payout is done: its share is the old debt's repayment today. */
+  async settleFrom(q: Queryable, p: any, fromNo: string | null) {
+    const x = await this.load(q, p.settle_request_id, { lock: true }), r = x.request;
+    await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, payout_id, recorded_by) values ($1,$2,$3,$4,'facility',$5,$6,$7)`, [uuidv7(), r.org_id, r.id, String(p.settle_amount), tehranToday(), p.id, p.prepared_by]);
+    await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.refinanced", params: { no: r.request_no ?? "", id: r.id, amount: String(p.settle_amount), from: fromNo ?? "" }, dedupeKey: `repay_refinanced:${p.id}` });
+    await this.audit.append(q, { actorType: "system", orgId: r.org_id, action: "loan.refinanced", entityType: "service_request", entityId: r.id, after: { amount: String(p.settle_amount), from: p.request_id } });
+    await this.after(q, r.id, p.approved_by);
+  }
+
   // ------------------------------------------------------------------ problem loans (doc 10 C17)
   private async closeTasks(q: Queryable, requestId: string, keys: string[], by: string | null) {
     await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = any($3) and status in ('open','in_progress')`, [requestId, by, keys]);
@@ -245,7 +379,7 @@ export class RepaymentsService {
   private check(x: Loaded, kind: LoanActionKind, y: any) {
     if (x.loan.status !== "active" || !x.rows.length) throw err.state("Changing the loan", x.loan.status);
     const today = tehranToday();
-    if (kind === "waive") { if (big(y.amount) <= 0n || big(y.amount) > x.state.penalty) throw E.penalty(x.state.penalty); return; }
+    if (kind === "waive") { if (big(y.amount) <= 0n || big(y.amount) > x.state.penalty) throw E.penalty(x.state.penalty); if (x.state.outstanding - big(y.amount) < x.reserved) throw E.reserved(); return; }
     if (x.request.status !== "completed") throw E.stages(); // money still to be paid out would change the debt
     if (kind === "call") {
       if (this.called(x)) throw E.called();

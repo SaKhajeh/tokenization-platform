@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callable, guarantorsPreConsent, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, guarantorsPreConsent, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
 
 const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
 const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
@@ -92,5 +92,46 @@ describe("problem loans (doc 10 C17)", () => {
     expect(["ij", "cj", "ii"].map((t) => [callable(t, "2026-01-01", "2026-01-02"), callable(t, "2026-01-01", "2026-02-05"), callable(t, "2026-01-01", "2026-03-05")])).toEqual([[false, true, true], [false, false, true], [true, true, true]]);
     expect([guarantorsPreConsent("cj"), guarantorsPreConsent("ii")]).toEqual([true, false]);
     expect(seriouslyLate("2026-01-01", "2026-02-05", "ij")).toBe(true);
+  });
+});
+
+describe("the committee's own instalments (doc 10 C18)", () => {
+  const table = ["مبلغ جعل (عدد)", "تعداد", "مبلغ قسط (عدد)", "مبلغ قسط (حروف)", "روز", "ماه", "سال", "تاریخ پایان"];
+  const loan = ["مبلغ تسهیلات (عدد)", "نرخ کارمزد", "تعداد اقساط", "فاصله اقساط (ماه)", "تاریخ اولین قسط", "مدت کل (ماه)", "مبلغ قسط (عدد)", "روز", "ماه", "سال"];
+  it("profit every three months, the principal with the last one", () => {
+    const p = profitFirst(1000n, 100n, 3, 3);
+    expect(p).toEqual([{ month: 3, amount: "33" }, { month: 6, amount: "33" }, { month: 9, amount: "1034" }]);
+    expect(planInterval(p)).toBe(3);
+    expect(planNumbers(table, p)).toEqual({ "تعداد": "3", "فاصله اقساط (ماه)": "3" });
+    expect(planProblem(loan, p, 1100n, "2026-05-01")).toBeNull();
+  });
+  it("what does not fit the contract is refused", () => {
+    const row = (month: number, amount = "500") => ({ month, amount });
+    expect(planProblem(["مبلغ قسط (عدد)", "تعداد اقساط"], [row(1, "1000")], 1000n, "2026-05-01")).toBe("template"); // the credit line: equal instalments
+    expect(planProblem(table, [row(3), row(3)], 1000n, "2026-05-01")).toBe("dates");
+    expect(planProblem(table, [row(3), { due: "2027-01-01", amount: "500" }], 1000n, "2026-05-01")).toBe("dates"); // one kind of date
+    expect(planProblem(table, [{ due: "2026-05-01", amount: "1000" }], 1000n, "2026-05-01")).toBe("dates");
+    expect(planProblem(table, [row(1), row(2), row(9, "1")], 1001n, "2026-05-01")).toBeNull(); // the jo'ale's table takes any dates
+    expect(planProblem(loan, [row(1), row(2), row(9, "1")], 1001n, "2026-05-01")).toBe("spacing");
+    expect(planProblem(table, [row(1), row(2)], 1001n, "2026-05-01")).toBe("sum");
+    expect(planProblem(table, [], 0n, "2026-05-01")).toBe("dates");
+  });
+  it.each([["months", profitFirst(1000n, 100n, 3, 2)], ["fixed dates", [{ due: "2026-09-01", amount: "70" }, { due: "2027-02-15", amount: "1030" }]]])("printed and scheduled alike: %s", (_n, plan) => {
+    const committee = { "مبلغ جعل (عدد)": 1100n, "تعداد": "2" };
+    const f = resolveFields({ labels: table, system: { no: "x", date: "2026-05-01" }, fund: {}, company: {}, request: {}, committee, plan, manual: {} });
+    const values = Object.fromEntries(f.map((x) => [x.label, x.value]));
+    expect(f.filter((x) => x.missing)).toEqual([]);
+    const s = contractSchedule(values, committee);
+    expect(s).toEqual(planDates("2026-05-01", plan).map((due, i) => ({ due, amount: BigInt(plan[i].amount) })));
+    expect(String(values["تاریخ پایان"]).replace(/[۰-۹]/g, (c) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(c)))).toBe(isoToJalali(s[1].due));
+  });
+});
+
+describe("a payment recorded later (doc 10 C19)", () => {
+  it("counts from the day it was paid, and what finds nothing to pay is reported", () => {
+    const on = (d: string, amount: bigint) => ({ on: d, amount });
+    expect(loanState({ rows, payments: [on("2026-01-01", 1000n)], late, today: "2026-01-20" })).toMatchObject({ penalty: 0n, overdue: 0n, unapplied: 0n });
+    expect(loanState({ rows, payments: [on("2026-01-11", 1000n)], late, today: "2026-01-20" })).toMatchObject({ penalty: 10n, overdue: 0n });
+    expect(loanState({ rows, payments: [on("2026-01-01", 3005n)], late, today: "2026-01-20" })).toMatchObject({ outstanding: 0n, unapplied: 5n });
   });
 });

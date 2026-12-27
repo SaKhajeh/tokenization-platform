@@ -9,7 +9,7 @@
  * ISO; Jalali only for display, in the contract text.
  */
 import type { Machine } from "./stateMachines.js";
-import { addDays, isoToJalali, jalaliToIso, isoToUtcDate } from "./jalali.js";
+import { addDays, isoToJalali, jalaliToIso, isoToUtcDate, type IsoDate } from "./jalali.js";
 import { formatMoney, toPersianDigits } from "./money.js";
 import type { FacilityRoute, ServiceKind } from "./services.js";
 
@@ -129,6 +129,44 @@ export function committeeFields(labels: readonly string[]): string[] {
   return [...own, ...extra.filter((x) => !own.includes(x))];
 }
 
+// ------------------------------------------------------------------ an instalment plan of the committee's own (doc 10 C18)
+
+/** One instalment: so many months after the first payment, or on a fixed date. A plan uses one of the two throughout. */
+export interface PlanRow { month?: number; due?: IsoDate; amount: string }
+/** Only a contract that prints a table of instalments can hold different amounts; the others say the instalments are equal. */
+export const planAllowed = (labels: readonly string[]) => labels.includes("روز") && labels.includes("مبلغ قسط (عدد)");
+/** The loan contracts say each instalment follows the last after the same number of months. */
+export const planRegular = (labels: readonly string[]) => labels.includes("فاصله اقساط (ماه)");
+/** The profit (or fee) in equal parts every `every` months, `count` times, and the principal with the last one. */
+export function profitFirst(principal: bigint, profit: bigint, every: number, count: number): PlanRow[] {
+  const each = count > 0 ? profit / BigInt(count) : 0n;
+  return Array.from({ length: Math.max(0, count) }, (_, i) => ({ month: (i + 1) * every, amount: (i === count - 1 ? profit - each * BigInt(count - 1) + principal : each).toString() }));
+}
+/** The same number of months between every two instalments, or null. A single instalment counts from the first payment. */
+export function planInterval(rows: readonly PlanRow[]): number | null {
+  if (!rows.length || rows.some((r) => !r.month)) return null;
+  if (rows.length === 1) return rows[0].month!;
+  const gap = rows[1].month! - rows[0].month!;
+  return rows.every((r, i) => i === 0 || r.month! - rows[i - 1].month! === gap) ? gap : null;
+}
+/** What is wrong with a plan for this template and debt, or null. */
+export function planProblem(labels: readonly string[], rows: readonly PlanRow[], debt: bigint, today: IsoDate): "template" | "dates" | "spacing" | "sum" | null {
+  if (!planAllowed(labels)) return "template";
+  const months = rows.every((r) => Number.isInteger(r.month) && r.month! > 0 && r.due === undefined);
+  const fixed = rows.every((r) => !!r.due && r.month === undefined);
+  if (!rows.length || (!months && !fixed)) return "dates";
+  if (rows.some((r, i) => (months ? i > 0 && r.month! <= rows[i - 1].month! : r.due! <= (i ? rows[i - 1].due! : today)))) return "dates";
+  if (planRegular(labels) && planInterval(rows) === null) return "spacing";
+  if (rows.some((r) => !/^[1-9]\d{0,17}$/.test(r.amount)) || rows.reduce((a, r) => a + BigInt(r.amount), 0n) !== debt) return "sum";
+  return null;
+}
+/** The committee's numbers that follow from the plan: how many instalments and, when regular, how far apart. */
+export function planNumbers(labels: readonly string[], rows: readonly PlanRow[]): Record<string, string> {
+  const gap = planInterval(rows);
+  return { [labels.includes("تعداد") ? "تعداد" : "تعداد اقساط"]: String(rows.length), ...(gap ? { "فاصله اقساط (ماه)": String(gap) } : {}) };
+}
+export const planDates = (start: IsoDate, rows: readonly PlanRow[]): IsoDate[] => rows.map((r) => r.due ?? addJalaliMonthsClamped(addDays(start, 10), r.month!));
+
 // ------------------------------------------------------------------ amounts in words, digits, dates
 
 /** Persian words for a whole number (rials), e.g. 37200000000 → «سی و هفت میلیارد و دویست میلیون». */
@@ -182,6 +220,8 @@ export interface ResolveInput {
   request: { title?: string | null; amount?: bigint | null; letter_no?: string | null; beneficiary?: string | null; beneficiary_id?: string | null; base_contract?: string | null; guarantee_kind?: string | null; guarantee_due?: string | null; letter_date?: string | null; vp_letter_no?: string | null; vp_letter_date?: string | null };
   /** the committee's values; money as bigint rials, other numbers as strings */
   committee: Record<string, string | bigint>;
+  /** the committee's own instalments instead of equal ones (doc 10 C18) */
+  plan?: readonly PlanRow[] | null;
   /** debt purchase: the approved cheques and their totals */
   debt?: { cheques: Cheque[]; face: bigint; price: bigint; last_due: string | null };
   /** guarantee: deposit and fee */
@@ -209,15 +249,18 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
   const start = x.system.signed_on ?? x.system.date;
   const ops = n("مدت عملیات (ماه)") || n("مدت پرداخت (ماه)");
   const count = n("تعداد اقساط") || n("تعداد") || 0, every = n("فاصله اقساط (ماه)") || 1, grace = n("دوره تنفس (ماه)");
-  const total = n("مدت بازپرداخت (ماه)") ? ops + grace + n("مدت بازپرداخت (ماه)") : n("فاصله اقساط (ماه)") && count ? (ops + grace || every) + (count - 1) * every : ops + grace;
+  const plan = x.plan?.length ? x.plan : null;
+  const total = plan ? plan[plan.length - 1].month ?? 0 : n("مدت بازپرداخت (ماه)") ? ops + grace + n("مدت بازپرداخت (ماه)") : n("فاصله اقساط (ماه)") && count ? (ops + grace || every) + (count - 1) * every : ops + grace;
   const remaining = () => (c["مبلغ فروش اقساطی (عدد)"] === undefined ? null : big(c["مبلغ فروش اقساطی (عدد)"]) - big(c["مبلغ پیش‌پرداخت (عدد)"] ?? 0n));
-  const dates = count ? instalmentDates(start, { operationsMonths: ops || 0, graceMonths: n("دوره تنفس (ماه)"), count, everyMonths: every }) : [];
+  const dates = plan ? planDates(start, plan) : count ? instalmentDates(start, { operationsMonths: ops || 0, graceMonths: n("دوره تنفس (ماه)"), count, everyMonths: every }) : [];
   const instalment = () => {
+    if (plan) return BigInt(plan[0].amount);
     const base = remaining() ?? c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n;
     return count ? (big(base) + big(c["مبلغ کارمزد (عدد)"] ?? 0n)) / BigInt(count) : null;
   };
   /** In a table of instalments the last one takes the remainder, so the rows add up to the debt. */
   const instalmentRows = (): bigint[] | null => {
+    if (plan) return x.labels.includes("روز") ? plan.map((r) => BigInt(r.amount)) : null;
     const each = instalment();
     if (!count || each === null || !x.labels.includes("روز")) return null;
     const base = big(remaining() ?? c["مبلغ جعل (عدد)"] ?? c["مبلغ تسهیلات (عدد)"] ?? x.request.amount ?? 0n) + big(c["مبلغ کارمزد (عدد)"] ?? 0n);
@@ -260,7 +303,7 @@ export function resolveFields(x: ResolveInput): ResolvedField[] {
           if (x.until) return jalaliText(x.until);
           if (x.debt) return x.debt.last_due ? jalaliText(x.debt.last_due) : "";
           if (x.guarantee) return jalaliText(x.guarantee.framework_until ?? x.guarantee.due_on);
-          if (dates.length && !n("مدت بازپرداخت (ماه)")) return jalaliText(dates[dates.length - 1]);
+          if (dates.length && (plan || !n("مدت بازپرداخت (ماه)"))) return jalaliText(dates[dates.length - 1]);
           const months = total || n("مدت مشارکت");
           return months ? jalaliText(addJalaliMonthsClamped(start, months)) : "";
         }
@@ -354,7 +397,7 @@ export const FRAMEWORK: Machine<FrameworkStatus> = { pending: ["signed", "closed
 
 export type PayoutStatus = "prepared" | "approved" | "sent" | "completed" | "failed" | "cancelled";
 /** doc 10 C10: like a disbursement (doc 09 S18). */
-export const SERVICE_PAYOUT: Machine<PayoutStatus> = { prepared: ["approved", "cancelled"], approved: ["sent", "cancelled"], sent: ["completed", "failed"], completed: [], failed: [], cancelled: [] };
+export const SERVICE_PAYOUT: Machine<PayoutStatus> = { prepared: ["approved", "cancelled"], approved: ["sent", "cancelled", "completed"], sent: ["completed", "failed"], completed: [], failed: [], cancelled: [] };
 
 /** The company's request for a facility's next payment (doc 10 C14). */
 export type PaymentStageStatus = "submitted" | "returned" | "confirmed" | "approved" | "paid" | "closed";

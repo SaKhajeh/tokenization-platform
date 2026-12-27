@@ -1,7 +1,7 @@
 /** HTTP endpoints for contracts, signing, debt purchase, payouts and guarantees (doc 10). */
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { COLLATERAL_KINDS, TEMPLATE_IDS } from "@tp/domain";
+import { COLLATERAL_KINDS, OUTSIDE_WAYS, TEMPLATE_IDS } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -23,7 +23,8 @@ const zValues = z.record(z.string().max(120), z.string().max(2000)).refine((v) =
 export const zCollateral = z.array(z.object({
   kind: z.enum(COLLATERAL_KINDS), amount: z.string().regex(/^\d{1,18}$/).nullish(), qty: z.string().regex(/^\d{1,6}$/).nullish(), note: z.string().trim().max(500).nullish(),
 })).max(30);
-export const zContractInput = z.object({ template: z.enum(TEMPLATE_IDS).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
+const zPlan = z.array(z.object({ month: z.number().int().min(1).max(240).optional(), due: zDate.optional(), amount: zRial })).min(1).max(120);
+export const zContractInput = z.object({ plan: zPlan.optional(), template: z.enum(TEMPLATE_IDS).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
 export const zFrameworkInput = z.object({ kind: z.enum(["services", "guarantee"]), ceiling: zRial, valid_to: zDate, values: zValues.optional(), collateral: zCollateral.optional() });
 const zSlot = z.object({ date: zDate, from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) });
 const zCheque = z.object({
@@ -284,7 +285,7 @@ export class PayoutsController {
   @StaffOnly("finance_officer")
   @Idempotent()
   prepare(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    return this.svc.prepare(req, parse(zId, p).id, parse(z.object({ bank_account_id: zUuid, amount: zRial.nullish() }), body));
+    return this.svc.prepare(req, parse(zId, p).id, parse(z.object({ bank_account_id: zUuid.nullish(), amount: zRial.nullish(), settle: z.object({ request_id: zUuid, amount: zRial }).nullish() }), body));
   }
 
   @Post("admin/service-payouts/:id/approve")
@@ -417,6 +418,47 @@ export class RepaymentsController {
   debt(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
     return this.svc.debtOutcome(req, parse(zId, p).id, parse(z.object({ outcome: z.enum(["collected", "bounced"]), on: zDate.nullish(), reason: z.string().trim().max(500).nullish() }), body));
   }
+
+  /** Doc 10 C19: paid outside the wallet — recorded with a document, confirmed by another person. */
+  @Post("admin/service-requests/:id/outside-payments/upload-url")
+  @HttpCode(200)
+  @StaffOnly("finance_officer", "finance_manager")
+  outsideUpload(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.uploadUrl(req, parse(zId, p).id, parse(z.object({ filename: z.string().min(1).max(200), mime: z.string().max(120), size: z.number().int().positive().max(20 * 1024 * 1024) }), body));
+  }
+
+  @Post("admin/service-requests/:id/outside-payments/upload-complete")
+  @HttpCode(200)
+  @StaffOnly("finance_officer", "finance_manager")
+  outsideUploaded(@Param() p: unknown, @Body() body: unknown) {
+    const b = parse(z.object({ document_id: zUuid, sha256: z.string().regex(/^[0-9a-f]{64}$/) }), body);
+    return this.svc.uploadComplete(parse(zId, p).id, b.document_id, b.sha256);
+  }
+
+  @Post("admin/service-requests/:id/outside-payments")
+  @HttpCode(201)
+  @StaffOnly("finance_officer", "finance_manager")
+  @Idempotent()
+  outside(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.recordOutside(req, parse(zId, p).id, parse(z.object({ amount: zRial, paid_on: zDate, way: z.enum(OUTSIDE_WAYS), reference: z.string().trim().max(100).nullish(), reason: zText(5, 1000), document_id: zUuid }), body));
+  }
+
+  @Post("admin/outside-payments/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("finance_manager", "fund_manager")
+  @StepUp()
+  @Idempotent()
+  outsideDecide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decideOutside(req, parse(zId, p).id, parse(zLoanDecision, body)); }
+
+  @Post("admin/outside-payments/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly("finance_officer", "finance_manager")
+  @Idempotent()
+  outsideCancel(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.cancelOutside(req, parse(zId, p).id); }
+
+  @Get("admin/outside-payments/:id/file")
+  @StaffOnly(...CONTRACT_STAFF)
+  outsideFile(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.outsideFile(req, parse(zId, p).id); }
 
   /** Doc 10 C17: calling the debt, new dates, forgiving the penalty — proposed here, decided by another person. */
   @Post("admin/service-requests/:id/loan-actions")

@@ -5,13 +5,15 @@ import { ApiError } from "@tp/client";
 import { Banner, Button, Card, Chip, JalaliDateInput, KV, Progress, Select, TextInput, fa, jdate, latin, toman } from "@tp/ui";
 import { R } from "@/components/CommitteeContract";
 import { LoanActions, type LoanForActions } from "@/components/LoanActions";
+import { OutsidePayments, type LoanForOutside } from "@/components/OutsidePayments";
+import { paidHow, type OutsideWay } from "@tp/domain/repayments";
 import { useStaff } from "@/lib/me";
 
-interface Loan extends LoanForActions {
+interface Loan extends LoanForActions, LoanForOutside {
   penalty_waived: string;
   status: string; has_schedule: boolean; editable: boolean; total: string; repaid: string; remaining: string; overdue: string; penalty: string; penalty_paid: string; outstanding: string; late: { kind: string; rate: string };
   rows: { seq: number; due: string; amount: string; paid: string; state: "paid" | "overdue" | "due"; days_late: number }[];
-  payments: { id: string; amount: string; method: string; paid_on: string }[];
+  payments: { id: string; amount: string; method: string; paid_on: string; way: OutsideWay | null; reference: string | null; from_no: string | null }[];
   cheques: { id: string; bank: string; sayad: string; due_on: string; amount: string; status: string; reason: string | null; outcome_on: string | null }[];
 }
 export const today = () => new Date(Date.now() + 3.5 * 3600_000).toISOString().slice(0, 10);
@@ -69,11 +71,13 @@ export function RepaymentDesk({ id, onDone }: { id: string; onDone: (m: string) 
             <tbody>{x.rows.map((r) => <tr key={r.seq}><td>{fa(r.seq)}</td><td>{jdate(r.due)}</td><td className="num">{toman(r.amount)}</td><td className="num">{toman(r.paid)}</td><td><Chip tone={r.state === "paid" ? "success" : r.state === "overdue" ? "danger" : "neutral"}>{r.state === "paid" ? "پرداخت شد" : r.state === "overdue" ? `${fa(r.days_late)} روز تأخیر` : "در موعد"}</Chip></td></tr>)}</tbody></table></div>
         </>}
         <LoanActions id={id} x={x} onDone={(m) => { q.reload(); onDone(m); }} />
+        {x.reserved !== "0" && <Banner tone="info">یک دستور پرداخت تسهیلات تازه، {toman(x.reserved)} از این بدهی را تسویه می‌کند.</Banner>}
+        {x.has_schedule && <OutsidePayments id={id} x={x} onDone={(m) => { q.reload(); onDone(m); }} />}
         {x.cheques.length > 0 && <><h3 className="t-h3">چک‌های اقساط</h3><div className="table-wrap"><table className="table"><thead><tr><th>بانک و صیاد</th><th>سررسید</th><th>مبلغ</th><th>وضعیت</th><th /></tr></thead>
           <tbody>{x.cheques.map((c) => <tr key={c.id}><td>{c.bank}<div className="t-small"><span className="ltr">{c.sayad}</span></div></td><td>{jdate(c.due_on)}</td><td className="num">{toman(c.amount)}</td>
             <td><Chip tone={CH_FA[c.status][1]}>{CH_FA[c.status][0]}</Chip>{(c.outcome_on || c.reason) && <div className="t-small">{[c.outcome_on && jdate(c.outcome_on), c.reason].filter(Boolean).join(" — ")}</div>}</td>
             <td>{can("repay.collect") && ["held", "bounced"].includes(c.status) && <ChequeOutcome path={`/admin/instalment-cheques/${c.id}/outcome`} status={c.status} due={c.due_on} canReturn onDone={() => { q.reload(); onDone("نتیجه‌ی چک ثبت شد"); }} />}</td></tr>)}</tbody></table></div></>}
-        {x.payments.length > 0 && <><h3 className="t-h3">پرداخت‌ها</h3><ul className="list">{x.payments.map((p) => <li key={p.id}><span className="grow">{toman(p.amount)}</span><span className="t-small t-muted">{p.method === "wallet" ? "از کیف پول" : "وصول چک"} — {jdate(p.paid_on)}</span></li>)}</ul></>}
+        {x.payments.length > 0 && <><h3 className="t-h3">پرداخت‌ها</h3><ul className="list">{x.payments.map((p) => <li key={p.id}><span className="grow">{toman(p.amount)}</span><span className="t-small t-muted">{paidHow(p)} — {jdate(p.paid_on)}</span></li>)}</ul></>}
         {form && <div className="stack">
           {form === "cheques" && <TextInput label="بانک چک‌ها" value={bank} onValue={setBank} />}
           {lines.map((l, i) => <div key={i} className="slot-row">

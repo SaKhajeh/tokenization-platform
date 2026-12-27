@@ -1,6 +1,6 @@
 /**
  * A facility's repayment (doc 10 C15), as the contracts say:
- *  - instalments are equal, on the contract's dates; the last one takes what is left of the total;
+ *  - the instalments are the rows the contract prints; without a table they are equal and the last takes the remainder;
  *  - a delay in the payment stages does not move them, and when the fund has not paid the whole facility the debt is in
  *    proportion to what was paid: fewer instalments of the same amount;
  *  - the late penalty counts from the due date on the overdue amount, daily per thousand or yearly percent.
@@ -43,7 +43,10 @@ export function contractSchedule(values: Values, committee: Record<string, unkno
   if (!dates.length || dates.some((x) => !x)) return [];
   const total = contractDebt(committee);
   if (total <= 0n) return [];
-  return splitEqual(total, dates.length).map((amount, i) => ({ due: dates[i], amount }));
+  // the amounts printed in the table (they differ when the committee gave its own plan, doc 10 C18)
+  const printed = list("مبلغ قسط (عدد)").map(whole);
+  const own = printed.length === dates.length && printed.every((a) => a > 0n) && printed.reduce((a, b) => a + b, 0n) === total;
+  return (own ? printed : splitEqual(total, dates.length)).map((amount, i) => ({ due: dates[i], amount }));
 }
 export function lateRule(c: Record<string, unknown>): LateRule {
   const r = (k: string) => latin(String(c[k] ?? "")).replace("٫", ".").trim();
@@ -66,7 +69,7 @@ export function owedInstalments(rows: Instalment[], paidOut: bigint, approved: b
 }
 
 export interface LoanRow { seq: number; due: IsoDate; amount: bigint; paid: bigint; state: "paid" | "overdue" | "due"; days_late: number }
-export interface LoanState { rows: LoanRow[]; total: bigint; repaid: bigint; remaining: bigint; overdue: bigint; penalty: bigint; penalty_paid: bigint; penalty_waived: bigint; outstanding: bigint; next: LoanRow | null }
+export interface LoanState { rows: LoanRow[]; total: bigint; repaid: bigint; remaining: bigint; overdue: bigint; penalty: bigint; penalty_paid: bigint; penalty_waived: bigint; outstanding: bigint; next: LoanRow | null; /** money that found nothing left to pay */ unapplied: bigint }
 /** What the fund decided about a loan (doc 10 C17), from the day it took effect. `at` orders events of the same day. */
 export type LoanEvent = { on: IsoDate; at?: string } & (
   | { type: "call"; pay_by: IsoDate }                 // everything unpaid falls due by this day
@@ -81,7 +84,7 @@ export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; at?:
   let cur = x.rows.map((r) => ({ due: r.due, amount: r.amount, rem: r.amount }));
   const [i, f = ""] = x.late.rate.split(".");
   const num = BigInt(i + f.padEnd(6, "0")), den = 1_000_000n * (x.late.kind === "daily" ? 1000n : 36500n);
-  let rialDays = 0n, penPaid = 0n, waived = 0n, last = cur.length ? cur.reduce((a, r) => (r.due < a ? r.due : a), cur[0].due) : x.today;
+  let rialDays = 0n, penPaid = 0n, waived = 0n, unapplied = 0n, last = cur.length ? cur.reduce((a, r) => (r.due < a ? r.due : a), cur[0].due) : x.today;
   const accrue = (to: IsoDate) => {
     if (to <= last) return;
     for (const r of cur) if (r.rem > 0n && r.due < to) rialDays += r.rem * BigInt(daysBetween(r.due > last ? r.due : last, to));
@@ -100,7 +103,7 @@ export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; at?:
     left = settle(left, late);
     const toPen = left < n ? left : n;
     penPaid += toPen;
-    settle(left - toPen, () => true);
+    unapplied += settle(left - toPen, () => true);
   };
   const decide = (e: LoanEvent) => {
     if (e.type === "waive") { const n = penalty(); waived += e.amount < n ? e.amount : n; return; }
@@ -121,7 +124,7 @@ export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; at?:
   const rows = cur.map((r, k): LoanRow => ({ seq: k + 1, due: r.due, amount: r.amount, paid: r.amount - r.rem, state: r.rem === 0n ? "paid" : r.due < x.today ? "overdue" : "due", days_late: r.rem > 0n && r.due < x.today ? daysBetween(r.due, x.today) : 0 }));
   const sum = (g: (r: LoanRow) => bigint) => rows.reduce((a, r) => a + g(r), 0n);
   const remaining = sum((r) => r.amount - r.paid), pen = penalty();
-  return { rows, total: sum((r) => r.amount), repaid: sum((r) => r.paid), remaining, overdue: sum((r) => (r.state === "overdue" ? r.amount - r.paid : 0n)), penalty: pen, penalty_paid: penPaid, penalty_waived: waived, outstanding: remaining + pen, next: rows.find((r) => r.state !== "paid") ?? null };
+  return { rows, total: sum((r) => r.amount), repaid: sum((r) => r.paid), remaining, overdue: sum((r) => (r.state === "overdue" ? r.amount - r.paid : 0n)), penalty: pen, penalty_paid: penPaid, penalty_waived: waived, outstanding: remaining + pen, next: rows.find((r) => r.state !== "paid") ?? null, unapplied };
 }
 
 /**
@@ -139,6 +142,17 @@ export type LoanActionKind = (typeof LOAN_ACTIONS)[number];
 export type LoanActionStatus = "proposed" | "offered" | "done" | "rejected" | "declined" | "cancelled";
 /** Proposed by one person, decided by another; new dates are then offered to the company, which accepts or declines. */
 export const LOAN_ACTION: Machine<LoanActionStatus> = { proposed: ["offered", "done", "rejected", "cancelled"], offered: ["done", "declined", "cancelled"], done: [], rejected: [], declined: [], cancelled: [] };
+
+/** A repayment that did not come through the wallet or a cheque in the register (doc 10 C19): finance records it, another person confirms. */
+export const OUTSIDE_WAYS = ["facility", "transfer", "cash", "other"] as const;
+export type OutsideWay = (typeof OUTSIDE_WAYS)[number];
+export const OUTSIDE_WAY_FA: Record<OutsideWay, string> = { facility: "از محل تسهیلات تازه", transfer: "واریز بانکی", cash: "نقدی", other: "روش دیگر" };
+export type OutsideStatus = "recorded" | "confirmed" | "rejected" | "cancelled";
+export const OUTSIDE_PAYMENT: Machine<OutsideStatus> = { recorded: ["confirmed", "rejected", "cancelled"], confirmed: [], rejected: [], cancelled: [] };
+
+/** How a repayment reached the fund, in words. */
+export const paidHow = (p: { method: string; way?: OutsideWay | null; reference?: string | null; from_no?: string | null }) =>
+  p.method === "wallet" ? "از کیف پول" : p.method === "cheque" ? "وصول چک" : p.method === "facility" ? `از محل تسهیلات تازه‌ی ${p.from_no ?? ""}`.trim() : `${OUTSIDE_WAY_FA[p.way!]}${p.reference ? ` (${p.reference})` : ""}`;
 
 /** When staff must decide and tell the guarantors: when the debt may be called, and at the latest after two months. */
 export const seriousMonths = (template: string) => callAfterMonths(template) || 2;

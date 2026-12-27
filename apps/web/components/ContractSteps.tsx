@@ -42,7 +42,7 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
   const g = useQuery(org && d.service === "guarantee" && ["deposit", "issue", "completed"].includes(d.status) ? `guar:${d.id}:${d.status}` : null,
     () => api.get<{ amount: string; deposit: string; fee: string; due_on: string; guarantee_no: string | null; status: string }>(`/service-requests/${d.id}/guarantee`));
   const pay = useQuery(org && d.service !== "guarantee" && ["payout", "stages", "stage_review", "stage_approval", "completed"].includes(d.status) ? `payouts:${d.id}:${d.status}` : null,
-    () => api.get<{ id: string; amount: string; iban: string; status: string; updated_at: string }[]>(`/service-requests/${d.id}/payouts`));
+    () => api.get<{ id: string; amount: string; bank_amount: string; settle_amount: string | null; settle_no: string | null; iban: string | null; status: string; updated_at: string }[]>(`/service-requests/${d.id}/payouts`));
   const banks = useQuery(org && d.status === "payout" ? `banks:${org.id}` : null, () => api.get<{ id: string; status: string }[]>("/bank-accounts"));
   const bal = useQuery(org && d.status === "deposit" ? `bal:${org.id}:${d.id}` : null, () => api.get<{ available: string }>("/balances"));
   const [slot, setSlot] = useState<number | null>(null);
@@ -110,8 +110,8 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
         <Tracker steps={steps.map(([l]) => l)} current={at} />
         {d.status === "payout" && banks.data && !banks.data.some((b) => b.status === "verified") && <Banner tone="warning">برای دریافت وجه، یک <Link href="/bank">حساب بانکی تأییدشده</Link> به نام شرکت لازم است.</Banner>}
         {!!pay.data?.length && <ul className="list">{pay.data.filter((p) => p.status !== "cancelled").map((p) => (
-          <li key={p.id}><span className="grow">{toman(p.amount)}<span className="v2-item-s">به حساب <span className="ltr">{p.iban}</span></span></span>
-            <Chip tone={p.status === "completed" ? "success" : p.status === "failed" ? "danger" : "info"}>{p.status === "completed" ? `واریز شد — ${jdate(p.updated_at)}` : p.status === "failed" ? "ناموفق — صندوق پیگیری می‌کند" : p.status === "sent" ? "در راه بانک" : "در دست تأیید مالی"}</Chip></li>
+          <li key={p.id}><span className="grow">{toman(p.amount)}{p.settle_amount && <span className="v2-item-s">{toman(p.settle_amount)} بابت بدهی <span className="ltr" style={{ whiteSpace: "nowrap" }}>{p.settle_no}</span></span>}{p.iban && <span className="v2-item-s">{p.settle_amount && `${toman(p.bank_amount)} `}به حساب <span className="ltr">{p.iban}</span></span>}</span>
+            <Chip tone={p.status === "completed" ? "success" : p.status === "failed" ? "danger" : "info"}>{p.status === "completed" ? `${p.iban ? "واریز شد" : "تسویه شد"} — ${jdate(p.updated_at)}` : p.status === "failed" ? "ناموفق — صندوق پیگیری می‌کند" : p.status === "sent" ? "در راه بانک" : "در دست تأیید مالی"}</Chip></li>
         ))}</ul>}
         {g.data?.guarantee_no && <Banner tone="success">ضمانت‌نامه‌ی شماره‌ی {g.data.guarantee_no} صادر شد{g.data.due_on ? ` (سررسید ${jdate(g.data.due_on)})` : ""}. اصل آن را نماینده‌ی معرفی‌شده دریافت می‌کند.</Banner>}
         {list.length > 0 && d.status !== "signing" && <><h3 className="t-h3 sec">قراردادها</h3><ContractRows contracts={list} /></>}

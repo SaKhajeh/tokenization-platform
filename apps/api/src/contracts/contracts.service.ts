@@ -21,6 +21,7 @@ import {
   CONTRACT, FRAMEWORK, GUARANTEE_TYPES, SERVICE_REQUEST, TEMPLATES, addJalaliMonthsClamped, allowedTemplates, classifyField, committeeFields, frameworkFits, jalaliText, daysBetween, debtPrice, defaultTemplate, isMoneyField, jalaliYearOf, resolveFields,
   transition, validateSlots, type CollateralItem, type ContractStatus, type FrameworkStatus, type ResolvedField, type ServiceKind, type ServiceRequestStatus,
   type Slot, type TemplateId,
+  LOAN_FEE, contractDebt, planAllowed, planInterval, planNumbers, planProblem, planRegular, type PlanRow,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -39,6 +40,11 @@ import { DOCX_MIME, fillTemplate, previewTemplate, templateFields, type FieldVal
 export const err = {
   state: (what: string, s: string) => new ApiError(409, "WRONG_STATE", `${what} is not possible in state ${s}`, "این کار در وضعیت فعلی ممکن نیست.", { state: s }),
   template: (t: string) => new ApiError(422, "TEMPLATE_NOT_ALLOWED", `Template ${t} does not fit this service`, "این قالب قرارداد برای این خدمت نیست."),
+  plan: (why: "template" | "dates" | "spacing" | "sum", debt?: bigint) => new ApiError(422, "PLAN_INVALID", `Instalment plan: ${why}`, {
+    template: "متن این نوع قرارداد فقط قسط‌های مساوی را می‌پذیرد.", dates: "تاریخ قسط‌ها باید پشت سر هم و پس از امروز باشد.",
+    spacing: "طبق متن این قرارداد، فاصله‌ی قسط‌ها باید یکسان باشد؛ فقط مبلغ آن‌ها می‌تواند متفاوت باشد.", sum: "جمع قسط‌ها باید برابر کل بدهی قرارداد باشد.",
+  }[why], { why, ...(debt === undefined ? {} : { debt: debt.toString() }) }),
+  planPast: () => new ApiError(409, "PLAN_DATE_PASSED", "The first instalment date has passed", "تاریخ اولین قسطی که کمیته تعیین کرده گذشته است؛ این قرارداد با این تاریخ‌ها قابل ارسال نیست."),
   committee: (labels: string[]) => new ApiError(422, "COMMITTEE_VALUES_MISSING", `${labels.length} committee value(s) missing`, `این اعداد مصوبه وارد نشده است: ${labels.map((l) => l.replace(" (عدد)", "")).join("، ")}`, { missing: labels }),
   missing: (labels: string[]) => new ApiError(422, "CONTRACT_INCOMPLETE", `${labels.length} field(s) missing`, `${labels.length} فیلد قرارداد خالی است: ${labels.slice(0, 5).join("، ")}${labels.length > 5 ? "…" : ""}`, { missing: labels }),
   locked: (labels: string[]) => new ApiError(422, "FIELD_LOCKED", "These fields come from the committee or the system", `این فیلدها از مصوبه‌ی کمیته یا سامانه می‌آیند و قابل ویرایش نیستند: ${labels.slice(0, 5).join("، ")}`, { locked: labels }),
@@ -57,7 +63,7 @@ const LRM = "\u200e";
 /** JSON with sorted keys (jsonb does not keep key order). */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
 
-export interface ContractInput { template?: TemplateId; values?: Record<string, string>; collateral?: CollateralItem[] }
+export interface ContractInput { plan?: PlanRow[]; template?: TemplateId; values?: Record<string, string>; collateral?: CollateralItem[] }
 export interface FrameworkInput { kind: "services" | "guarantee"; ceiling: string; valid_to: string; values?: Record<string, string>; collateral?: CollateralItem[] }
 
 @Injectable()
@@ -124,7 +130,7 @@ export class ContractsService {
     // a later service under an active multiple-use contract is drawn from it: from its ceiling and from the limit (C6)
     if (useFramework) await this.drawServices(q, r, amount);
     // a multiple guarantee is one contract (gm) that is also the framework; otherwise the framework is a second contract (fs)
-    if (!(multiple && template === "gm")) created.push(await this.insertContract(q, req, r, template, "main", this.committeeValues(template, amount, { ...defaults, ...(main?.values ?? {}) }), main?.collateral ?? []));
+    if (!(multiple && template === "gm")) created.push(await this.insertContract(q, req, r, template, "main", this.committeeValues(template, amount, { ...defaults, ...(main?.values ?? {}) }, main?.plan), main?.collateral ?? [], main?.plan));
     if (fw) {
       const ceiling = big(fw.ceiling);
       if (ceiling <= 0n) throw new ApiError(422, "CEILING_INVALID", "The ceiling must be positive", "سقف قرارداد دفعات باید مثبت باشد.");
@@ -145,8 +151,13 @@ export class ContractsService {
   }
 
   /** The committee's numbers of a template; the approved amount fills the template's main amount when not given. */
-  private committeeValues(template: TemplateId, amount: bigint, given: Record<string, string>) {
-    const labels = committeeFields(templateFields(template));
+  private committeeValues(template: TemplateId, amount: bigint, given: Record<string, string>, plan?: PlanRow[]) {
+    const own = templateFields(template);
+    if (plan && !planAllowed(own)) throw err.plan("template");
+    // with its own plan the committee does not give the count, the grace and the interval: they follow from the rows
+    const derived = plan ? planNumbers(own, plan) : {};
+    const labels = committeeFields(own).filter((l) => !plan || own.includes(l) || l === LOAN_FEE || l in derived);
+    given = { ...given, ...derived };
     const out: Record<string, string> = {};
     for (const [k, v] of Object.entries(given)) {
       if (!labels.includes(k)) continue;
@@ -159,7 +170,9 @@ export class ContractsService {
     if (main && !out[main]) out[main] = amount.toString();
     // a committee value is locked in the contract, so a blank one could never be filled later
     const missing = labels.filter((l) => out[l] === undefined);
+    if (plan && planRegular(own) && planInterval(plan) === null) throw err.plan("spacing");
     if (missing.length) throw err.committee(missing);
+    if (plan) { const p = planProblem(own, plan, contractDebt(out), tehranToday()); if (p) throw err.plan(p, contractDebt(out)); }
     return out;
   }
   /** Debt purchase: the committee's numbers are checked at the meeting though the contract is made after the cheques. */
@@ -198,7 +211,7 @@ export class ContractsService {
     if (!r) throw Errors.notFound("Service request");
     const vp = await this.vpOf(q, r);
     const ids = allowedTemplates(r.service, !!vp, r.service);
-    const t = (id: TemplateId) => ({ id, title: TEMPLATES[id].title, status: TEMPLATES[id].status, fields: committeeFields(templateFields(id)) });
+    const t = (id: TemplateId) => ({ id, title: TEMPLATES[id].title, status: TEMPLATES[id].status, fields: committeeFields(templateFields(id)), own_plan: planAllowed(templateFields(id)), regular: planRegular(templateFields(id)), printed: templateFields(id).filter((l) => committeeFields([l]).includes(l)) });
     const lim = await this.limits.limitStatus(q, r.org_id, false);
     return {
       default_template: defaultTemplate({ service: r.service, vp: vp ? { contract_type: vp.contract_type ?? "jo'ale", with_guarantor: vp.with_guarantor ?? true } : null }),
@@ -207,13 +220,13 @@ export class ContractsService {
     };
   }
 
-  private async insertContract(q: Queryable, req: AppRequest, r: any, template: TemplateId, role: "main" | "framework", committee: Record<string, string>, collateral: CollateralItem[]) {
+  private async insertContract(q: Queryable, req: AppRequest, r: any, template: TemplateId, role: "main" | "framework", committee: Record<string, string>, collateral: CollateralItem[], plan?: PlanRow[]) {
     const id = uuidv7();
     await q.query(
-      `insert into contracts (id, org_id, request_id, contract_no, template, role, committee, collateral) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-      [id, r.org_id, r.id, await this.nextNo(q), template, role, JSON.stringify(committee), JSON.stringify(collateral)],
+      `insert into contracts (id, org_id, request_id, contract_no, template, role, committee, collateral, plan) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [id, r.org_id, r.id, await this.nextNo(q), template, role, JSON.stringify(committee), JSON.stringify(collateral), plan ? JSON.stringify(plan) : null],
     );
-    await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.created", entityType: "contract", entityId: id, after: { template, role } });
+    await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.created", entityType: "contract", entityId: id, after: { template, role, ...(plan ? { plan } : {}) } });
     return id;
   }
 
@@ -311,7 +324,7 @@ export class ContractsService {
         letter_no: r.request_no ?? null, letter_date: r.signed_at ? tehranDay(r.signed_at) : null, beneficiary: w.beneficiary ?? null, beneficiary_id: w.benNid ?? null, base_contract: w.project ?? null,
         vp_letter_no: vp?.letter_no ?? null, vp_letter_date: vp?.letter_date ? iso(vp.letter_date) : null,
       },
-      committee, debt, guarantee: g ? { deposit: g.deposit, fee: g.fee, due_on: g.due_on } : undefined, until: fw ? iso(fw.valid_to) : null,
+      committee, plan: c.plan, debt, guarantee: g ? { deposit: g.deposit, fee: g.fee, due_on: g.due_on } : undefined, until: fw ? iso(fw.valid_to) : null,
       manual: c.manual ?? {},
     });
     const values: FieldValues = {};
@@ -456,6 +469,8 @@ export class ContractsService {
     const { fields, values } = await this.resolve(q, c, r);
     const missing = fields.filter((f) => f.missing).map((f) => f.label);
     if (missing.length) throw err.missing(missing);
+    // fixed dates set by the committee may have passed while the contract was prepared
+    if (c.plan?.[0]?.due && c.plan[0].due <= tehranToday()) throw err.planPast();
     const last = (await q.query(`select field_values from contract_versions where contract_id = $1 and version = $2`, [c.id, c.version])).rows[0];
     if (canon(last.field_values) !== canon(values)) throw new ApiError(409, "VERSION_OUTDATED", "Save a new version: the values changed since the last one", "پس از آخرین نسخه، مقادیر تغییر کرده است؛ نسخه‌ی تازه ذخیره کنید.");
     await this.setContract(q, c, "review");

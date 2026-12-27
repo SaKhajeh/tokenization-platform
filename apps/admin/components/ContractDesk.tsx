@@ -136,7 +136,7 @@ function Slots({ id, onDone }: { id: string; onDone: (m: string) => void }) {
 }
 
 const PAYOUT_FA: Record<string, [string, "warning" | "info" | "success" | "danger" | "neutral"]> = { prepared: ["در انتظار تأیید مالی", "warning"], approved: ["آماده‌ی ارسال", "warning"], sent: ["در راه بانک", "info"], completed: ["پرداخت شد", "success"], failed: ["ناموفق", "danger"], cancelled: ["لغو شد", "neutral"] };
-export interface Payout { id: string; request_id: string; request_no?: string; org_name?: string; amount: string; iban: string; status: string; prepared_by: string; failure: string | null; created_at: string }
+export interface Payout { id: string; request_id: string; request_no?: string; org_name?: string; amount: string; bank_amount: string; settle_amount: string | null; settle_request_id: string | null; settle_no: string | null; iban: string | null; status: string; prepared_by: string; failure: string | null; created_at: string }
 /** The payout orders with each person's action: finance manager approves (not the preparer), finance officer sends. */
 export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: () => void; link?: boolean }) {
   const api = useApi();
@@ -144,7 +144,7 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
   const { me, can } = useStaff();
   const act = useAction(async (idem, p: Payout, a: "approve" | "send" | "cancel") => {
     if (a === "cancel") await api.post(`/admin/service-payouts/${p.id}/cancel`, { reason: "لغو توسط واحد مالی" }, { idem });
-    else await stepUp("POST", `/admin/service-payouts/${p.id}/${a}`, {}, { idem, title: a === "approve" ? "تأیید دستور پرداخت" : "ارسال به بانک", summary: <span>{toman(p.amount)} به <span className="ltr">{p.iban}</span></span> });
+    else await stepUp("POST", `/admin/service-payouts/${p.id}/${a}`, {}, { idem, title: a === "approve" ? "تأیید دستور پرداخت" : "ارسال به بانک", summary: <span>{p.bank_amount !== "0" && <>{toman(p.bank_amount)} به <span className="ltr">{p.iban}</span></>}{p.settle_amount && <> {toman(p.settle_amount)} بابت تسویه‌ی {p.settle_no}</>}</span> });
     reload();
   });
   return (<>
@@ -154,7 +154,7 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
       <tbody>{rows.map((p) => (
         <tr key={p.id}>
           {link && <><td className="ltr"><Link href={`/service-requests/${p.request_id}`}>{p.request_no}</Link></td><td>{p.org_name}</td></>}
-          <td className="num">{toman(p.amount)}</td><td className="ltr">{p.iban}</td><td>{jdatetime(p.created_at)}</td>
+          <td className="num">{toman(p.amount)}{p.settle_amount && <div className="t-small">{toman(p.settle_amount)} تسویه‌ی <Link href={`/service-requests/${p.settle_request_id}`} className="ltr">{p.settle_no}</Link></div>}</td><td>{p.iban ? <><span className="ltr">{p.iban}</span>{p.settle_amount && <div className="t-small">{toman(p.bank_amount)}</div>}</> : "بدون واریز بانکی"}</td><td>{jdatetime(p.created_at)}</td>
           <td><Chip tone={PAYOUT_FA[p.status]?.[1]}>{PAYOUT_FA[p.status]?.[0]}</Chip>{p.failure && <div className="t-small field-error">{p.failure}</div>}</td>
           <td><div className="row">
             {p.status === "prepared" && can("srpay.approve") && (p.prepared_by === me?.id ? <span className="t-small t-muted">تأیید با همکار دیگر</span> : <Button size="sm" busy={act.busy} onClick={() => act.run(p, "approve")}>تأیید</Button>)}
@@ -169,26 +169,38 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
 function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (m: string) => void }) {
   const api = useApi();
   const { can } = useStaff();
-  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; purpose: string; stage: number | null; accounts: { id: string; iban: string; bank_name: string | null }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
+  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; purpose: string; stage: number | null; accounts: { id: string; iban: string; bank_name: string | null }[]; loans: { request_id: string; request_no: string; max: string; overdue: string; penalty: string }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
   const [acc, setAcc] = useState("");
   const [amt, setAmt] = useState("");
+  const [old, setOld] = useState("");
+  const [part, setPart] = useState("");
   const x = q.data;
   useEffect(() => { if (x) { setAcc((a) => a || x.accounts[0]?.id || ""); setAmt((a) => a || (BigInt(x.suggested) / 10n).toString()); } }, [x]);
-  const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/payouts`, { bank_account_id: acc, ...(x!.fixed ? {} : { amount: R(amt) }) }, { idem }); q.reload(); onDone("دستور پرداخت برای تأیید مدیر مالی فرستاده شد"); });
+  const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/payouts`, { bank_account_id: rest > 0n ? acc : null, ...(x!.fixed ? {} : { amount: R(amt) }), ...(loan ? { settle: { request_id: old, amount: cut.toString() } } : {}) }, { idem }); q.reload(); onDone("دستور پرداخت برای تأیید مدیر مالی فرستاده شد"); });
+  const gross = BigInt((x?.fixed ? x.due : R(amt)) || "0"), loan = x?.loans.find((l) => l.request_id === old);
+  // up to the rial: the few rials that do not show in toman
+  const cut = (() => { const v = BigInt(R(part) || "0"); if (!loan) return 0n; for (const m of [BigInt(loan.max), gross]) if (v > m && v - m < 10n) return m; return v; })(), rest = gross - cut;
+  const badCut = !!loan && (cut <= 0n || cut > BigInt(loan.max) || rest < 0n);
   if (!x) return <ErrorBanner error={q.error} />;
   if (status !== "payout" && !x.payouts.length) return null;
+  const pick = (rid: string) => { const l = x.loans.find((y) => y.request_id === rid), m = l ? (BigInt(l.max) < gross ? BigInt(l.max) : gross) : 0n; setOld(rid); setPart(l ? ((m + 9n) / 10n).toString() : ""); };
   const open = x.payouts.some((p) => ["prepared", "approved", "sent"].includes(p.status));
   return (
     <Card title={x.purpose === "debt_price" ? "پرداخت بهای خرید دین" : x.stage ? `پرداخت مرحله‌ی ${fa(x.stage)}` : status === "payout" ? "پرداخت مرحله‌ی اول" : "پرداخت‌ها"} highlight={status === "payout"}>
       <div className="stack">
         {x.payouts.length > 0 && <PayoutTable rows={x.payouts} reload={() => { q.reload(); onDone("انجام شد"); }} />}
-        {status === "payout" && !open && can("srpay.prepare") && (x.accounts.length ? <>
+        {status === "payout" && !open && can("srpay.prepare") && (x.accounts.length || x.loans.length ? <>
           <div className="fieldset-grid">
             <Select label="حساب تأییدشده‌ی شرکت" value={acc} onValue={setAcc} options={x.accounts.map((a) => [a.id, `${a.iban}${a.bank_name ? ` — ${a.bank_name}` : ""}`])} />
             {x.fixed ? <TextInput label={x.stage ? "مبلغ تأییدشده‌ی کارشناس" : "مبلغ طبق قرارداد"} value={toman(x.due)} onValue={() => {}} disabled /> : <TextInput label="مبلغ (تومان)" ltr digits value={amt} onValue={setAmt} hint={`حداکثر ${toman(x.due)} طبق مصوبه و قرارداد`} error={R(amt) && BigInt(R(amt)) > BigInt(x.due) ? "بیش از مبلغ مجاز این مرحله است." : undefined} />}
           </div>
+          {x.loans.length > 0 && <>
+            <Select label="تسویه‌ی بدهی قبلی شرکت از این پرداخت" value={old} onValue={pick} options={[["", "نه؛ همه به حساب شرکت"], ...x.loans.map((l) => [l.request_id, `${l.request_no} — مانده ${toman(l.max)}`] as [string, string])]} />
+            {loan && <><TextInput label="مبلغ تسویه (تومان)" ltr digits value={part} onValue={setPart} error={badCut ? "مبلغ باید حداکثر برابر مانده‌ی بدهی و مبلغ این پرداخت باشد." : undefined} />
+              {!badCut && <KV rows={[["بابت بدهی قبلی", toman(cut)], ["واریز به حساب شرکت", toman(rest)]]} />}</>}
+          </>}
           <ErrorBanner error={go.error} />
-          <div><Button busy={go.busy} disabled={!acc || (!x.fixed && (!R(amt) || BigInt(R(amt)) > BigInt(x.due)))} onClick={() => go.run()}>ثبت دستور پرداخت</Button></div>
+          <div><Button busy={go.busy} disabled={badCut || (rest > 0n && !acc) || (!x.fixed && (!R(amt) || BigInt(R(amt)) > BigInt(x.due)))} onClick={() => go.run()}>ثبت دستور پرداخت</Button></div>
         </> : <Banner tone="warning">شرکت حساب بانکی تأییدشده ندارد؛ پس از تأیید حساب، پرداخت ممکن است.</Banner>)}
         {status === "payout" && !open && !can("srpay.prepare") && <p className="t-muted">دستور پرداخت را کارشناس مالی ثبت می‌کند.</p>}
       </div>

@@ -2,6 +2,8 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-27 (doc 10 C18–C20): migration 033, the committee's instalment plan, payments outside the wallet, payouts that settle an old debt._
+
 _Updated 2026-12-27 (doc 10 C17): migration 032, problem loans._
 
 _Updated 2026-12-26 (doc 10 C14–C16): migrations 029–031, payment stages, repayments._
@@ -674,7 +676,7 @@ Hash conventions: orgIdHash = keccak256(org.id || platform_salt), seriesIdHash =
 3. Repo scaffold + M-A milestone (auth, orgs, tasks, audit, documents)
 
 
-## Services and contracts (doc 10, migrations 026–032)
+## Services and contracts (doc 10, migrations 026–033)
 
 Migration 026: `service_requests.service` gains `internal` and `debt`; the status check gains `debt_scoring, debt_rate, cheques,
 cheque_review, contract_draft, contract_review, signing, slots, slot_pick, in_person, activation, payout, deposit, issue, fw_check`;
@@ -718,6 +720,9 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
 - Repayments (031): `GET repayments`, `GET service-requests/:id/repayments`, `POST† service-requests/:id/repayments` `{amount}`; `GET admin/repayments?status=active|settled`,
   `GET admin/service-requests/:id/repayments`, `PUT …/repayments/schedule` `{items:[{due, amount}]}` (a contract without instalments), `POST …/repayments/cheques` `{items:[{bank, sayad, due_on, amount}]}`,
   `POST admin/instalment-cheques/:id/outcome` `{outcome: collected|bounced|returned, on, reason}`, `POST admin/debt-cheques/:id/outcome`, `POST admin/collateral/:id/return`. Job `repayments.daily` (hourly; run-now name `repayments`).
+- Flexible repayment (033): the committee's `contract.plan` `[{month | due, amount}]` (`422 PLAN_INVALID` with `why: template | dates | spacing | sum`); `contract-options` gives `own_plan`, `regular` and `printed` for each template.
+  `POST admin/service-requests/:id/outside-payments` `{amount, paid_on, way, reference?, reason, document_id}` (after `…/upload-url` and `…/upload-complete`), `POST† admin/outside-payments/:id/decision` `{decision, note}`, `POST …/cancel`, `GET …/file`.
+  `POST admin/service-requests/:id/payouts` also takes `settle: {request_id, amount}`; `GET` lists the company's other debts in `loans`; a payout shows `bank_amount`, `settle_amount`, `settle_no`.
 - Problem loans (032): `POST admin/service-requests/:id/loan-actions` `{kind: call|reschedule|waive, reason, …}`, `POST† admin/loan-actions/:id/decision` (call, reschedule) and `POST† …/waiver-decision` `{decision: approve|reject, note}`,
   `POST …/cancel`, `POST …/notice` `{on}`; `POST† service-requests/:id/loan-actions/:actionId/answer` `{accept}`.
 - Development only: `DEV_FUND_BALANCE` (rials) creates the fund's organisation with that much in its wallet.

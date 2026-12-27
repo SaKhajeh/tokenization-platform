@@ -89,6 +89,10 @@
     "./contracts": {
       "types": "./dist/contracts.d.ts",
       "default": "./dist/contracts.js"
+    },
+    "./repayments": {
+      "types": "./dist/repayments.d.ts",
+      "default": "./dist/repayments.js"
     }
   }
 }
