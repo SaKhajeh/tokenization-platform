@@ -33,8 +33,8 @@ export function templateFile(id: TemplateId): Uint8Array {
 }
 
 export type FieldValues = Record<string, string | string[] | null | undefined>;
-const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-const FIELD_RE = /«([^«»<>]+)»/g;
+export const xmlEscape = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+export const FIELD_RE = /«([^«»<>]+)»/g;
 
 /** Replaces each «label» in a text (or the XML of a part) with its value; counts the occurrences of each label. */
 function fillText(s: string, values: FieldValues, seen: Map<string, number>, escape: (v: string) => string, keep: (label: string) => string) {
@@ -52,11 +52,11 @@ function fillText(s: string, values: FieldValues, seen: Map<string, number>, esc
  * The template filled with the values, as a Word file. A draft keeps the template's highlight on blanks; the final
  * version (`final`) carries no highlight at all (the fund marks variable passages in yellow in its templates).
  */
-export function fillTemplate(id: TemplateId, values: FieldValues, opts: { final?: boolean } = {}): Uint8Array {
+export function fillTemplate(id: TemplateId | Uint8Array, values: FieldValues, opts: { final?: boolean } = {}): Uint8Array {
   // the header's box is narrow: a hyphen may not break the contract's number over two lines
   const no = values["شماره قرارداد"];
   if (typeof no === "string") values = { ...values, "شماره قرارداد": no.replace(/-/g, "\u2011") };
-  const parts = unzipSync(templateFile(id));
+  const parts = unzipSync(typeof id === "string" ? templateFile(id) : id);
   const seen = new Map<string, number>();
   const names = Object.keys(parts).filter((n) => /^word\/(document|header\d*|footer\d*)\.xml$/.test(n))
     .sort((a, b) => (a === "word/document.xml" ? -1 : b === "word/document.xml" ? 1 : a.localeCompare(b)));
@@ -115,8 +115,8 @@ function cellSpans(cells: string[][]): [number, number][][] {
   }
   return at.map((r) => r.map((x) => x.span));
 }
-export function previewTemplate(id: TemplateId, values: FieldValues): PreviewBlock[] {
-  const xml = resizeRows(strFromU8(unzipSync(templateFile(id))["word/document.xml"]), values)
+export function previewTemplate(id: TemplateId | Uint8Array, values: FieldValues): PreviewBlock[] {
+  const xml = resizeRows(strFromU8(unzipSync(typeof id === "string" ? templateFile(id) : id)["word/document.xml"]), values)
     .replace(/<mc:Fallback>[\s\S]*?<\/mc:Fallback>/g, "").replace(/<w:txbxContent>[\s\S]*?<\/w:txbxContent>/g, "");
   const seen = new Map<string, number>();
   const unescape = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&");

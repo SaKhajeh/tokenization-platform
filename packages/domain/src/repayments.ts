@@ -7,6 +7,7 @@
  */
 import { daysBetween, jalaliToIso, type IsoDate } from "./jalali.js";
 import { addJalaliMonthsClamped } from "./contracts.js";
+import type { ContractRules } from "./contractTypes.js";
 import type { Machine } from "./stateMachines.js";
 
 export interface Instalment { due: IsoDate; amount: bigint }
@@ -127,15 +128,8 @@ export function loanState(x: { rows: Instalment[]; payments: { on: IsoDate; at?:
   return { rows, total: sum((r) => r.amount), repaid: sum((r) => r.paid), remaining, overdue: sum((r) => (r.state === "overdue" ? r.amount - r.paid : 0n)), penalty: pen, penalty_paid: penPaid, penalty_waived: waived, outstanding: remaining + pen, next: rows.find((r) => r.state !== "paid") ?? null, unapplied };
 }
 
-/**
- * How late an instalment must be before the contract lets the fund call the whole debt: more than one month in the
- * internal and VP jo'ale, two in the credit line's contracts, and from the first missed instalment in the others.
- */
-const CALL_AFTER_MONTHS: Record<string, number> = { ij: 1, vj: 1, vjn: 1, cj: 2, cq: 2 };
-export const callAfterMonths = (template: string) => CALL_AFTER_MONTHS[template] ?? 0;
-export const callable = (template: string, due: IsoDate, today: IsoDate) => { const m = callAfterMonths(template); return (m ? addJalaliMonthsClamped(due, m) : due) < today; };
-/** In these contracts the guarantor agreed in advance to any new dates; elsewhere the fund needs their written consent. */
-export const guarantorsPreConsent = (template: string) => ["ij", "vj", "cj", "cq", "vjn", "vqn"].includes(template);
+/** Whether the contract lets the fund call the whole debt for an instalment due on this day (its rule: doc 10 C17, C22). */
+export const callable = (rules: ContractRules, due: IsoDate, today: IsoDate) => { const m = rules.call_after_months; return (m ? addJalaliMonthsClamped(due, m) : due) < today; };
 
 export const LOAN_ACTIONS = ["call", "reschedule", "waive"] as const;
 export type LoanActionKind = (typeof LOAN_ACTIONS)[number];
@@ -155,8 +149,8 @@ export const paidHow = (p: { method: string; way?: OutsideWay | null; reference?
   p.method === "wallet" ? "از کیف پول" : p.method === "cheque" ? "وصول چک" : p.method === "facility" ? `از محل تسهیلات تازه‌ی ${p.from_no ?? ""}`.trim() : `${OUTSIDE_WAY_FA[p.way!]}${p.reference ? ` (${p.reference})` : ""}`;
 
 /** When staff must decide and tell the guarantors: when the debt may be called, and at the latest after two months. */
-export const seriousMonths = (template: string) => callAfterMonths(template) || 2;
-export const seriouslyLate = (due: IsoDate, today: IsoDate, template = "") => addJalaliMonthsClamped(due, seriousMonths(template)) < today;
+export const seriousMonths = (rules: ContractRules) => rules.call_after_months || 2;
+export const seriouslyLate = (due: IsoDate, today: IsoDate, rules: ContractRules) => addJalaliMonthsClamped(due, seriousMonths(rules)) < today;
 export const REMIND_DAYS = [7, 1];
 export const LATE_NOTICE_DAYS = [1, 7, 30];
 /** The reminder that fits today for an unpaid instalment, or null. */

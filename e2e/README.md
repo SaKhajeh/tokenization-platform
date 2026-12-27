@@ -24,6 +24,7 @@ the whole credit path on a fresh database:
 | `t14-vp.mjs` | VP letter (doc 09 S28): the analyst registers it for the investor company; the company sends the short case with OTP; approved; the improver named and accepted; the company starts the request at the worksheet |
 | `t18-contracts.mjs` | Doc 10: contract settings; an internal facility with a multiple-use contract from the letter to the payout, its second payment stage (returned once), ending the rest, the late instalment, calling the debt, new dates, a forgiven penalty and settlement from the wallet; a guarantee under its own multiple-use contract and a second one from its ceiling; registers, a returned guarantee, ticket files both ways, the messages tab |
 | `t20-flexible.mjs` | A facility with the profit every three months and the principal at the end, an instalment paid by bank transfer and confirmed by the finance manager, and a new facility whose payout settles part of the old debt |
+| `t21-contract-types.mjs` | The contract library: a credit-line type copied from another, edited on the page and in Word, its rules, returned once, approved with OTP, made the default; a second type offered to the committee |
 | `t19-debt.mjs` | Debt purchase: scoring, committee, rate, two cheques with images, one fixed, the contract, signing, the payout of the price, and the cheques collected or bounced (waits a minute for the code's resend time) |
 | `crowd-contract.mjs` | Run by t5b before publishing: the contract of a crowdfunding application, from the fund manager's numbers to signing in person |
 | `t17-withdrawal.mjs` | Withdrawals (D24): the investor company adds a verified account, requests and approves (OTP) a withdrawal; finance queues and sends it (OTP); the mock bank pays (`dev/cobank/settle`, development only); both sides see it completed. Needs `BANK_COOLING_OFF_HOURS=0`, which `run-all.sh` sets |
@@ -60,7 +61,7 @@ npm test                       # screenshots in /tmp/tp-e2e/shots
 ```
 
 `t1` also fills the company facts (sales, knowledge-based status, province). Set `CHROME_PATH` to use an installed Chromium
-instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t18, t19, t20, t15, t17, t16, t0.
+instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t18, t19, t20, t21, t15, t17, t16, t0.
 
 Each run uses a new company and new mobile numbers. Settings: `API_LOG` (default `/tmp/tp-api.log`), `E2E_DIR`
 (default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order: each continues from the previous one (`npm test` runs them in order against servers you started).

@@ -380,7 +380,7 @@ export class WorksheetsService {
       const amount = big(input.approved_amount);
       // debt purchase has no worksheet: the letter's amount (the cheques' face value) is the request (doc 10 C9)
       if (amount <= 0n || amount > big(r.service === "debt" ? r.amount_rials : r.worksheet_amount)) throw err.approved();
-      if (r.service === "debt") await this.contracts.checkCommittee(q, "debt", amount, input.contract?.values ?? {});
+      const debtType = r.service === "debt" && await this.contracts.checkCommittee(q, input.contract?.template, amount, input.contract?.values ?? {});
       const lc = r.review?.limitcheck;
       const holder = TWO_PARTY.includes(r.service) ? r.buyer_org_id : r.org_id;
       const vp = await this.vp(q, r);
@@ -394,9 +394,9 @@ export class WorksheetsService {
       await this.record(q, r, "committee", {
         decision: "approve", meeting_on: input.meeting_on, approved_amount: amount.toString(), collateral: input.collateral ?? [], commitments: input.commitments ?? [], conditions: input.conditions ?? null, by: req.user!.id,
         // debt purchase: the contract is made after the cheques; the committee's numbers wait here
-        ...(r.service === "debt" ? { contract_values: input.contract?.values ?? {} } : {}),
+        ...(r.service === "debt" ? { contract_values: input.contract?.values ?? {}, contract_type: debtType } : {}),
       });
-      r.review = { ...(r.review ?? {}), committee: { contract_values: input.contract?.values ?? {} } };
+      r.review = { ...(r.review ?? {}), committee: { contract_values: input.contract?.values ?? {}, contract_type: debtType || undefined } };
       const rules = await this.rules(q);
       await closeWorkflowTasks(q, "service_request", id, req.user!.id);
       if (r.service === "debt") {

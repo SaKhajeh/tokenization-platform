@@ -208,7 +208,7 @@ export class DebtService {
         } else {
           // the limit holds only what was bought: the usage shrinks to the approved face value
           if (r.usage_id) await q.query(`update limit_usages set amount_rials = $2 where id = $1 and amount_rials > $2`, [r.usage_id, face.toString()]);
-          await this.contracts.createForCommittee(q, req, r, face, { template: "debt", values: r.review?.committee?.contract_values ?? {} }, undefined);
+          await this.contracts.createForCommittee(q, req, r, face, { values: r.review?.committee?.contract_values ?? {} }, undefined, false, r.review?.committee?.contract_type ?? { id: "debt", version: 1 });
           await this.contracts.openDraft(q, r, req.user!.id);
           await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "debt.cheques_reviewed", params: { no: r.request_no ?? "", id: r.id, fix: 0 } });
         }

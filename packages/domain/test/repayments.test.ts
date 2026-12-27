@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, guarantorsPreConsent, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, builtinRules, textChanges, slotFor, slotAccepts, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
 
 const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
 const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
@@ -57,8 +57,8 @@ describe("where a loan stands", () => {
     expect(lateRule({ "نرخ وجه التزام روزانه": "۰٫۵" })).toEqual({ kind: "daily", rate: "0.5" });
     expect(lateRule({ "نرخ خسارت تأخیر سالانه": "12" })).toEqual({ kind: "annual", rate: "12" });
     expect(["2026-01-01", "2025-12-31", "2025-12-26", "2025-12-20", "2026-01-02", "2026-01-09", "2026-03-01"].map((d) => noticeFor("2026-01-01", d))).toEqual(["in1", "in1", "in7", null, "late1", "late7", "late30"]);
-    expect(seriouslyLate("2026-01-01", "2026-02-28")).toBe(false);
-    expect(seriouslyLate("2026-01-01", "2026-03-05")).toBe(true);
+    expect(seriouslyLate("2026-01-01", "2026-02-28", builtinRules("ii"))).toBe(false);
+    expect(seriouslyLate("2026-01-01", "2026-03-05", builtinRules("ii"))).toBe(true);
   });
 });
 
@@ -89,9 +89,9 @@ describe("problem loans (doc 10 C17)", () => {
     expect(loanState({ rows, payments: [{ on: "2026-01-11", at: at(3), amount: 1010n }], events: [waive], late, today: "2026-01-11" })).toMatchObject({ remaining: 1990n, penalty_waived: 10n });
   });
   it("when each contract lets the fund call the debt, and whose guarantors agreed in advance", () => {
-    expect(["ij", "cj", "ii"].map((t) => [callable(t, "2026-01-01", "2026-01-02"), callable(t, "2026-01-01", "2026-02-05"), callable(t, "2026-01-01", "2026-03-05")])).toEqual([[false, true, true], [false, false, true], [true, true, true]]);
-    expect([guarantorsPreConsent("cj"), guarantorsPreConsent("ii")]).toEqual([true, false]);
-    expect(seriouslyLate("2026-01-01", "2026-02-05", "ij")).toBe(true);
+    expect(["ij", "cj", "ii"].map(builtinRules).map((t) => [callable(t, "2026-01-01", "2026-01-02"), callable(t, "2026-01-01", "2026-02-05"), callable(t, "2026-01-01", "2026-03-05")])).toEqual([[false, true, true], [false, false, true], [true, true, true]]);
+    expect([builtinRules("cj").guarantors_consented, builtinRules("ii").guarantors_consented]).toEqual([true, false]);
+    expect(seriouslyLate("2026-01-01", "2026-02-05", builtinRules("ij"))).toBe(true);
   });
 });
 
@@ -133,5 +133,22 @@ describe("a payment recorded later (doc 10 C19)", () => {
     expect(loanState({ rows, payments: [on("2026-01-01", 1000n)], late, today: "2026-01-20" })).toMatchObject({ penalty: 0n, overdue: 0n, unapplied: 0n });
     expect(loanState({ rows, payments: [on("2026-01-11", 1000n)], late, today: "2026-01-20" })).toMatchObject({ penalty: 10n, overdue: 0n });
     expect(loanState({ rows, payments: [on("2026-01-01", 3005n)], late, today: "2026-01-20" })).toMatchObject({ outstanding: 0n, unapplied: 5n });
+  });
+});
+
+describe("the contract library (doc 10 C22)", () => {
+  it("shows what differs between two texts", () => {
+    expect(textChanges(["a", "b", "c"], ["a", "b", "c"])).toEqual([]);
+    expect(textChanges(["a", "b", "c", "d"], ["a", "B", "c", "x", "d"])).toEqual([{ op: "change", from: "b", to: "B" }, { op: "add", to: "x", after: "c" }]);
+    expect(textChanges(["a", "b", "c"], ["c"])).toEqual([{ op: "del", from: "a" }, { op: "del", from: "b" }]);
+    expect(textChanges([], ["a"])).toEqual([{ op: "add", to: "a", after: null }]);
+  });
+  it("a type stands only where its family is used", () => {
+    expect([slotFor("ij"), slotFor("ij", true), slotFor("cj")]).toEqual(["internal", "crowd", "cj"]);
+    expect([slotAccepts("internal", "iq"), slotAccepts("crowd", "iq"), slotAccepts("cj", "cq")]).toEqual([true, false, false]);
+  });
+  it("the rule of the type decides whether instalments may differ", () => {
+    const table = ["مبلغ قسط (عدد)", "روز", "فاصله اقساط (ماه)"], rows = [{ month: 1, amount: "5" }, { month: 5, amount: "7" }, { month: 6, amount: "1" }];
+    expect((["equal", "regular", "free"] as const).map((m) => planProblem(table, rows, 13n, "2026-05-01", m))).toEqual(["template", "spacing", null]);
   });
 });

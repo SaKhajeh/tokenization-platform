@@ -720,6 +720,47 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect((await pay(xn, { bank_account_id: x.acct.id, amount: B(2), settle: { request_id: n2, amount: "1000" } })).error.code).toBe("NOT_FOUND");
   });
 
+  it("a contract made from a library type: its text, its rules, and the version it was made from (doc 10 C22)", async () => {
+    const T = `${V}/admin/contract-types`, a = await company(991);
+    const post = (s: Session, path: string, body: object = {}) => t.http.post(`${T}${path}`).set(s.auth).set(idem()).send(body);
+    const approve = async (tid: string) => { const v = (await t.http.get(`${T}/${tid}`).set(fm.auth).expect(200)).body.open; await post(cm, `/${tid}/draft/submit`).expect(200); expect((await otp(fm, null, "POST", `${T}/${tid}/decision`, { revision: v.revision, decision: "approve" })).status).toBe(200); };
+    const add = async (tid: string, version: number, text: string) => {
+      const x = (await t.http.get(`${T}/${tid}/versions/${version}/text`).set(cm.auth).expect(200)).body.paragraphs.find((y: any) => y.editable && y.text.length > 80);
+      const rev = (await t.http.get(`${T}/${tid}`).set(cm.auth)).body.open.revision;
+      await post(cm, `/${tid}/draft/edits`, { revision: rev, edit: { op: "add", after: x.i, text } }).expect(200);
+    };
+    const tid = (await post(cm, "", { copy_of: "ij", base: "ij", title: "جعاله‌ی فصلی" }).expect(201)).body.id;
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const contract = async () => ({ template: tid, values: { ...(await contractInput(t, fm, id, B(2), {}, "ij")).values, "مبلغ جعل (عدد)": B(2), "تعداد": "2", "مبلغ پرداخت مرحله اول": B(2) }, collateral: [{ kind: "cheque", amount: B(2) }] });
+    const decide = async () => sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: await contract() });
+    expect((await decide()).body.error.code).toBe("TEMPLATE_NOT_ALLOWED"); // not approved yet
+    await add(tid, 1, "تبصره‌ی نسخه‌ی یک با «کد طرح ویژه».");
+    const o0 = (await t.http.get(`${T}/${tid}`).set(cm.auth)).body.open;
+    await t.http.put(`${T}/${tid}/draft`).set(cm.auth).send({ revision: o0.revision, title: "جعاله‌ی فصلی", rules: { ...o0.rules, call_after_months: 0, guarantors_consented: false, late_payment: "pro_rata" } }).expect(200);
+    await approve(tid);
+    expect((await t.http.get(`${V}/admin/service-requests/${id}/contract-options`).set(fm.auth).expect(200)).body.templates.map((x: any) => x.title)).toContain("جعاله‌ی فصلی");
+    expect((await decide()).status).toBe(200);
+    // the type changes while this contract is a draft: the contract keeps version 1
+    await post(cm, `/${tid}/versions`).expect(201);
+    await add(tid, 2, "تبصره‌ی نسخه‌ی دو.");
+    await approve(tid);
+    const c = (await contracts(id)).contracts[0];
+    expect(c).toMatchObject({ title: "جعاله‌ی فصلی", template_version: 1 });
+    expect(c.fields.find((f: any) => f.label === "کد طرح ویژه")).toMatchObject({ source: "manual", missing: true, editable: true });
+    await throughSigning(a, id);
+    const seen = (await t.http.get(`${V}/contracts/${c.id}/preview`).set(a.admin.auth).set(a.org).expect(200)).body, text = JSON.stringify(seen.blocks);
+    expect(text).toContain("تبصره‌ی نسخه‌ی یک");
+    expect(text).toContain("نمونه کد طرح ویژه");
+    expect(text).not.toContain("نسخه‌ی دو");
+    t.cobank.limits.dailyRemaining = 100n * B1;
+    const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(2) })).body;
+    await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`);
+    await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`);
+    await settle(p.id);
+    expect((await t.http.get(`${V}/admin/service-requests/${id}/repayments`).set(an.auth).expect(200)).body).toMatchObject({ call_after_months: 0, pre_consent: false });
+    expect((await t.db.query(`select pro_rata from facility_loans where request_id = $1`, [id])).rows[0].pro_rata).toBe(true);
+  });
+
   it("guarantee: multiple-use contract (gm), activation, deposit and fee from the wallet, issue, a second guarantee under it, return", async () => {
     const a = await company(921);
     await deposit(a, a.acct.iban, 5n * B1);

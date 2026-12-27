@@ -1,7 +1,7 @@
 /** HTTP endpoints for contracts, signing, debt purchase, payouts and guarantees (doc 10). */
 import { Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query } from "@nestjs/common";
 import { z } from "zod";
-import { COLLATERAL_KINDS, OUTSIDE_WAYS, TEMPLATE_IDS } from "@tp/domain";
+import { COLLATERAL_KINDS, CONTRACT_SLOTS, OUTSIDE_WAYS, TEMPLATE_IDS, type SlotKey } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -10,6 +10,7 @@ import { parse, zUuid } from "./common/zod.js";
 import { ApiError } from "./common/errors.js";
 import { ContractsService } from "./contracts/contracts.service.js";
 import { DebtService } from "./contracts/debt.service.js";
+import { ContractTypesService } from "./contracts/types.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
 import { RepaymentsService } from "./contracts/repayments.service.js";
 import { StagesService } from "./contracts/stages.service.js";
@@ -24,7 +25,7 @@ export const zCollateral = z.array(z.object({
   kind: z.enum(COLLATERAL_KINDS), amount: z.string().regex(/^\d{1,18}$/).nullish(), qty: z.string().regex(/^\d{1,6}$/).nullish(), note: z.string().trim().max(500).nullish(),
 })).max(30);
 const zPlan = z.array(z.object({ month: z.number().int().min(1).max(240).optional(), due: zDate.optional(), amount: zRial })).min(1).max(120);
-export const zContractInput = z.object({ plan: zPlan.optional(), template: z.enum(TEMPLATE_IDS).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
+export const zContractInput = z.object({ plan: zPlan.optional(), template: z.string().max(40).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
 export const zFrameworkInput = z.object({ kind: z.enum(["services", "guarantee"]), ceiling: zRial, valid_to: zDate, values: zValues.optional(), collateral: zCollateral.optional() });
 const zSlot = z.object({ date: zDate, from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) });
 const zCheque = z.object({
@@ -33,6 +34,103 @@ const zCheque = z.object({
 });
 
 const CONTRACT_STAFF = ["analyst", "credit_manager", "fund_manager", "finance_officer", "finance_manager", "compliance_officer", "auditor"] as const;
+
+const zTypeId = z.object({ id: z.string().regex(/^[0-9a-z-]{2,36}$/) });
+const zRules = z.object({ instalments: z.enum(["equal", "regular", "free"]), call_after_months: z.number().int().min(0).max(12), guarantors_consented: z.boolean(), late_payment: z.enum(["debt_first", "pro_rata"]) });
+const zPara = z.number().int().min(0).max(5000);
+const zEdit = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("set"), i: zPara, text: zText(1, 8000) }), z.object({ op: z.literal("delete"), i: zPara }), z.object({ op: z.literal("add"), after: zPara, text: zText(1, 8000) }),
+]);
+
+/** The contract library (doc 10 C22): prepared by the credit manager, approved by the fund manager. */
+@Controller()
+export class ContractTypesController {
+  constructor(private readonly svc: ContractTypesService) {}
+
+  @Get("admin/contract-types")
+  @StaffOnly(...CONTRACT_STAFF)
+  list() { return this.svc.list(); }
+
+  @Get("admin/contract-types/:id")
+  @StaffOnly(...CONTRACT_STAFF)
+  get(@Param() p: unknown) { return this.svc.get(parse(zTypeId, p).id); }
+
+  @Get("admin/contract-types/:id/versions/:version/text")
+  @StaffOnly(...CONTRACT_STAFF)
+  text(@Param() p: any) { return this.svc.text(parse(zTypeId, { id: p.id }).id, parse(z.coerce.number().int().min(1).max(9999), p.version)); }
+
+  @Get("admin/contract-types/:id/versions/:version/file")
+  @StaffOnly(...CONTRACT_STAFF)
+  file(@Req() req: AppRequest, @Param() p: any) { return this.svc.download(req, parse(zTypeId, { id: p.id }).id, parse(z.coerce.number().int().min(1).max(9999), p.version)); }
+
+  @Post("admin/contract-types")
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  create(@Req() req: AppRequest, @Body() body: unknown) { return this.svc.create(req, parse(z.object({ copy_of: zTypeId.shape.id, base: z.enum(TEMPLATE_IDS), title: zText(3, 120) }), body)); }
+
+  @Post("admin/contract-types/:id/versions")
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  start(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.startVersion(req, parse(zTypeId, p).id); }
+
+  @Put("admin/contract-types/:id/draft")
+  @StaffOnly("credit_manager")
+  update(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.update(req, parse(zTypeId, p).id, parse(z.object({ revision: z.number().int(), title: zText(3, 120), rules: zRules, note: z.string().trim().max(1000).nullish() }), body));
+  }
+
+  @Post("admin/contract-types/:id/draft/edits")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  edit(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.edit(req, parse(zTypeId, p).id, parse(z.object({ revision: z.number().int(), edit: zEdit }), body)); }
+
+  @Post("admin/contract-types/:id/draft/upload-url")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  uploadUrl(@Param() p: unknown, @Body() body: unknown) { return this.svc.uploadUrl(parse(zTypeId, p).id, parse(z.object({ size: z.number().int().positive().max(5 * 1024 * 1024) }), body).size); }
+
+  @Post("admin/contract-types/:id/draft/upload-complete")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  uploaded(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.uploaded(req, parse(zTypeId, p).id, parse(z.object({ document_id: z.string().regex(/^upload-[0-9a-f-]{36}$/) }), body).document_id); }
+
+  @Post("admin/contract-types/:id/draft/submit")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  submit(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.submit(req, parse(zTypeId, p).id); }
+
+  @Post("admin/contract-types/:id/draft/discard")
+  @HttpCode(200)
+  @StaffOnly("credit_manager")
+  @Idempotent()
+  discard(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.discard(req, parse(zTypeId, p).id); }
+
+  @Post("admin/contract-types/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @StepUp()
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.decide(req, parse(zTypeId, p).id, parse(z.object({ revision: z.number().int(), decision: z.enum(["approve", "return"]), note: z.string().trim().max(1000).nullish() }), body));
+  }
+
+  @Post("admin/contract-types/:id/default")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @StepUp()
+  @Idempotent()
+  setDefault(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.setDefault(req, parse(z.object({ slot: z.enum(CONTRACT_SLOTS.map((s) => s.key) as [SlotKey, ...SlotKey[]]) }), body).slot, parse(zTypeId, p).id);
+  }
+
+  @Post("admin/contract-types/:id/retire")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  retire(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.retire(req, parse(zTypeId, p).id, parse(z.object({ retired: z.boolean() }), body).retired); }
+}
 
 @Controller()
 export class ContractsController {

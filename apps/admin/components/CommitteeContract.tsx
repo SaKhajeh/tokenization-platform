@@ -7,7 +7,7 @@ import { LOAN_FEE, contractDebt } from "@tp/domain/repayments";
 import { PlanEditor, type PlanValue } from "@/components/PlanEditor";
 import type { ServiceKind } from "@/lib/services";
 
-interface Tpl { id: string; title: string; status: "active" | "draft"; fields: string[]; own_plan?: boolean; regular?: boolean; printed?: string[] }
+interface Tpl { id: string; base: string; title: string; fields: string[]; own_plan?: boolean; regular?: boolean; printed?: string[] }
 const FROM_PLAN = ["تعداد", "تعداد اقساط", "فاصله اقساط (ماه)", "دوره تنفس (ماه)"];
 interface Options { default_template: string; templates: Tpl[]; frameworks: { services: Tpl; guarantee: Tpl }; defaults: Record<string, string>; active_services: { id: string; left: string; ceiling: string; valid_to: string } | null; limit: { limit: string; available: string } | null }
 export interface CommitteeContractValue { contract?: object; framework?: object; use_framework?: boolean; collateral: string[]; error: string | null }
@@ -70,6 +70,7 @@ export function CommitteeContract({ id, service, amount, onValue }: { id: string
   const [use, setUse] = useState(false);
   const [own, setOwn] = useState(false);
   const [plan, setPlan] = useState<PlanValue>({ error: null });
+  const choices = (o?.templates ?? []).filter((t) => t.base !== "gm"); // the multiple-use guarantee has its own switch
   const isG = service === "guarantee", isDebt = service === "debt";
   useEffect(() => { if (o) { setTpl(o.default_template); setUse(!!o.active_services && !isG && !isDebt); } }, [o]); // eslint-disable-line react-hooks/exhaustive-deps
   const base = o?.templates.find((t) => t.id === tpl);
@@ -88,7 +89,6 @@ export function CommitteeContract({ id, service, amount, onValue }: { id: string
     const blank = [...(showMain ? main!.fields.filter((l) => !mainV[l]) : []), ...(second ? second.fields.filter((l) => !secV[l]) : [])];
     const c = cleanCollateral(coll);
     const error = !amount ? "مبلغ مصوب را وارد کنید."
-      : main?.status === "draft" ? "این قالب هنوز پیش‌نویس است و پس از تأیید حقوقی صندوق قابل استفاده می‌شود."
       : fw.on && (!fw.ceiling || !fw.until) ? "سقف و تاریخ اعتبار قرارداد دفعات را وارد کنید."
       : fw.on && o.limit && BigInt(fw.ceiling) > BigInt(o.limit.limit) ? "سقف قرارداد دفعات نمی‌تواند از حد اعتباری شرکت بیشتر باشد."
       : use && o.active_services && BigInt(amount) > BigInt(o.active_services.left) ? "مبلغ از مانده‌ی قرارداد دفعات بیشتر است."
@@ -103,8 +103,9 @@ export function CommitteeContract({ id, service, amount, onValue }: { id: string
   if (!o) return <ErrorBanner error={q.error} />;
   return (
     <div className="stack">
-      {isG ? <Select label="قرارداد ضمانت‌نامه" value={fw.on ? "gm" : "gs"} onValue={(v) => { setFw({ ...fw, on: v === "gm" }); setTpl("gs"); }} options={[["gs", "تکی — برای همین ضمانت‌نامه"], ["gm", "به دفعات — یک سقف برای چند ضمانت‌نامه"]]} />
-        : !isDebt && <Select label="نوع قرارداد" value={tpl} onValue={setTpl} options={o.templates.map((t) => [t.id, `${t.title}${t.status === "draft" ? " (پیش‌نویس)" : ""}`])} />}
+      {isG ? <Select label="قرارداد ضمانت‌نامه" value={fw.on ? "gm" : "gs"} onValue={(v) => setFw({ ...fw, on: v === "gm" })} options={[["gs", "تکی — برای همین ضمانت‌نامه"], ["gm", "به دفعات — یک سقف برای چند ضمانت‌نامه"]]} />
+        : null}
+      {!(isG && fw.on) && (!(isG || isDebt) || choices.length > 1) && <Select label="نوع قرارداد" value={tpl} onValue={setTpl} options={choices.map((t) => [t.id, t.title])} />}
       {o.active_services && !isG && !isDebt && <Check checked={use} onValue={setUse}>برداشت از قرارداد دفعات فعال شرکت (مانده {toman(o.active_services.left)} تا {jdate(o.active_services.valid_to)}) — ضامنین و وثایق همان قرارداد</Check>}
       {!isG && !isDebt && !o.active_services && <Check checked={fw.on} onValue={(v) => setFw({ ...fw, on: v })}>شرکت مورد اعتماد است؛ «قرارداد دفعات» (خدمات مالی به دفعات) هم بسته شود</Check>}
       {fw.on && <div className="fieldset-grid">

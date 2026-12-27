@@ -150,13 +150,13 @@ export function planInterval(rows: readonly PlanRow[]): number | null {
   return rows.every((r, i) => i === 0 || r.month! - rows[i - 1].month! === gap) ? gap : null;
 }
 /** What is wrong with a plan for this template and debt, or null. */
-export function planProblem(labels: readonly string[], rows: readonly PlanRow[], debt: bigint, today: IsoDate): "template" | "dates" | "spacing" | "sum" | null {
-  if (!planAllowed(labels)) return "template";
+export function planProblem(labels: readonly string[], rows: readonly PlanRow[], debt: bigint, today: IsoDate, mode: "equal" | "regular" | "free" = planRegular(labels) ? "regular" : "free"): "template" | "dates" | "spacing" | "sum" | null {
+  if (mode === "equal" || !planAllowed(labels)) return "template";
   const months = rows.every((r) => Number.isInteger(r.month) && r.month! > 0 && r.due === undefined);
   const fixed = rows.every((r) => !!r.due && r.month === undefined);
   if (!rows.length || (!months && !fixed)) return "dates";
   if (rows.some((r, i) => (months ? i > 0 && r.month! <= rows[i - 1].month! : r.due! <= (i ? rows[i - 1].due! : today)))) return "dates";
-  if (planRegular(labels) && planInterval(rows) === null) return "spacing";
+  if (mode === "regular" && planInterval(rows) === null) return "spacing";
   if (rows.some((r) => !/^[1-9]\d{0,17}$/.test(r.amount)) || rows.reduce((a, r) => a + BigInt(r.amount), 0n) !== debt) return "sum";
   return null;
 }

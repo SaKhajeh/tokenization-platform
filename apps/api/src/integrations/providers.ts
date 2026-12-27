@@ -90,6 +90,8 @@ export interface ObjectStorage {
   head(key: string): Promise<{ size: number } | null>;
   /** Stores a file the server made (a filled contract). */
   putObject(key: string, data: Uint8Array, mime: string): Promise<void>;
+  /** Reads an uploaded file the server must look into (a contract type's Word file). */
+  getObject(key: string): Promise<Uint8Array | null>;
 }
 export const STORAGE = Symbol("STORAGE");
 
@@ -123,6 +125,10 @@ export class S3Storage implements ObjectStorage {
   }
   async putObject(key: string, data: Uint8Array, mime: string) {
     await this.s3.send(new PutObjectCommand({ Bucket: this.cfg.bucket, Key: key, Body: data, ContentType: mime, ContentLength: data.length }));
+  }
+  async getObject(key: string) {
+    const r = await this.s3.send(new GetObjectCommand({ Bucket: this.cfg.bucket, Key: key }));
+    return r.Body ? await r.Body.transformToByteArray() : null;
   }
   async head(key: string) {
     try {
@@ -160,6 +166,10 @@ export class MemoryStorage implements ObjectStorage {
   async presignGet(key: string, filename = "file", _ttl = 0, opts: { disposition?: "inline" | "attachment" } = {}) {
     const q = `?d=${opts.disposition ?? "attachment"}&f=${encodeURIComponent(filename)}`;
     return this.devBaseUrl ? `${this.devBaseUrl}/dev/storage/${Buffer.from(key).toString("base64url")}${q}` : `memory://download/${key}`;
+  }
+  async getObject(key: string) {
+    const b = this.bytes.get(key);
+    return b ? new Uint8Array(b.data) : null;
   }
   async head(key: string) {
     const size = this.objects.get(key);

@@ -10,7 +10,7 @@
  * multiple-use contract are freed and the collateral goes back.
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, callAfterMonths, contractSchedule, guarantorsPreConsent, seriousMonths, lateRule, loanState, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
+import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, contractSchedule, builtinRules, seriousMonths, type ContractRules, lateRule, loanState, numberWords, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -40,7 +40,7 @@ const E = {
   fixed: () => new ApiError(409, "SCHEDULE_FIXED", "The contract's instalments cannot be replaced", "قسط‌های این قرارداد از متن آن آمده یا پرداخت آن شروع شده است و تغییر نمی‌کند."),
   framework: () => new ApiError(409, "FRAMEWORK_ACTIVE", "The collateral secures an active multiple-use contract", "این وثیقه پشتوانه‌ی «قرارداد دفعات» فعال شرکت است و تا پایان آن بازگردانده نمی‌شود."),
   stages: () => new ApiError(409, "STAGES_OPEN", "End the payment stages first", "پرداخت این تسهیلات هنوز تمام نشده است؛ ابتدا مرحله‌های باقی‌مانده را پایان دهید."),
-  notLate: (m: number) => new ApiError(422, "NOT_CALLABLE", "The contract does not allow calling the debt yet", m ? `طبق این قرارداد، بدهی فقط با بیش از ${m === 1 ? "یک" : "دو"} ماه تأخیر در یک قسط حال می‌شود.` : "قسط سررسیدگذشته‌ای نیست.", { months: m }),
+  notLate: (m: number) => new ApiError(422, "NOT_CALLABLE", "The contract does not allow calling the debt yet", m ? `طبق این قرارداد، بدهی فقط با بیش از ${numberWords(m)} ماه تأخیر در یک قسط حال می‌شود.` : "قسط سررسیدگذشته‌ای نیست.", { months: m }),
   called: () => new ApiError(409, "ALREADY_CALLED", "The debt is already called", "کل این بدهی پیش‌تر حال شده است."),
   payBy: () => new ApiError(422, "DATE_INVALID", "The date must be in the future", "تاریخ باید از فردا به بعد باشد."),
   sum: (left: bigint) => new ApiError(422, "SCHEDULE_SUM", "The new instalments must add up to the unpaid debt", "جمع قسط‌های تازه باید برابر مانده‌ی بدهی (بدون وجه التزام) باشد.", { remaining: left.toString() }),
@@ -62,7 +62,7 @@ export type LoanProposal = { reason: string } & (
   | { kind: "call"; ground: "late" | "breach"; pay_by: string }
   | { kind: "reschedule"; items: { due: string; amount: string }[]; guarantor_consent?: boolean }
   | { kind: "waive"; amount: string });
-interface Loaded { actions: any[]; template: string; loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; /** taken by payouts under way that settle this debt (C20) */ reserved: bigint; replay: (extra: { on: string; amount: bigint }[]) => LoanState; state: LoanState }
+interface Loaded { actions: any[]; /** the rules of the contract's type and version (C22) */ rules: ContractRules; loan: any; request: any; rows: Instalment[]; payments: any[]; paidOut: bigint; /** taken by payouts under way that settle this debt (C20) */ reserved: bigint; replay: (extra: { on: string; amount: bigint }[]) => LoanState; state: LoanState }
 
 @Injectable()
 export class RepaymentsService {
@@ -87,7 +87,7 @@ export class RepaymentsService {
     const rows = contractSchedule(values as Record<string, string | string[]>, c.committee ?? {});
     const late = lateRule(c.committee ?? {});
     await q.query(`insert into facility_loans (request_id, org_id, contract_id, rows, late_kind, late_rate, pro_rata) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`,
-      [r.id, r.org_id, c.id, JSON.stringify(rows.map((x) => ({ due: x.due, amount: x.amount.toString() }))), late.kind, late.rate, c.template === "ii"]);
+      [r.id, r.org_id, c.id, JSON.stringify(rows.map((x) => ({ due: x.due, amount: x.amount.toString() }))), late.kind, late.rate, (await this.contracts.typeOf(q, c)).rules.late_payment === "pro_rata"]);
     if (!rows.length) await staffTask(q, { title: `ثبت جدول بازپرداخت ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "credit_manager", key: "repay.schedule", dueInHours: 72 });
   }
 
@@ -104,10 +104,11 @@ export class RepaymentsService {
       const e = { on: iso(a.effective_on), at: new Date(a.effective_at).toISOString() }, y = a.payload;
       return a.kind === "call" ? { ...e, type: "call", pay_by: y.pay_by } : a.kind === "waive" ? { ...e, type: "waive", amount: big(y.amount) } : { ...e, type: "reschedule", items: y.items.map((r: any) => ({ due: r.due, amount: big(r.amount) })) };
     });
-    const template = String((await q.query(`select template from contracts where id = $1`, [loan.contract_id])).rows[0]?.template ?? "");
+    const contract = (await q.query(`select template, template_version from contracts where id = $1`, [loan.contract_id])).rows[0];
+    const rules = contract ? (await this.contracts.typeOf(q, contract)).rules : builtinRules("");
     const replay = (extra: { on: string; amount: bigint }[]) => loanState({ rows, events, payments: [...payments.map((p: any) => ({ on: iso(p.paid_on), at: new Date(p.created_at).toISOString(), amount: big(p.amount) })), ...extra.map((p) => ({ ...p, at: "~" }))], late: { kind: loan.late_kind, rate: loan.late_rate }, proRata: loan.pro_rata, today: tehranToday() });
     const reserved = big((await q.query(`select coalesce(sum(settle_amount), 0)::text as s from service_payouts where settle_request_id = $1 and status in ('prepared','approved','sent')`, [requestId])).rows[0].s);
-    return { loan, request, rows, payments, paidOut, reserved, replay, state: replay([]), actions, template };
+    return { loan, request, rows, payments, paidOut, reserved, replay, state: replay([]), actions, rules };
   }
   /** A new payment must find something to pay, on its own date and beside what payouts under way will settle. */
   private fits(x: Loaded, amount: bigint, on = tehranToday()) {
@@ -142,10 +143,10 @@ export class RepaymentsService {
         reason: staff || a.kind !== "waive" ? a.reason : null, ...(staff ? { proposer: a.proposer, proposed_by: a.proposed_by, proposed_at: a.proposed_at, decider: a.decider, decision_note: a.decision_note, notice_on: a.notice_on ? iso(a.notice_on) : null } : {}),
       })).reverse(),
       ...(staff ? { outside: (await q.query(`select a.*, u.full_name as recorder, d.full_name as decider, f.filename from outside_payments a join users u on u.id = a.recorded_by left join users d on d.id = a.decided_by join documents f on f.id = a.document_id where a.request_id = $1 order by a.recorded_at desc`, [x.request.id])).rows.map((a: any) => ({
-        id: a.id, amount: String(a.amount), paid_on: iso(a.paid_on), way: a.way, reference: a.reference, reason: a.reason, filename: a.filename, status: a.status, recorder: a.recorder, recorded_by: a.recorded_by, decider: a.decider, note: a.note })), org_name: x.request.legal_name, editable: this.editable(x), call_after_months: callAfterMonths(x.template), callable: this.lateEnough(x), pre_consent: guarantorsPreConsent(x.template), stages_open: x.request.status !== "completed" } : {}),
+        id: a.id, amount: String(a.amount), paid_on: iso(a.paid_on), way: a.way, reference: a.reference, reason: a.reason, filename: a.filename, status: a.status, recorder: a.recorder, recorded_by: a.recorded_by, decider: a.decider, note: a.note })), org_name: x.request.legal_name, editable: this.editable(x), call_after_months: x.rules.call_after_months, callable: this.lateEnough(x), pre_consent: x.rules.guarantors_consented, stages_open: x.request.status !== "completed" } : {}),
     };
   }
-  private lateEnough(x: Loaded) { return x.state.rows.some((r) => r.state === "overdue" && callable(x.template, r.due, tehranToday())); }
+  private lateEnough(x: Loaded) { return x.state.rows.some((r) => r.state === "overdue" && callable(x.rules, r.due, tehranToday())); }
   private editable(x: Loaded) { return !x.payments.length && !x.actions.some((a: any) => ["proposed", "offered", "done"].includes(a.status)) && (x.loan.source === "staff" || !x.loan.rows.length); }
 
   async forCompany(req: AppRequest, requestId: string) { return this.view(this.db, await this.load(this.db, requestId, { orgId: req.org!.id }), false); }
@@ -383,7 +384,7 @@ export class RepaymentsService {
     if (x.request.status !== "completed") throw E.stages(); // money still to be paid out would change the debt
     if (kind === "call") {
       if (this.called(x)) throw E.called();
-      if (y.ground === "late" && !this.lateEnough(x)) throw E.notLate(callAfterMonths(x.template));
+      if (y.ground === "late" && !this.lateEnough(x)) throw E.notLate(x.rules.call_after_months);
       if (x.state.remaining === 0n) throw err.state("Calling the debt", "nothing unpaid");
       if (y.pay_by <= today) throw E.payBy();
       return;
@@ -408,7 +409,7 @@ export class RepaymentsService {
       const { kind, reason, ...payload } = input as any;
       if (x.actions.some((a: any) => a.kind === kind && ["proposed", "offered"].includes(a.status))) throw E.open();
       this.check(x, kind, payload);
-      if (kind === "reschedule" && !guarantorsPreConsent(x.template) && !payload.guarantor_consent) throw E.consent();
+      if (kind === "reschedule" && !x.rules.guarantors_consented && !payload.guarantor_consent) throw E.consent();
       const id = uuidv7();
       await q.query(`insert into loan_actions (id, org_id, request_id, kind, payload, reason, proposed_by) values ($1,$2,$3,$4,$5,$6,$7)`, [id, x.request.org_id, requestId, kind, JSON.stringify(payload), reason, req.user!.id]);
       const no = x.request.request_no ?? "";
@@ -583,7 +584,7 @@ export class RepaymentsService {
                 }
               }
               if (row.state === "overdue" && !marks.has(`task:${row.due}`)) { marks.add(`task:${row.due}`); out.tasks++; await staffTask(q, { title: `پیگیری قسط معوق ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "analyst", key: "repay.overdue", dueInHours: 72 }); }
-              if (seriouslyLate(row.due, today, x.template) && !marks.has(`serious:${row.due}`)) { marks.add(`serious:${row.due}`); out.tasks++; await staffTask(q, { title: `بیش از ${seriousMonths(x.template) === 1 ? "یک" : "دو"} ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
+              if (seriouslyLate(row.due, today, x.rules) && !marks.has(`serious:${row.due}`)) { marks.add(`serious:${row.due}`); out.tasks++; await staffTask(q, { title: `بیش از ${numberWords(seriousMonths(x.rules))} ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
             }
             await q.query(`update facility_loans set marks = $2 where request_id = $1`, [id, [...marks]]);
             if ((await this.after(q, id, null)).loan.status === "settled") out.settled++;

@@ -62,6 +62,15 @@
 /* contracts (doc 10) */
 .coll-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px 16px; margin-top: 6px; }
 .coll-row { display: flex; flex-direction: column; gap: 4px; }
+.changes { margin: 0; padding-inline-start: 20px; display: grid; gap: 12px; }
+.changes p { margin: 6px 0 0; line-height: 2; }
+.changes .was { color: var(--neutral-600); text-decoration: line-through; }
+.changes .now { background: var(--success-100); border-radius: 6px; padding: 2px 8px; }
+.para-list { display: grid; gap: 8px; max-height: 70vh; overflow-y: auto; }
+.para { border: 1px solid var(--neutral-300); border-radius: 10px; padding: 10px 14px; }
+.para p { margin: 0 0 6px; line-height: 2; white-space: pre-wrap; }
+.para .field, .para textarea { width: 100%; max-width: none; }
+.para.locked { background: var(--neutral-100); }
 .outside-item { padding: 12px; border: 1px solid var(--neutral-300); border-radius: 12px; }
 .slot-row { display: grid; grid-template-columns: minmax(160px, 1.4fr) 1fr 1fr auto; gap: 8px; align-items: start; }
 .slot-row .btn { margin-top: 28px; }
