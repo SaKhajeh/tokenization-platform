@@ -30,7 +30,7 @@ The product owner's decisions on the redesign (2026-12-15 → 21) and the answer
 - calculation (amounts in words, instalment and cheque tables).
 
 The **credit expert** fills the rest (guarantors, collateral details) and saves numbered versions. Each version is stored as a **filled Word file** in the company's documents, viewable and printable. The **credit manager** approves (a different person) or returns it with a note. |
-| C8 | **Signing.** Digital first: the company's signatory confirms each contract with an SMS code («تأیید با رمز پیامکی»; since 2026-12-28 never called a digital signature. The signing in person is the legal one, so Jibit's digital contract is not used — the product owner's decision, replacing doc 09 D5). Then the credit expert proposes **two to four time slots** (working days, not holidays) and the company picks one. The expert records the signing in person and the collateral received; the registers then show them. |
+| C8 | **Signing.** Digital first: the company's signatory confirms each contract with an SMS code («تأیید با رمز پیامکی»; since 2026-12-28 never called a digital signature. The signing in person is the legal one, so Jibit's digital contract is not used — the product owner's decision, replacing doc 09 D5). Then the credit expert proposes **two to four time slots** (working days, not holidays) and the company picks one or asks for others; since 2026-12-28 the crowdfunding contract too. The expert records the signing in person and the collateral received; the registers then show them. |
 | C9 | **Debt purchase** (any company with a limit). Its steps are:
 1. Request letter.
 2. Limit check: the cheques' **face value** comes off the **facility ceiling, cheque class**.

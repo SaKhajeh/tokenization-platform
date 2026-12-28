@@ -422,7 +422,7 @@ export class ContractsService {
     return {
       id: c.id, contract_no: c.contract_no, template: c.template, template_version: c.template_version, title: titleOf(c), role: c.role, status: c.status,
       version: c.version, document_id: c.document_id, collateral: c.collateral, return_note: c.return_note, prepared_by: c.prepared_by, approved_by: c.approved_by,
-      approved_at: c.approved_at, signed_at: c.signed_at, ...extra,
+      approved_at: c.approved_at, signed_at: c.signed_at, slots: c.slots ?? null, slot_chosen: c.slot_chosen ?? null, ...extra,
     };
   }
 
@@ -878,15 +878,50 @@ export class ContractsService {
       await q.query(`update contracts set signed_by = $2, signed_at = now() where id = $1`, [c.id, req.user!.id]);
       await this.notifications.done(q, c.org_id, `contract.sign:${applicationId}`);
       const r = await this.contextOf(q, c);
-      await staffTask(q, { title: `امضای حضوری ${r.request_no}`, linkedType: "application", linkedId: applicationId, role: "analyst", key: "contract.in_person", dueInHours: 120 });
+      await staffTask(q, { title: `زمان امضای حضوری ${r.request_no}`, linkedType: "application", linkedId: applicationId, role: "analyst", key: "contract.slots", dueInHours: 48 });
       await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.signed", entityType: "contract", entityId: c.id });
       return this.contractView(c);
+    });
+  }
+  /** The same booking as a service request's (proposeSlots, pickSlot); the times are kept on the contract. */
+  async appSlots(req: AppRequest, applicationId: string, slots: Slot[], place: string | null) {
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId);
+      if (c.status !== "signed" || c.slots) throw err.state("Proposing times", c.status);
+      await this.checkSlots(q, slots);
+      c.slots = { place, items: slots };
+      await q.query(`update contracts set slots = $2 where id = $1`, [c.id, JSON.stringify(c.slots)]);
+      await this.closeAppTasks(q, applicationId, req.user!.id);
+      const r = await this.contextOf(q, c);
+      await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "contract.slots", params: { no: r.request_no, id: applicationId, link: `/applications/${applicationId}` }, action: `slot.pick:${applicationId}` });
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: "contract.slots_proposed", entityType: "contract", entityId: c.id, after: { slots } });
+      return this.contractView(c);
+    });
+  }
+  async appPick(req: AppRequest, applicationId: string, input: { index?: number; none?: boolean; note?: string | null }) {
+    return this.db.tx(async (q) => {
+      const c = await this.lockAppContract(q, applicationId, req.org!.id);
+      if (c.status !== "signed" || !c.slots || c.slot_chosen !== null) throw err.state("Choosing a time", c.status);
+      const r = await this.contextOf(q, c), task = { linkedType: "application", linkedId: applicationId, role: "analyst", dueInHours: 24 } as const;
+      if (input.none) {
+        await q.query(`update contracts set slots = null where id = $1`, [c.id]);
+        c.slots = null;
+        await staffTask(q, { ...task, title: `زمان‌های دیگر برای ${r.request_no}`, description: input.note ?? undefined, key: "contract.slots" });
+      } else {
+        const { s, at } = this.chosenSlot(c.slots.items, input.index);
+        await q.query(`update contracts set slot_chosen = $2, slot_at = $3 where id = $1`, [c.id, input.index, at]);
+        c.slot_chosen = input.index;
+        await staffTask(q, { ...task, title: `امضای حضوری ${r.request_no}`, description: `${jalaliText(s.date)}، ساعت ${s.from}`, key: "contract.in_person" });
+      }
+      await this.notifications.done(q, c.org_id, `slot.pick:${applicationId}`);
+      await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: input.none ? "contract.slots_declined" : "contract.slot_picked", entityType: "contract", entityId: c.id, after: { index: input.index ?? null, note: input.note ?? null } });
+      return { ...this.contractView(c), prepared_by: undefined, approved_by: undefined, return_note: undefined };
     });
   }
   async appInPerson(req: AppRequest, applicationId: string, received: CollateralItem[]) {
     return this.db.tx(async (q) => {
       const c = await this.lockAppContract(q, applicationId);
-      if (c.status !== "signed") throw err.state("Recording the signing in person", c.status);
+      if (c.status !== "signed" || c.slot_chosen === null) throw err.state("Recording the signing in person", c.status);
       await this.setContract(q, c, "final");
       await this.receive(q, req, c.org_id, null, c.id, received);
       await this.closeAppTasks(q, applicationId, req.user!.id);

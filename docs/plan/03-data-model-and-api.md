@@ -716,7 +716,7 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
   `GET admin/guarantees`; `POST admin/service-requests/:id/guarantee/issue`; `POST admin/guarantees/:id/return`; `POST admin/service-requests/:id/fw-check`;
   `POST admin/tickets/:id/upload-url|upload-complete` and `attachment_doc_ids` on `POST admin/tickets/:id/messages`. The committee
   (`POST admin/service-requests/:id/committee`) takes `contract {template, values, collateral}` and `framework {kind, ceiling, valid_to, values, collateral}`.
-- Since 028: `contracts.terms` (frozen values) and `contracts.application_id` (one contract per crowdfunding application, same organisation).
+- Since 028: `contracts.terms` (frozen values) and `contracts.application_id` (one contract per crowdfunding application, same organisation). Since 038 its times: `contracts.slots`, `slot_chosen`, `slot_at` (only while `signed`); `POST admin/applications/:id/contract/slots`, `POST applications/:id/contract/slot` `{index | none, note}`.
   `GET admin/service-requests/:id/contract-options` (templates with the committee's fields, defaults, active services contract, limit);
   `GET|POST admin/applications/:id/contract`, `POST admin/applications/:id/contract/submit|decision|in-person`, `POST† applications/:id/contract/sign`.
   Previews are blocks of paragraphs and tables; a table carries each cell's column and row span. `GET balances` adds `guarantee_deposit`.

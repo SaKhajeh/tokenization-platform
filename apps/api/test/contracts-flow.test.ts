@@ -1040,7 +1040,26 @@ describe("a single guarantee and a crowdfunding contract", () => {
     expect((await ap(cm, "/decision", { decision: "approve" }).expect(200)).body.status).toBe("published");
     expect((await otp(b.admin, b.org, "POST", `${V}/applications/${app}/contract/sign`)).status).toBe(404);
     expect((await otp(a.admin, a.org, "POST", `${V}/applications/${app}/contract/sign`)).body.status).toBe("signed");
-    expect((await ap(an, "/in-person", { received: [{ kind: "cheque", amount: B(2) }] }).expect(200)).body.status).toBe("final");
+    // the time is booked as for the other contracts
+    const got = { received: [{ kind: "cheque", amount: B(2) }] }, days = await workdays(3), at = (d: string) => ({ date: d, from: "10:00", to: "11:00" });
+    const slot = (s: typeof a, body: object) => t.http.post(`${V}/applications/${app}/contract/slot`).set(s.admin.auth).set(s.org).set(idem()).send(body);
+    expect((await ap(an, "/in-person", got)).body.error.code).toBe("WRONG_STATE");
+    expect((await slot(a, { index: 0 })).body.error.code).toBe("WRONG_STATE");
+    expect((await ap(fin, "/slots", { slots: [at(days[0]), at(days[1])] })).status).toBe(403);
+    expect((await ap(an, "/slots", { slots: [at(friday()), at(days[0])] })).body.error.code).toBe("SLOTS_INVALID");
+    expect((await ap(an, "/slots", { slots: [at(days[0]), at(days[1])], place: "دفتر صندوق" }).expect(200)).body.slots.place).toBe("دفتر صندوق");
+    expect((await ap(an, "/slots", { slots: [at(days[0]), at(days[1])] })).body.error.code).toBe("WRONG_STATE");
+    expect((await ap(an, "/in-person", got)).body.error.code).toBe("WRONG_STATE"); // the company has not picked yet
+    expect((await slot(b, { index: 0 })).status).toBe(404);
+    expect((await slot(a, { index: 3 })).body.error.code).toBe("SLOT_INVALID");
+    expect((await slot(a, { none: true, note: "هفته‌ی بعد" }).expect(200)).body.slots).toBeNull();
+    await ap(an, "/slots", { slots: [at(days[1]), at(days[2])] }).expect(200);
+    expect((await slot(a, { index: 1 }).expect(200)).body).toMatchObject({ status: "signed", slot_chosen: 1 });
+    expect((await slot(a, { index: 0 })).body.error.code).toBe("WRONG_STATE");
+    const asked = (await t.db.query(`select link, done_at from notifications where org_id = $1 and event_key = 'contract.slots'`, [a.orgId])).rows;
+    expect(asked.length > 0 && asked.every((n: any) => n.link === `/applications/${app}` && n.done_at !== null)).toBe(true);
+    expect((await ap(an, "/in-person", got).expect(200)).body.status).toBe("final");
+    expect((await t.db.query(`select 1 from tasks where linked_id = $1 and workflow_key like 'contract.%' and status = 'open'`, [app])).rows).toHaveLength(0);
     const mine = (await t.http.get(`${V}/contracts`).set(a.admin.auth).set(a.org).expect(200)).body;
     expect(mine[0]).toMatchObject({ service: "crowdfunding", request_no: "AP-1405-90001", status: "final" });
     const link = (await t.db.query(`select link from notifications where org_id = $1 and event_key = 'contract.published'`, [a.orgId])).rows[0].link;

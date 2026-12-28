@@ -3,7 +3,7 @@
 // t5b runs it between the committee and publishing.
 import { WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
 import { readFileSync } from "node:fs";
-import { AN, FM, CM, staffPage } from "./contract-steps.mjs";
+import { AN, FM, CM, jtext, staffPage, workingDays } from "./contract-steps.mjs";
 
 const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const { appUrl } = JSON.parse(readFileSync(`${DIR}/application.json`, "utf8"));
@@ -51,6 +51,21 @@ await shot(p, "200-crowd-3-company");
 await stepUp(p, M, () => p.getByRole("button", { name: "خواندم؛ امضا" }).click());
 await p.locator(".chip", { hasText: "با رمز پیامکی تأیید شد" }).waitFor();
 await an.goto(appUrl);
+await an.getByRole("heading", { name: "پیشنهاد زمان امضای حضوری" }).waitFor();
+const days = await workingDays(an, 2);
+await an.getByLabel("تاریخ ۱").fill(jtext(days[0]));
+await an.getByLabel("تاریخ ۲").fill(jtext(days[1]));
+await an.getByRole("button", { name: "ارسال زمان‌ها به شرکت" }).click();
+await an.getByText(/منتظر انتخاب زمان/).waitFor();
+await p.goto(`${WEB}/applications/${id}`);
+await p.locator(".slot-opt").first().click();
+await shot(p, "200-crowd-3-slot");
+await p.getByRole("button", { name: "ثبت این زمان" }).click();
+await p.getByText("قرار امضای حضوری").waitFor();
+await shot(p, "200-crowd-3-meeting");
+await an.goto(appUrl);
+await an.getByRole("heading", { name: "امضای حضوری و تحویل وثایق" }).waitFor();
+await shot(an, "200-crowd-3-staff");
 await an.getByRole("button", { name: "قرارداد امضا و وثایق تحویل شد" }).click();
 await an.locator(".chip", { hasText: "نهایی" }).first().waitFor();
 await shot(an, "200-crowd-4-final");

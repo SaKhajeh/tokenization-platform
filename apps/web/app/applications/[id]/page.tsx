@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, KV, Status, TextArea, Tracker, fa, jdate, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
-import { ContractRows, type Contract } from "@/components/ContractSteps";
+import { ContractRows, Meeting, SlotPick, type Contract } from "@/components/ContractSteps";
 import { useMe } from "@/lib/me";
 
 interface App { id: string; application_no: string | null; status: string; investment_type: string; service_type?: string; collateral?: string; requested_amount: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number; proposed_rule: string; use_of_funds: string; repayment_source: string; proposed_guarantees: { type: string; description: string }[]; prepared_by: string | null; submitted_at: string | null; created_at: string; assessment_invoice_id: string | null }
@@ -21,6 +21,7 @@ export default function ApplicationPage() {
   const q = useQuery(org ? `app:${id}` : null, () => api.get<App>(`/applications/${id}`));
   const cs = useQuery(org ? `contracts:${org.id}` : null, () => api.get<Contract[]>("/contracts"));
   const contract = cs.data?.find((c) => c.application_id === id);
+  const pick = useAction(async (idem, body: object) => { await api.post(`/applications/${id}/contract/slot`, body, { idem }); cs.reload(); });
   const sign = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/contract/sign`, {}, { idem, title: "امضای قرارداد", summary: <span>{contract?.title}</span> }); cs.reload(); });
   const [reason, setReason] = useState("");
   const prepare = useAction(async () => { await api.post(`/applications/${id}/request-approval`); q.reload(); });
@@ -51,11 +52,15 @@ export default function ApplicationPage() {
                 ]} />
               </Card>
               {contract && (
-                <Card title="قرارداد" highlight={contract.status === "published"}>
+                <Card title="قرارداد" highlight={contract.status === "published" || (contract.status === "signed" && !!contract.slots)}>
                   <ContractRows contracts={[contract]} />
                   <ErrorBanner error={sign.error} />
                   {contract.status === "published" && (["org_admin", "approver"].includes(role) ? <Button busy={sign.busy} onClick={() => sign.run()}>خواندم؛ امضا</Button> : <p className="t-small t-muted">امضا با مدیر یا تأییدکننده‌ی شرکت است.</p>)}
-                  {contract.status === "signed" && <Banner tone="info">کارشناس صندوق برای امضای حضوری و تحویل وثایق با شما هماهنگ می‌کند.</Banner>}
+                  {contract.status === "signed" && !contract.slots && <Banner tone="info">تأیید شما ثبت شد. کارشناس صندوق چند زمان برای امضای حضوری و تحویل وثایق پیشنهاد می‌دهد.</Banner>}
+                  {contract.status === "signed" && contract.slots && (contract.slot_chosen === null
+                    ? <><b>زمان امضای حضوری را انتخاب کنید</b><SlotPick slots={contract.slots} busy={pick.busy} onPick={(b) => pick.run(b)} /></>
+                    : <><b>قرار امضای حضوری</b><Meeting slots={contract.slots} chosen={contract.slot_chosen} /></>)}
+                  <ErrorBanner error={pick.error} />
                 </Card>
               )}
               {a.status === "returned" && <Banner tone="warning">صندوق مواردی را خواسته است؛ کارهای باز را در فهرست کارها انجام دهید و سپس دوباره ارسال کنید.</Banner>}

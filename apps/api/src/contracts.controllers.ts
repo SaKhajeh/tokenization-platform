@@ -232,6 +232,18 @@ export class ContractsController {
     return this.svc.appDecide(req, parse(zId, p).id, parse(z.object({ decision: z.enum(["approve", "return"]), note: z.string().trim().max(2000).nullish() }), body));
   }
 
+  @Post("admin/applications/:id/contract/slots")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  appSlots(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { const b = parse(zSlots, body); return this.svc.appSlots(req, parse(zId, p).id, b.slots, b.place ?? null); }
+
+  @Post("applications/:id/contract/slot")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver", "preparer")
+  @Idempotent()
+  appPick(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.appPick(req, parse(zId, p).id, slotPick(body)); }
+
   @Post("admin/applications/:id/contract/in-person")
   @HttpCode(200)
   @StaffOnly("analyst")

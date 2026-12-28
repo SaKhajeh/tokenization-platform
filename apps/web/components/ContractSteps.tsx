@@ -6,7 +6,7 @@ import { Banner, Button, Card, Chip, KV, Tracker, fa, jdate, toman } from "@tp/u
 import { useMe } from "@/lib/me";
 import type { ServiceRequest } from "@/lib/services";
 
-export interface Contract { id: string; contract_no: string; title: string; role: "main" | "framework"; status: "published" | "signed" | "final"; document_id: string | null; signed_at: string | null; request_id: string | null; application_id: string | null; request_no: string | null; service: string }
+export interface Contract { id: string; contract_no: string; title: string; role: "main" | "framework"; status: "published" | "signed" | "final"; document_id: string | null; signed_at: string | null; request_id: string | null; application_id: string | null; request_no: string | null; service: string; slots: SlotList | null; slot_chosen: number | null }
 export interface Framework { id: string; kind: "services" | "guarantee"; ceiling: string; used: string; valid_to: string; status: "pending" | "signed" | "active" | "closed" }
 export const FRAMEWORK_FA = { services: "خدمات مالی به دفعات", guarantee: "ضمانت‌نامه به دفعات" } as const;
 export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
