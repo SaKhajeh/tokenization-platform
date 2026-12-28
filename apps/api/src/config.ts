@@ -1,3 +1,4 @@
+import { TRANSFER_REASONS, type DepositMatch } from "./integrations/cobank.js";
 import { createHash, randomBytes } from "node:crypto";
 import { HDNodeWallet } from "ethers";
 
@@ -41,7 +42,11 @@ export interface AppConfig {
   /** sms/identity(+registry)/storage/cobank/chain: real providers in staging+prod, mocks in dev/test. */
   providers: { sms: "jibit" | "mock"; identity: "jibit" | "mock"; storage: "s3" | "memory"; cobank: "jibit" | "mock"; chain: "evm" | "mock" };
   /** The fund's collection account (connected to Jibit Cobank): where every deposit lands. */
-  collection: { iban: string; bankName: string; holderName: string };
+  collection: {
+    iban: string; bankName: string; holderName: string;
+    /** How a deposit finds its company. Jibit creates payment IDs for Parsian accounts only; elsewhere, by the source account. */
+    match: DepositMatch;
+  };
   kyb: { validityDays: number; snapshotMaxAgeDays: number };
   bank: { coolingOffHours: number };
   withdrawals: {
@@ -136,6 +141,7 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
       iban: req("COLLECTION_IBAN", prod ? undefined : "IR000000000000000000000001"),
       bankName: process.env.COLLECTION_BANK_NAME ?? "بانک آزمون",
       holderName: process.env.COLLECTION_HOLDER_NAME ?? "صندوق پژوهش و فناوری",
+      match: (process.env.COLLECTION_DEPOSIT_MATCH || (!prod || (process.env.COLLECTION_IBAN ?? "").slice(4, 7) === "054" ? "pay_id" : "source_account")) as DepositMatch,
     },
     kyb: { validityDays: Number(process.env.KYB_VALIDITY_DAYS ?? 365), snapshotMaxAgeDays: 30 },
     bank: { coolingOffHours: Number(process.env.BANK_COOLING_OFF_HOURS ?? 24) },
@@ -166,6 +172,16 @@ export function loadConfig(overrides: Partial<AppConfig> = {}): AppConfig {
     if (p.sms === "mock" || p.identity === "mock" || p.storage === "memory" || p.cobank === "mock" || p.chain === "mock")
       throw new Error("Mock/memory providers are not allowed in production");
     if (cfg.exposeInvitationTokens) throw new Error("exposeInvitationTokens must be false in production");
+  }
+  if (!["pay_id", "source_account"].includes(cfg.collection.match)) throw new Error("COLLECTION_DEPOSIT_MATCH must be pay_id or source_account");
+  if (!(TRANSFER_REASONS as readonly string[]).includes(cfg.withdrawals.transferReason)) throw new Error(`WITHDRAWAL_TRANSFER_REASON must be one of ${TRANSFER_REASONS.join(", ")}`);
+  {
+    const j = cfg.jibit, p = cfg.providers, need: Record<string, string> = {
+      ...(p.sms === "jibit" ? { JIBIT_PULSE_API_KEY: j.smsApiKey, JIBIT_PULSE_SECRET: j.smsSecret, JIBIT_SMS_SENDER: j.smsSender, JIBIT_SMS_OTP_TEMPLATE: j.smsOtpTemplate } : {}),
+      ...(p.identity === "jibit" ? { JIBIT_IDE_API_KEY: j.ideApiKey, JIBIT_IDE_SECRET: j.ideSecret } : {}),
+      ...(p.cobank === "jibit" ? { JIBIT_COBANK_API_KEY: j.cobankApiKey, JIBIT_COBANK_SECRET: j.cobankSecret } : {}),
+    }, missing = Object.keys(need).filter((k) => !need[k]);
+    if (missing.length) throw new Error(`Missing Jibit settings: ${missing.join(", ")}`);
   }
   if (cfg.providers.chain === "evm") {
     const c = cfg.chain;

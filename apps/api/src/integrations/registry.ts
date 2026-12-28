@@ -63,10 +63,13 @@ export class JibitRegistry implements RegistryProvider {
 
   async legalIdentity(nationalId: string): Promise<LegalIdentity | null> {
     // Billed per flag: base + signHolders + members + ceo (news on demand only).
-    const q = new URLSearchParams({ nationalCode: nationalId, signHolders: "true", members: "true", ceo: "true" });
+    const get = (signHolders: boolean) => this.http.call<any>(this.product, "GET", `/ide/v1/services/identity/legal?${new URLSearchParams({ nationalCode: nationalId, ...(signHolders ? { signHolders: "true" } : {}), members: "true", ceo: "true" })}`);
     try {
-      const r = await this.http.call<any>(this.product, "GET", `/ide/v1/services/identity/legal?${q}`);
-      return mapLegal(nationalId, r);
+      return mapLegal(nationalId, await get(true).catch((e) => {
+        // the company exists but has no announcement of its signatories: the reviewer sees it without them
+        if (e?.code === "legal_sign_holder.not_found") return get(false);
+        throw e;
+      }));
     } catch (e) {
       if (notFound(e)) return null;
       throw e;
@@ -93,8 +96,14 @@ export class JibitRegistry implements RegistryProvider {
 
   async matchIbanLegal(iban: string, legalNationalId: string) {
     const q = new URLSearchParams({ iban, legalNationalCode: legalNationalId });
-    const r = await this.http.call<{ matched: boolean }>(this.product, "GET", `/ide/v1/services/matching?${q}`);
-    return r.matched === true;
+    try {
+      const r = await this.http.call<{ matched: boolean }>(this.product, "GET", `/ide/v1/services/matching?${q}`);
+      return r.matched === true;
+    } catch (e: any) {
+      // no owner to compare, or an account Jibit may not be asked about: a person at the fund decides
+      if (["iban.owner_not_found", "iban.not_found", "legal_identity_info.not_found", "iban.black_listed"].includes(e?.code)) return false;
+      throw e;
+    }
   }
 
   async bouncedChequeCount(nationalCode: string) {

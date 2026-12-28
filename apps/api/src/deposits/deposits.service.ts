@@ -9,6 +9,10 @@
  *   hold    — known payment ID but any other check fails → "to be decided" at Jibit → suspense + compliance task.
  *   refund  — unknown payment ID → full refund to the sender. Nothing is credited.
  *
+ * Where the collection account has no payment IDs (cfg.collection.match = source_account), the company is found by the
+ * verified account the money came from, with the same checks; a transfer from an unknown account is held for a person
+ * who picks the company or sends it back. Nothing is sent back by itself.
+ *
  * The decision is stored first, then Jibit is called, then the ledger is posted. If Jibit or the DB fails midway,
  * the next poll finishes the same decision; ledger posting is idempotent per Jibit reference number.
  */
@@ -48,7 +52,8 @@ export class DepositsService {
   ) {}
 
   /** The org's payment ID on the collection IBAN; created once. */
-  async ensurePayId(orgId: string): Promise<string> {
+  async ensurePayId(orgId: string): Promise<string | null> {
+    if (this.cfg.collection.match !== "pay_id") return null;
     const cur = (await this.db.query(`select deposit_id from orgs where id = $1`, [orgId])).rows[0];
     if (cur?.deposit_id) return cur.deposit_id;
     const payId = await this.cobank.createPayId(this.cfg.collection.iban);
@@ -77,7 +82,7 @@ export class DepositsService {
       allowed_source_accounts: accounts.map((a: any) => ({ iban: a.iban, bank_name: a.bank_name })),
       notes_fa: [
         "واریز فقط از حساب‌های تأییدشده‌ی همین شرکت پذیرفته می‌شود.",
-        "شناسه پرداخت را حتماً هنگام انتقال وارد کنید؛ واریز بدون شناسه یا با شناسه‌ی نادرست برگشت داده می‌شود.",
+        ...(payId ? ["شناسه پرداخت را حتماً هنگام انتقال وارد کنید؛ واریز بدون شناسه یا با شناسه‌ی نادرست برگشت داده می‌شود."] : ["شناسه‌ی پرداخت لازم نیست؛ واریز از روی شماره‌ی حساب شما شناخته می‌شود. کارت‌به‌کارت و واریز نقدی پذیرفته نمی‌شود."]),
         "واریز از حساب دیگر تا بررسی واحد تطبیق در انتظار می‌ماند.",
       ],
     };
@@ -138,8 +143,15 @@ export class DepositsService {
 
     let decision: "accept" | "hold" | "refund";
     let reason: string;
-    const org = rec.payId ? (await this.db.query(`select id, status, kyb_expires_at from orgs where deposit_id = $1`, [rec.payId])).rows[0] : null;
-    if (!org) {
+    const bySource = this.cfg.collection.match === "source_account";
+    // an account is registered for one company only (bank_accounts), so its owner is certain
+    const org = bySource
+      ? rec.sourceIban ? (await this.db.query(`select o.id, o.status, o.kyb_expires_at from bank_accounts a join orgs o on o.id = a.org_id where a.iban = $1 and a.status = 'verified'`, [rec.sourceIban])).rows[0] : null
+      : rec.payId ? (await this.db.query(`select id, status, kyb_expires_at from orgs where deposit_id = $1`, [rec.payId])).rows[0] : null;
+    if (!org && bySource) {
+      decision = "hold";
+      reason = rec.sourceIban ? "unknown_source_account" : "no_source_account";
+    } else if (!org) {
       decision = "refund";
       reason = rec.payId ? "unknown_payment_id" : "no_payment_id";
     } else if (!(org.status === "active" && org.kyb_expires_at && new Date(org.kyb_expires_at) > new Date())) {
@@ -230,6 +242,11 @@ export class DepositsService {
       [status ?? null],
     );
     return r.rows.map((x: any) => ({ ...x, amount: String(x.amount) }));
+  }
+
+  /** The companies a held deposit can be credited to. */
+  async companies() {
+    return (await this.db.query(`select id, legal_name, national_id from orgs where status = 'active' and kyb_expires_at > now() order by legal_name`)).rows;
   }
 
   /** Clears a held deposit: credit it to an org, or send it back. */

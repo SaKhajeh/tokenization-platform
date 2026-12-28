@@ -8,7 +8,7 @@ import { useMe } from "@/lib/me";
 import { SERIES_FA, SUB_FA, ratePct, type Portfolio, type Subscription } from "@/lib/opportunities";
 
 interface Balances { available: string; reserved_total: string; withdrawal_hold: string; guarantee_deposit: string; total: string }
-interface Instructions { payment_id: string; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
+interface Instructions { payment_id: string | null; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
 interface Deposit { id: string; amount: string; status: string; source_iban: string | null; received_at?: string; created_at: string }
 interface Withdrawal { id: string; amount: string; status: string; iban?: string; bank_account_id: string; created_at: string; failure_reason?: string | null }
 interface Account { id: string; iban: string; status: string; withdraw_enabled_at: string | null }
@@ -64,9 +64,9 @@ export default function WalletPage() {
           org?.kyb_status !== "approved" ? <Banner tone="warning">واریز پس از تأیید احراز هویت سازمان ممکن است.</Banner> :
           ins.data ? (
             <div className="grid-2" style={{ alignItems: "start" }}>
-              <Card title="واریز با شناسه‌ی پرداخت">
+              <Card title={ins.data.payment_id ? "واریز با شناسه‌ی پرداخت" : "واریز از حساب شرکت"}>
                 <div className="stack">
-                  <CopyField label="شناسه‌ی پرداخت (حتماً وارد کنید)" value={ins.data.payment_id} />
+                  {ins.data.payment_id && <CopyField label="شناسه‌ی پرداخت (حتماً وارد کنید)" value={ins.data.payment_id} />}
                   <CopyField label={`شبای حساب ${ins.data.account_holder} — ${ins.data.bank_name}`} value={ins.data.collection_iban} />
                   <ul className="stack-sm t-small" style={{ margin: 0, paddingInlineStart: 18 }}>{ins.data.notes_fa.map((n) => <li key={n}>{n}</li>)}</ul>
                   {!ins.data.allowed_source_accounts.length && <Banner tone="warning">ابتدا <Link href="/bank">حساب بانکی سازمان</Link> را ثبت کنید.</Banner>}
@@ -77,7 +77,7 @@ export default function WalletPage() {
                   <ul className="list">{deps.data.map((d) => (
                     <li key={d.id}><div><div>{toman(d.amount)}</div><div className="t-small t-muted">{jdatetime(d.received_at ?? d.created_at)}</div></div><Status kind="deposit" value={d.status} /></li>
                   ))}</ul>
-                ) : <Empty title="واریزی ثبت نشده است">پس از انتقال با شناسه‌ی پرداخت، واریز اینجا دیده می‌شود.</Empty>}
+                ) : <Empty title="واریزی ثبت نشده است">پس از انتقال، واریز اینجا دیده می‌شود.</Empty>}
               </Card>
             </div>
           ) : <ErrorBanner error={ins.error} />

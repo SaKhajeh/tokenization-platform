@@ -1,6 +1,6 @@
 import { S3Client, HeadObjectCommand, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { JibitHttp, JibitProduct } from "./jibit.js";
+import { JibitError, JibitHttp, JibitProduct } from "./jibit.js";
 
 // ------------------------------------------------------------------ SMS / email (OTP delivery only)
 export interface MessageSender {
@@ -19,24 +19,24 @@ export class JibitSms implements MessageSender {
     private readonly sender: string,
     private readonly otpTemplate: string,
   ) {}
+  /** Jibit may answer 200 and say in the body that the message was not taken. */
+  private taken(r: any) {
+    const x = Array.isArray(r?.sms_orders) ? r.sms_orders[0] : r;
+    if (!x) throw new JibitError(502, null, "Pulse returned no order");
+    if (x.fail_reason) throw new JibitError(422, "sms.refused", `Pulse refused the message: ${String(x.fail_reason).slice(0, 120)}`);
+  }
   async sendOtp(to: string, code: string, clientMessageId: string) {
-    await this.http.call(this.product, "POST", "/pulse/api/v1/message/sms/otp/send", {
+    this.taken(await this.http.call(this.product, "POST", "/pulse/api/v1/message/sms/otp/send", {
       receptor: to,
       sender: this.sender,
       template: this.otpTemplate,
       params: { code },
       client_message_id: clientMessageId,
-    });
+    }));
   }
   async sendText(to: string, text: string, clientMessageId: string) {
-    // Production uses pre-approved pattern templates (one per event); plain text is a placeholder for M-A.
-    await this.http.call(this.product, "POST", "/pulse/api/v1/message/sms/pattern/send", {
-      receptor: to,
-      sender: this.sender,
-      template: "generic_notice",
-      params: { text },
-      client_message_id: clientMessageId,
-    });
+    // the texts are written in our own code, so they go as simple messages; only the code uses an approved pattern
+    this.taken(await this.http.call(this.product, "POST", "/pulse/api/v1/message/sms/send", { receptor: to, sender: this.sender, message: text, client_message_id: clientMessageId }));
   }
 }
 

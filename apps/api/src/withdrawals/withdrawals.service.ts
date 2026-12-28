@@ -243,9 +243,9 @@ export class WithdrawalsService {
     let st: SettlementStatus | null = await this.cobank.settlementStatus(w.id); // already sent by an earlier attempt?
     let transferType: TransferType = "NORMAL";
     if (!st) {
-      const lim = await this.cobank.transferLimits(collection);
-      if (amount > lim.dailyRemaining || amount > lim.monthlyRemaining) throw err.limit(lim.dailyRemaining, lim.monthlyRemaining);
       transferType = bankCode(w.destination_iban) === bankCode(collection) ? "NORMAL" : amount >= this.cfg.withdrawals.satnaThreshold ? "RTGS" : "ACH";
+      const lim = await this.cobank.transferLimits(collection, transferType);
+      if (amount > lim.dailyRemaining || amount > lim.monthlyRemaining) throw err.limit(lim.dailyRemaining, lim.monthlyRemaining);
       try {
         st = await this.cobank.createSettlement({
           trackId: w.id, transferType, transferReason: this.cfg.withdrawals.transferReason, sourceIban: collection,

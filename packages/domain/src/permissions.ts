@@ -96,7 +96,7 @@ export const CAPABILITIES: Capability[] = [
   C("money.poll", "به‌روزرسانی واریزها و برداشت‌ها از بانک", "پول و هویت", ["POST admin/withdrawals/poll", "POST admin/deposits/poll"]),
   C("money.withdrawReject", "رد برداشت", "پول و هویت", ["POST admin/withdrawals/:id/reject"]),
   C("money.withdrawApprove", "تأیید برداشت", "پول و هویت", ["POST admin/withdrawals/:id/fund-approve"]),
-  C("money.deposits", "تعیین تکلیف واریزهای در انتظار", "پول و هویت", ["POST admin/deposits/lines/:id/resolve"]),
+  C("money.deposits", "تعیین تکلیف واریزهای در انتظار", "پول و هویت", ["GET admin/deposits/companies", "POST admin/deposits/lines/:id/resolve"]),
   C("money.depositsView", "دیدن واریزهای در انتظار", "پول و هویت", ["GET admin/deposits/lines"]),
   C("fees.view", "دیدن صورتحساب‌ها و معافیت‌ها", "پول و هویت", ["GET admin/invoices", "GET admin/invoices/:id", "GET admin/orgs/:id/fee-exemptions"]),
   C("fees.waive", "بخشودن صورتحساب", "پول و هویت", ["POST admin/invoices/:id/waive"]),

@@ -208,9 +208,9 @@ export class PayoutsService {
     let st: SettlementStatus | null = await this.cobank.settlementStatus(p.id);
     let transferType: TransferType = "NORMAL";
     if (!st) {
-      const lim = await this.cobank.transferLimits(collection);
-      if (amount > lim.dailyRemaining || amount > lim.monthlyRemaining) throw E.limit(lim.dailyRemaining, lim.monthlyRemaining);
       transferType = bankCode(p.iban) === bankCode(collection) ? "NORMAL" : amount >= this.cfg.withdrawals.satnaThreshold ? "RTGS" : "ACH";
+      const lim = await this.cobank.transferLimits(collection, transferType);
+      if (amount > lim.dailyRemaining || amount > lim.monthlyRemaining) throw E.limit(lim.dailyRemaining, lim.monthlyRemaining);
       try {
         st = await this.cobank.createSettlement({ trackId: p.id, transferType, transferReason: this.cfg.withdrawals.transferReason, sourceIban: collection, destinationIban: p.iban, amount, description: `SRP-${p.id.slice(-12)}` });
       } catch (e) {

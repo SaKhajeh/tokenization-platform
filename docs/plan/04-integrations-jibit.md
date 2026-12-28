@@ -1,6 +1,28 @@
-# Integrations Spec — Jibit (v0.2)
+# Integrations Spec — Jibit (v0.3)
 
 _Date: 2026-11-04 · Source: Jibit OpenAPI 3 spec "مستندات فنی جیبیت" v1.0.0 (146 endpoints, base https://napi.jibit.ir), provided by Salman · Replaces v0.1 (which was based on public listings). This doc overrides PRD §11 and the money-out postings in 03-data-model-and-api.md §1.6._
+
+---
+
+## 0. What Jibit's newer document changed (2026-12-28; this section wins over the text below)
+
+Source: Jibit's technical page as given by the product owner. It has no section on direct debit. Everything here is tested against mocked answers only; nothing has been run against Jibit yet.
+
+| Subject | What the document says | As built |
+|---|---|---|
+| Payment IDs (§2.3) | `pay-id/random` is deprecated and works for **Parsian** accounts only | `COLLECTION_DEPOSIT_MATCH`: `pay_id` (default for a Parsian IBAN, bank code 054) or `source_account` (any other bank). In the second the ordinary `variz` list is read and the company is the one that owns the verified source IBAN; the KYB, KYT and hold rules are the same. An unknown source is held, never refunded by itself, and compliance picks the company (`GET /admin/deposits/companies`). |
+| The collection account | — | Use an account that receives only the platform's money: every deposit in it must be credited to a company or sent back. Do not change the matching way while deposits are held. |
+| Transfer limits (§2.5) | One limit, separate limits for the same bank and other banks, or none (`transferLimitMode`) | Every limit that is present is respected; an absent one no longer counts as zero; one without `remainingAmount` stops the payment. |
+| Finding a transfer | The error for an unknown track id is not documented; the batch inquiry leaves unknown ones out | We ask through `batch-inquiry?showArchive=true`. Only an empty list means "never sent"; any error stops the payment rather than sending it again. |
+| Transfers over 1,000,000 rials | Need an IP allow-list | The server needs a fixed IP, registered with Jibit. |
+| Company identity (§2.1) | With `signHolders`, a company with no announced signatories answers 404 `legal_sign_holder.not_found` | Asked again without `signHolders`. |
+| IBAN ↔ company (§2.2) | 404 when the owner is unknown, 412 for a black-listed account | Goes to compliance review; an outage is an error, never "not matched". |
+| SMS (§2.6) | Patterns must be approved beforehand; a refusal can come inside the answer | The code goes by the approved OTP pattern; notices go as simple messages (`sms/send`); `fail_reason` counts as a failure and is retried. |
+| Errors | `{code, message}` | `JibitError` carries the code; the person sees 503 `BANK_SERVICE_UNAVAILABLE` with a Farsi text; national codes and IBANs stay out of the logs. |
+| Settings | — | The API does not start with a missing Jibit key or a transfer reason outside Jibit's list. |
+| Digital contract (§2.7, not built) | Login by apiKey/secretKey (not username/password); signed **webhooks**; the signed file is a zip; PDF only; `dependentTo` (signing for an organisation) only for the merchant's own organisation unless Jibit permits it | To build after Jibit confirms that directors of client companies may sign for their company. |
+
+**Services to activate in Jibit's panel**: now — «مدیریت حساب‌ها», «تسویه و انتقال وجه», «استعلام بانکی، هویتی و خدماتی», «پیامک». After Jibit's confirmation — «قرارداد دیجیتال». Not needed — «درگاه پرداخت», «احراز هویت بایومتریک», «دایرکت دبیت».
 
 ---
 
@@ -225,10 +247,10 @@ JIBIT_BASE_URL=https://napi.jibit.ir
 JIBIT_IDE_API_KEY / _SECRET          (OpenBao)
 JIBIT_COBANK_API_KEY / _SECRET       scopes: ACCOUNTS,AUG_STATEMENT,AUG_STATEMENT_VARIZ,VARIZ_PID,SETTLEMENT,AUGMENTED_TRANSFER,BALANCE,REPORT
 JIBIT_PULSE_API_KEY / _SECRET, JIBIT_SMS_SENDER, JIBIT_SMS_OTP_TEMPLATE
-JIBIT_MZAHUB_USERNAME / _PASSWORD
+JIBIT_MZAHUB_API_KEY / _SECRET      (not built)
 JIBIT_PPG_API_KEY / _SECRET          (only if the IPG is on)
 JIBIT_DD_*                           (P1)
-COLLECTION_IBAN, SATNA_THRESHOLD_IRR, TRANSFER_REASON_MAP, DEPOSIT_SUSPENSE_SLA_HOURS
+COLLECTION_IBAN, COLLECTION_DEPOSIT_MATCH, SATNA_THRESHOLD_IRR, TRANSFER_REASON_MAP, DEPOSIT_SUSPENSE_SLA_HOURS
 EGRESS: static Iranian IP, registered with Jibit (staging and production separately)
 ```
 

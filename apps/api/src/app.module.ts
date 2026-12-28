@@ -161,7 +161,7 @@ export function buildDeps(config: AppConfig): AppDeps {
     identity: config.providers.identity === "jibit" ? new JibitIdentity(http, products.ide) : new MockIdentity(),
     storage: config.providers.storage === "s3" ? new S3Storage(config.s3) : new MemoryStorage(config.env === "development" ? config.devPublicApiUrl : null),
     registry: config.providers.identity === "jibit" ? new JibitRegistry(http, products.ide) : new MockRegistry(config.env === "development"),
-    cobank: config.providers.cobank === "jibit" ? new JibitCobank(http, products.cobank) : new MockCobank(),
+    cobank: config.providers.cobank === "jibit" ? new JibitCobank(http, products.cobank, config.collection.match) : new MockCobank(),
     chain: config.providers.chain === "evm" ? new EvmChain({ ...config.chain }) : new MockChain(),
   };
 }

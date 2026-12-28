@@ -1,6 +1,7 @@
 import { IllegalTransitionError } from "@tp/domain";
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException } from "@nestjs/common";
 import { ZodError } from "zod";
+import { JibitError } from "../integrations/jibit.js";
 
 /** Domain error with a stable code + Farsi message (data-model doc §3.1 error format). */
 export class ApiError extends Error {
@@ -57,6 +58,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
       // Last line of defence in the database: a posting would have taken an account below zero.
       status = 409;
       body = { code: "INSUFFICIENT_BALANCE", message: "Not enough balance", message_fa: "موجودی کافی نیست." };
+    } else if (err instanceof JibitError) {
+      // Jibit refused or did not answer. Nothing is decided from that; the person tries again. The details go to our log only.
+      status = 503;
+      const busy = err.status === 429 || err.code === "daily_limit.reached" || err.code === "handler.too_many_requests";
+      body = { code: "BANK_SERVICE_UNAVAILABLE", message: "The banking service did not complete the request", message_fa: busy ? "سقف استفاده از سرویس بانکی پر شده است؛ کمی بعد دوباره تلاش کنید." : "سرویس بانکی یا استعلام فعلاً پاسخ نمی‌دهد؛ کمی بعد دوباره تلاش کنید." };
+      if (process.env.APP_ENV !== "test") console.error(`[${requestId}] ${err.message}`);
     } else {
       // eslint-disable-next-line no-console
       if (process.env.APP_ENV !== "test" || process.env.DEBUG_500) console.error(`[${requestId}]`, err);

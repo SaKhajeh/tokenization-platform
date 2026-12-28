@@ -1,13 +1,13 @@
 /**
  * Jibit Cobank: identified deposits into the fund's collection account (plan/04-integrations-jibit.md §2.3).
  *
- * Every org gets a payment ID (شناسه پرداخت) on the collection IBAN. Jibit lists incoming transfers that carry a
- * payment ID as "waiting for verify"; we then verify them (accept), send them to "to be decided" (hold for review)
- * or refund them in full. There are no webhooks in the spec, so a job polls.
+ * Jibit lists incoming transfers as "waiting for verify"; we then verify them (accept), send them to "to be decided"
+ * (hold for review) or refund them in full. There are no webhooks in the spec, so a job polls. Two lists exist:
+ * transfers with a payment ID (`variz-pid`; Jibit creates such IDs for Parsian accounts only) and all others (`variz`).
  *
  * Amounts: Jibit returns integers; we treat them as rials (to be confirmed with Jibit, open question §7).
  */
-import { JibitHttp, JibitProduct } from "./jibit.js";
+import { JibitError, JibitHttp, JibitProduct } from "./jibit.js";
 
 export interface DepositRecord {
   referenceNumber: string;
@@ -23,6 +23,13 @@ export interface DepositRecord {
   timestamp: string | null;
   raw: unknown;
 }
+
+/** `pay_id`: each company has a payment ID. `source_account`: the company is known by the account it pays from. */
+export type DepositMatch = "pay_id" | "source_account";
+/** The purposes Jibit accepts (API of 2026-12). It lists MODIRIRAT_… as well, a spelling of its own. */
+export const TRANSFER_REASONS = ["VARIZ_HOGHOUGH", "TADIE_DOYOUN", "MOAMELAT_MANGHOUL", "MOAMELAT_GHEIR_MANGHOUL", "MODIRIRAT_NAGHDINEGI", "MODIRIAT_NAGHDINEGI", "KHARID_KALA", "KHARID_KHADAMAT"] as const;
+/** No limit is set on the account: more than any amount we store. */
+export const NO_LIMIT = 10n ** 18n;
 
 export type TransferType = "NORMAL" | "ACH" | "RTGS"; // same bank | Paya | Satna
 export type SettlementState =
@@ -51,7 +58,7 @@ export interface SettlementStatus {
 
 export interface CobankProvider {
   /** Remaining outgoing-transfer allowance on the collection account (plan/04 §2.5 step 1). */
-  transferLimits(collectionIban: string): Promise<{ dailyRemaining: bigint; monthlyRemaining: bigint }>;
+  transferLimits(collectionIban: string, transferType: TransferType): Promise<{ dailyRemaining: bigint; monthlyRemaining: bigint }>;
   createSettlement(req: SettlementRequest): Promise<SettlementStatus>;
   /** null when Jibit has no settlement with this track id. */
   settlementStatus(trackId: string): Promise<SettlementStatus | null>;
@@ -95,11 +102,21 @@ function mapSettlement(r: any): SettlementStatus {
 }
 
 export class JibitCobank implements CobankProvider {
-  constructor(private readonly http: JibitHttp, private readonly product: JibitProduct) {}
+  private readonly variz: "variz" | "variz-pid";
+  constructor(private readonly http: JibitHttp, private readonly product: JibitProduct, match: DepositMatch) { this.variz = match === "pay_id" ? "variz-pid" : "variz"; }
 
-  async transferLimits(iban: string) {
+  /**
+   * An account may have one limit, separate ones for its own bank and the others, or none at all (transferLimitMode).
+   * A limit that is absent does not hold a payment back; one we cannot read does, rather than being guessed.
+   */
+  async transferLimits(iban: string, transferType: TransferType) {
     const r = await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/augmented-transfer/limitation/${iban}`);
-    return { dailyRemaining: BigInt(r.dailyLimitation?.remainingAmount ?? 0), monthlyRemaining: BigInt(r.monthlyLimitation?.remainingAmount ?? 0) };
+    const side = transferType === "NORMAL" ? "Internal" : "External";
+    const left = (period: "daily" | "monthly") => [r[`${period}Limitation`], r[`${period}${side}Limitation`]].filter((x) => x !== null && x !== undefined).map((x) => {
+      if (x.remainingAmount === null || x.remainingAmount === undefined) throw new JibitError(502, null, `Cobank ${period} limit has no remainingAmount`, x);
+      return BigInt(x.remainingAmount);
+    }).reduce((a, b) => (b < a ? b : a), NO_LIMIT);
+    return { dailyRemaining: left("daily"), monthlyRemaining: left("monthly") };
   }
   async createSettlement(q: SettlementRequest) {
     const r = await this.http.call<any>(this.product, "POST", "/cobank/v1/orders/settlement", {
@@ -114,12 +131,13 @@ export class JibitCobank implements CobankProvider {
     return mapSettlement(r);
   }
   async settlementStatus(trackId: string) {
-    try {
-      return mapSettlement(await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/settlement/${trackId}?showArchive=false`));
-    } catch (e: any) {
-      if (e?.status === 404) return null;
-      throw e;
-    }
+    // The batch inquiry leaves out what it does not have, so an empty list means "never sent" (archived ones included);
+    // for a single track id Jibit does not document which error means that. We ask for one id, so one answer is ours.
+    const r = await this.http.call<any[]>(this.product, "POST", "/cobank/v1/orders/settlement/batch-inquiry?showArchive=true", { trackIds: [trackId] });
+    if (!Array.isArray(r)) throw new JibitError(502, null, "Cobank batch inquiry returned no list", r);
+    const s = r.find((x) => String(x.trackId) === trackId || (x.records ?? []).some((y: any) => String(y.trackId) === trackId)) ?? (r.length === 1 ? r[0] : null);
+    if (!s && r.length) throw new JibitError(502, null, "Cobank batch inquiry returned other settlements", r);
+    return s ? { ...mapSettlement(s), trackId } : null;
   }
 
   async createPayId(iban: string) {
@@ -129,17 +147,17 @@ export class JibitCobank implements CobankProvider {
   }
   async waitingForVerify(iban: string, pageNumber: number, pageSize: number) {
     const q = new URLSearchParams({ pageNumber: String(pageNumber), pageSize: String(pageSize) });
-    const r = await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/variz-pid/waitingForVerify?${q}`);
+    const r = await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/waitingForVerify?${q}`);
     return { items: (r.elements ?? []).map(mapRecord), hasNext: r.hasNext === true };
   }
   async verify(iban: string, ref: string) {
-    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/variz-pid/${ref}/verify`);
+    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/verify`);
   }
   async toBeDecided(iban: string, ref: string) {
-    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/variz-pid/${ref}/to-be-decided`);
+    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/to-be-decided`);
   }
   async fullRefund(iban: string, ref: string) {
-    await this.http.call(this.product, "POST", `/cobank/v1/orders/aug-statement/${iban}/variz-pid/${ref}/full-refund`);
+    await this.http.call(this.product, "POST", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/full-refund`);
   }
 }
 
@@ -152,7 +170,7 @@ export class MockCobank implements CobankProvider {
   /** Test hook: the next createSettlement reaches Jibit but the response is lost (timeout after success). */
   loseNextSettlementResponse = false;
 
-  async transferLimits(_iban: string) {
+  async transferLimits(_iban: string, _type: TransferType) {
     return { ...this.limits };
   }
   async createSettlement(req: SettlementRequest) {
@@ -201,7 +219,7 @@ export class MockCobank implements CobankProvider {
       rec: {
         referenceNumber: ref, accountIban: "", amount: input.amount, sourceIban: input.sourceIban, sourceName: input.sourceName ?? "واریزکننده",
         payId: input.payId, kytStatus: input.kyt ?? "MATCH_IBAN_AND_NATIONAL_ID", merchantVerificationStatus: "SYSTEM_REVIEW",
-        bankReferenceNumber: `B${this.seq}`, recordType: "VARIZ_TRANSFER_ACH", timestamp: new Date().toISOString(), raw: { mock: true },
+        bankReferenceNumber: `B${this.seq}`, recordType: "VARIZ_ACH", timestamp: new Date().toISOString(), raw: { mock: true },
       },
     });
     return ref;

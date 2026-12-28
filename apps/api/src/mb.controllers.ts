@@ -180,6 +180,12 @@ export class MoneyController {
     return this.deposits.lines(f.status);
   }
 
+  @Get("admin/deposits/companies")
+  @StaffOnly("compliance_officer")
+  companies() {
+    return this.deposits.companies();
+  }
+
   @Post("admin/deposits/lines/:id/resolve")
   @HttpCode(200)
   @StaffOnly("compliance_officer")

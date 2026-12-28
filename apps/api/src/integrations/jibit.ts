@@ -10,6 +10,16 @@ export interface JibitProduct {
   readToken: (json: any) => string;
 }
 
+/**
+ * A refused or failed call. `code` is Jibit's own error code. Messages never hold the query string: it carries national
+ * codes, mobiles and IBANs, and messages reach the logs.
+ */
+export class JibitError extends Error {
+  constructor(readonly status: number, readonly code: string | null, message: string, readonly body: unknown = null) { super(message); }
+}
+/** Each product has its own shape: {code}, {errors: [{code}]} or {errorCode}. */
+const errorCode = (b: any): string | null => { const c = b?.code ?? b?.errors?.[0]?.code ?? b?.errorCode; return c === undefined || c === null || c === "" ? null : String(c); };
+
 export class JibitHttp {
   private tokens = new Map<string, { token: string; exp: number }>();
 
@@ -52,10 +62,15 @@ export class JibitHttp {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: ctrl.signal,
       });
-      const text = await res.text();
-      const json = text ? JSON.parse(text) : {};
-      if (!res.ok) throw Object.assign(new Error(`Jibit ${method} ${path} → ${res.status}`), { status: res.status, body: json });
+      const text = await res.text(), where = `Jibit ${method} ${path.split("?")[0]}`;
+      let json: any = {};
+      try { json = text ? JSON.parse(text) : {}; } catch { if (res.ok) throw new JibitError(502, null, `${where} → ${res.status}: not JSON`); }
+      if (!res.ok) { const code = errorCode(json); throw new JibitError(res.status, code, `${where} → ${res.status}${code ? ` ${code}` : ""}`, json); }
       return json;
+    } catch (e: any) {
+      if (e instanceof JibitError) throw e;
+      // no answer: a timeout or a broken connection (the call may still have reached Jibit)
+      throw new JibitError(504, null, `Jibit ${method} ${path.split("?")[0]} → ${e?.name === "AbortError" ? "timeout" : e?.cause?.code ?? e?.name ?? "network error"}`);
     } finally {
       clearTimeout(t);
     }
