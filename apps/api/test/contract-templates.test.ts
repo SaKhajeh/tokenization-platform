@@ -38,7 +38,8 @@ describe("contract templates (doc 10 C7)", () => {
   it("carries no comments, authors or tracked changes", () => {
     for (const id of TEMPLATE_IDS) {
       const parts = unzipSync(templateFile(id));
-      expect(Object.keys(parts).some((n) => /comments|people\.xml/.test(n)), id).toBe(false);
+      expect(Object.keys(parts).some((n) => /comments|people\.xml|thumbnail/.test(n)), id).toBe(false);
+      for (const n of Object.keys(parts).filter((x) => x.endsWith(".rels"))) expect(strFromU8(parts[n]), `${id} ${n}`).not.toMatch(/TargetMode="External"|mailto:|thumbnail/);
       const xml = Object.entries(parts).filter(([n]) => /\.(xml|rels)$/.test(n)).map(([, v]) => strFromU8(v)).join("");
       expect(xml).not.toMatch(/w:author="[^"]+"/);
       expect(xml).not.toMatch(/<w:(ins|del) /);

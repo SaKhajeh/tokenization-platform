@@ -400,6 +400,24 @@ def scrub(tmp):
         if os.path.exists(f):
             x = open(f, encoding="utf8").read()
             open(f, "w", encoding="utf8").write(re.sub(pat, lambda m: f"<{m.group(1)}></{m.group(1)}>", x))
+    drop_leftovers(tmp)
+
+
+def drop_leftovers(tmp):
+    """The first page's picture and links to the companies the fund's originals were written for."""
+    edit = lambda path, f: (lambda x: open(path, "w", encoding="utf8").write(f(x)))(open(path, encoding="utf8").read()) if os.path.exists(path) else None
+    props = os.path.join(tmp, "docProps")
+    for f in os.listdir(props) if os.path.isdir(props) else []:
+        if f.startswith("thumbnail"):
+            os.remove(os.path.join(props, f))
+    edit(os.path.join(tmp, "_rels", ".rels"), lambda x: re.sub(r'<Relationship [^>]*thumbnail[^>]*/>', "", x))
+    rels = os.path.join(tmp, "word", "_rels", "document.xml.rels")
+    if not os.path.exists(rels):
+        return
+    links = [m for m in re.findall(r'<Relationship [^>]*/>', open(rels, encoding="utf8").read()) if 'TargetMode="External"' in m]
+    edit(rels, lambda x: re.sub(r'<Relationship [^>]*TargetMode="External"[^>]*/>', "", x))
+    for i in [re.search(r'\bId="([^"]+)"', m).group(1) for m in links]:
+        edit(os.path.join(tmp, "word", "document.xml"), lambda x: re.sub(rf'<w:hyperlink [^>]*r:id="{i}"[^>]*>([\s\S]*?)</w:hyperlink>', r"\1", x))
 
 
 def build(tid, src, lines):
