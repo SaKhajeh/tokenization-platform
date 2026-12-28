@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FINANCIAL_FIELDS, statement } from "@tp/domain/creditScoring";
 import { SPRING_NO_TRIAL_BALANCE_FA, toFinancialYear, trialBalancePeriod } from "@tp/domain/caseFile";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, FIN_GROUPS, FIN_TOTALS, STATEMENT_TYPE_FA, Tabs, Toast, fa, latin, millions } from "@tp/ui";
+import { Banner, Button, Card, FIN_GROUPS, FIN_TOTALS, STATEMENT_TYPE_FA, Tabs, Toast, fa, latin, millions, faInput } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { EDITABLE, type Case } from "@/lib/case";
@@ -96,7 +96,7 @@ export default function FinancialsPage() {
                         <tr key={k}>
                           <td>{label}</td>
                           {years.map((y, i) => (
-                            <td key={y} className={i !== yi ? "yr-other" : undefined}><input className="input" aria-label={`${label} ${y}`} inputMode="numeric" disabled={!editable} value={vals[y]?.figures[k] ?? ""} onChange={(e) => setFig(y, k, e.target.value)} /></td>
+                            <td key={y} className={i !== yi ? "yr-other" : undefined}><input className="input" aria-label={`${label} ${y}`} inputMode="numeric" disabled={!editable} {...faInput(vals[y]?.figures[k], (v) => setFig(y, k, v))} /></td>
                           ))}
                         </tr>
                       ))}

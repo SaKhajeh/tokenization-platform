@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { scoreCase, ScoringInputError, toRials, type ActivityType, type ScoringMethod } from "@tp/domain/creditScoring";
 import { calculationPeriods, toFinancialYear } from "@tp/domain/caseFile";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { ACTIVITY_FA, Banner, Button, COLLATERAL_FA, Card, Check, JalaliDateInput, KV, Select, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
+import { ACTIVITY_FA, Banner, Button, COLLATERAL_FA, Card, Check, JalaliDateInput, KV, Select, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman, faInput } from "@tp/ui";
 import type { StaffCase } from "@/lib/case";
 import { AdjustLimit } from "./AdjustLimit";
 import { CeilingsTable, TwoCalcs, activityFa, coefs, type Calc, type Period } from "./Periods";
@@ -183,7 +183,7 @@ export function Scoring({ c, reload, meId, isAnalyst, isFundManager, canAdjust, 
                     <tr key={q}><td>{COLLATERAL_FA[q]}</td>
                       {(["guarantee", "facility"] as const).map((part) => (
                         <td key={part}><input className="input input-ltr" aria-label={`${part === "guarantee" ? "سقف ضمانت‌نامه" : "سقف تسهیلات"} ${COLLATERAL_FA[q]}`} disabled={!meeting.held}
-                          value={edits[part][q] ?? (BigInt(atCeo.result[part].ceiling[q]) / 10n).toString()} onChange={(e) => setEdits({ ...edits, [part]: { ...edits[part], [q]: latin(e.target.value).replace(/\D/g, "") } })} /></td>
+                          {...faInput(edits[part][q] ?? (BigInt(atCeo.result[part].ceiling[q]) / 10n).toString(), (v) => setEdits({ ...edits, [part]: { ...edits[part], [q]: v.replace(/\D/g, "") } }))} /></td>
                       ))}
                     </tr>
                   ))}</tbody>

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
-import { Button, Check, STAFF_ROLE_FA, jdatetime } from "@tp/ui";
+import { Button, Check, STAFF_ROLE_FA, jdatetime, faInput } from "@tp/ui";
 
 export interface StaffComment { id: string; type: "to_applicant" | "internal" | "applicant_reply"; body: string; author_name?: string | null; created_at: string; recipients?: string[] }
 const KIND: Record<string, [string, string]> = { to_applicant: ["به شرکت", "fund"], internal: ["یادداشت داخلی", "internal"], applicant_reply: ["پاسخ شرکت", "mine"] };
@@ -35,7 +35,7 @@ export function Comments({ caseId, comments, targetType, targetId, canWrite, onD
             <Button size="sm" variant={type === "internal" ? "primary" : "outline"} onClick={() => setType("internal")}>یادداشت داخلی</Button>
           </div>
           {type === "internal" && <div className="row">{ROLES.map((r) => <Check key={r} checked={to.includes(r)} onValue={(v) => setTo(v ? [...to, r] : to.filter((x) => x !== r))}>{STAFF_ROLE_FA[r]}</Check>)}</div>}
-          <textarea className="textarea" aria-label={type === "internal" ? "یادداشت داخلی" : "پیام به شرکت"} rows={2} value={text} onChange={(e) => setText(e.target.value)}
+          <textarea className="textarea" aria-label={type === "internal" ? "یادداشت داخلی" : "پیام به شرکت"} rows={2} {...faInput(text, setText, "text")}
             placeholder={type === "internal" ? "فقط کارکنان صندوق می‌بینند" : "شرکت این پیام را کنار همین مورد می‌بیند"} />
           <ErrorBanner error={send.error} />
           <div><Button size="sm" busy={send.busy} disabled={!text.trim()} onClick={() => send.run()}>ثبت</Button></div>

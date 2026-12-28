@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, jdatetime, latin, toman, JalaliTextInput } from "@tp/ui";
 import { SOURCE_FA, type CollateralItem, type FieldSource } from "@tp/domain/contracts";
 import { CollateralInput, R, cleanCollateral, collateralText } from "@/components/CommitteeContract";
 import { RepaymentDesk } from "@/components/RepaymentDesk";
@@ -77,7 +77,7 @@ export function ContractEditor({ c, others = [], canEdit, onSaved }: { c: SContr
           return (
             <section key={s} className="ws-section">
               {(mine.length > 0 || (open && rest.length > 0)) && <div className="row-between"><h3>{SOURCE_FA[s]}</h3>{blank.length > 1 && <Button size="sm" variant="ghost" onClick={() => setV({ ...v, ...Object.fromEntries(blank.map((f) => [f.label, "—"])) })}>خالی‌های این بخش: ندارد (—)</Button>}</div>}
-              {mine.length > 0 && <div className="fieldset-grid">{mine.map((f) => <TextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} aria-invalid={!cur(f).trim() || undefined} hint={f.source === "rows" ? "چند مقدار را با ویرگول جدا کنید" : f.label === "تعداد صفحات" ? "نسخه‌ی Word را بسازید، صفحه‌ها را بشمارید و دوباره ذخیره کنید" : undefined} />)}</div>}
+              {mine.length > 0 && <div className="fieldset-grid">{mine.map((f) => /^تاریخ/.test(f.label) && f.source !== "rows" ? <JalaliTextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} missing={!cur(f).trim()} /> : <TextInput key={f.label} label={f.label} value={cur(f)} onValue={(x) => setV({ ...v, [f.label]: x })} aria-invalid={!cur(f).trim() || undefined} hint={f.source === "rows" ? "چند مقدار را با ویرگول جدا کنید" : f.label === "تعداد صفحات" ? "نسخه‌ی Word را بسازید، صفحه‌ها را بشمارید و دوباره ذخیره کنید" : undefined} />)}</div>}
               {open && rest.length > 0 && <KV rows={rest.map((f) => [f.label, text(f.value) || "—"])} />}
             </section>
           );

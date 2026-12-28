@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, JalaliDateInput, Select, Tabs, TextInput, Toast, fa, jdate, latin, STAFF_ROLE_FA } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, JalaliDateInput, Select, Tabs, TextInput, Toast, fa, jdate, latin, STAFF_ROLE_FA, faInput } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { StaffUpload } from "@/components/StaffUpload";
 
@@ -216,7 +216,7 @@ function Chains({ d, rname, done }: P) {
               <li key={s.key} className="row">
                 <b>{fa(i + 1)}.</b><span className="grow">{s.fa}</span>
                 <select className="select" style={{ maxWidth: 220 }} aria-label={`نقش — ${s.fa}`} value={v.role} onChange={(x) => setE({ ...e, [s.key]: { ...v, role: x.target.value } })}>{d.roles.map((r) => <option key={r.key} value={r.key}>{rname(r.key)}</option>)}</select>
-                <label className="t-small">مهلت <input className="input input-ltr" style={{ width: 70 }} aria-label={`مهلت (ساعت) — ${s.fa}`} value={v.hours} onChange={(x) => setE({ ...e, [s.key]: { ...v, hours: x.target.value } })} /> ساعت</label>
+                <label className="t-small">مهلت <input className="input input-ltr" style={{ width: 70 }} aria-label={`مهلت (ساعت) — ${s.fa}`} {...faInput(v.hours, (x) => setE({ ...e, [s.key]: { ...v, hours: x } }))} /> ساعت</label>
                 {changed && <Button size="sm" busy={save.busy} onClick={() => save.run(s.key, v.role, Number(latin(v.hours)) || null)}>ثبت</Button>}
                 {custom && !changed && <Button size="sm" variant="ghost" onClick={() => save.run(s.key, null, null)}>پیش‌فرض ({rname(s.default_role)}، {fa(s.default_hours)} ساعت)</Button>}
               </li>

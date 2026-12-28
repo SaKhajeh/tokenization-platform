@@ -3,9 +3,9 @@
  * Core components (UX spec §5.4). Plain CSS classes from styles.css; no CSS-in-JS.
  * Everything is RTL-first; numbers and codes that must read left-to-right use the `ltr` class.
  */
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ChangeEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { statusOf, type Tone } from "./labels";
-import { latin } from "./format";
+import { faText, latin, shown, typedText } from "./format";
 
 export * from "./labels";
 export * from "./format";
@@ -45,6 +45,23 @@ export function Card({ title, action, dark, highlight, children, className }: { 
 }
 
 // ------------------------------------------------------------------ fields
+const words = (x: ReactNode) => (typeof x === "string" ? faText(x) : x);
+/**
+ * Value and onChange of a field whose digits are always seen in Persian, whatever keyboard they come from.
+ * `code`: numbers, phones, rates, e-mails: the page receives Latin digits. `text`: prose keeps the digits it shows.
+ */
+export function faInput(value: string | number | null | undefined, onValue: (v: string) => void, kind: "code" | "text" = "code") {
+  const now = shown(String(value ?? ""));
+  return {
+    value: now,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+      const el = e.target, raw = el.value, out = kind === "code" ? latin(raw) : typedText(now, raw), next = shown(out);
+      // written here, so that the caret stays where the person is typing
+      if (next !== raw) { const at = el.selectionStart; el.value = next; try { el.setSelectionRange(at, at); } catch { /* a type without a caret */ } }
+      onValue(out);
+    },
+  };
+}
 let fieldSeq = 0;
 const useId = (id?: string) => {
   const r = useRef(id ?? `f${++fieldSeq}`);
@@ -55,9 +72,9 @@ export function Field({ label, hint, error, children, id }: { label: ReactNode; 
   const fid = useId(id);
   return (
     <div className="field">
-      <label htmlFor={fid}>{label}</label>
+      <label htmlFor={fid}>{words(label)}</label>
       {children(fid)}
-      {error ? <span className="field-error" role="alert">{error}</span> : hint ? <span className="field-hint">{hint}</span> : null}
+      {error ? <span className="field-error" role="alert">{words(error)}</span> : hint ? <span className="field-hint">{words(hint)}</span> : null}
     </div>
   );
 }
@@ -67,7 +84,7 @@ export function TextInput({ label, hint, error, ltr, digits, onValue, ...p }: Om
     <Field label={label} hint={hint} error={error}>
       {(id) => (
         <input id={id} className={cx("input", ltr && "input-ltr")} aria-invalid={!!error || undefined} inputMode={digits ? "numeric" : undefined}
-          onChange={(e) => onValue(digits ? latin(e.target.value) : e.target.value)} {...p} value={p.value ?? ""} />
+          {...p} placeholder={p.placeholder && shown(p.placeholder)} {...faInput(p.value as string, onValue, digits || ltr ? "code" : "text")} />
       )}
     </Field>
   );
@@ -76,7 +93,7 @@ export function TextInput({ label, hint, error, ltr, digits, onValue, ...p }: Om
 export function TextArea({ label, hint, error, onValue, ...p }: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange"> & { label: ReactNode; hint?: ReactNode; error?: ReactNode; onValue: (v: string) => void }) {
   return (
     <Field label={label} hint={hint} error={error}>
-      {(id) => <textarea id={id} className="textarea" onChange={(e) => onValue(e.target.value)} {...p} value={p.value ?? ""} />}
+      {(id) => <textarea id={id} className="textarea" {...p} {...faInput(p.value as string, onValue, "text")} />}
     </Field>
   );
 }
@@ -126,8 +143,8 @@ export function OtpInput({ length = 6, onComplete, disabled }: { length?: number
   return (
     <div className="otp" role="group" aria-label="کد یکبارمصرف">
       {vals.map((v, i) => (
-        <input key={i} ref={(el) => { refs.current[i] = el; }} value={v} inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} disabled={disabled}
-          aria-label={`رقم ${i + 1}`} maxLength={length}
+        <input key={i} ref={(el) => { refs.current[i] = el; }} value={shown(v)} inputMode="numeric" autoComplete={i === 0 ? "one-time-code" : "off"} disabled={disabled}
+          aria-label={faText(`رقم ${i + 1}`)} maxLength={length}
           onChange={(e) => set(i, e.target.value)}
           onKeyDown={(e) => { if (e.key === "Backspace" && !vals[i] && i > 0) refs.current[i - 1]?.focus(); }} />
       ))}
@@ -140,7 +157,7 @@ export function Banner({ tone = "info", children, code }: { tone?: Tone; childre
   return (
     <div className={`banner banner-${tone === "neutral" ? "info" : tone}`} role={tone === "danger" ? "alert" : "status"}>
       <div className="grow">
-        {children}
+        {words(children)}
         {code ? <div className="banner-code">کد پیگیری: {code}</div> : null}
       </div>
     </div>
@@ -230,7 +247,7 @@ export function KV({ rows }: { rows: [ReactNode, ReactNode][] }) {
     <dl className="kv">
       {rows.map(([k, v], i) => (
         <div key={i} style={{ display: "contents" }}>
-          <dt>{k}</dt>
+          <dt>{words(k)}</dt>
           <dd>{v}</dd>
         </div>
       ))}
@@ -238,27 +255,62 @@ export function KV({ rows }: { rows: [ReactNode, ReactNode][] }) {
   );
 }
 
-// ------------------------------------------------------------------ Jalali date (typed as ۱۴۰۴/۰۲/۱۱, stored as ISO)
+// ------------------------------------------------------------------ Jalali date (۱۴۰۵/۱۲/۱۲ in three boxes, stored as ISO)
 import { isoToJalali, jalaliToIso } from "@tp/domain/jalali";
+const PART = [["سال", 4], ["ماه", 2], ["روز", 2]] as const;
+const WHOLE = /^\s*(\d{4})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*$/;
+const pad2 = (x: string) => (x.length === 1 && x !== "0" ? `0${x}` : x);
+const partsOf = (t: string): string[] => { const m = WHOLE.exec(latin(t)); return m ? [m[1], pad2(m[2]), pad2(m[3])] : ["", "", ""]; };
+const realDate = (p: string[]) => { try { return p[0].length === 4 && jalaliToIso(p.join("/")) ? p.map(pad2).join("/") : null; } catch { return null; } };
+/**
+ * Year, month and day, each in its own box under its name. The next box takes over when one is full or «/» is typed, and a
+ * whole date may be pasted. Gives "1405/12/12", or "" while it is not a date. The field's label belongs to the year.
+ */
+function DateBoxes({ id, value, onText, onNone, disabled, invalid }: { id: string; value: string; onText: (t: string) => void; /** a dash was typed: there is no such date */ onNone?: () => void; disabled?: boolean; invalid?: boolean }) {
+  const [parts, setParts] = useState(partsOf(value));
+  const [left, setLeft] = useState(false); // the person went on to another field
+  const last = useRef(value), box = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (value !== last.current) { last.current = value; setParts(partsOf(value)); setLeft(false); } }, [value]);
+  const go = (i: number) => { const el = box.current?.querySelectorAll("input")[i]; el?.focus(); el?.select(); };
+  const put = (p: string[]) => { setParts(p); const t = realDate(p) ?? ""; if (t !== last.current) { last.current = t; onText(t); } };
+  const type = (i: number, raw: string) => {
+    const t = latin(raw), whole = WHOLE.exec(t);
+    setLeft(false);
+    if (onNone && /^\s*[—–-]\s*$/.test(t)) { onNone(); return; }
+    if (whole) { put([whole[1], pad2(whole[2]), pad2(whole[3])]); return; }
+    const p = [...parts];
+    let rest = t.replace(/\D/g, ""), k = i;
+    // what does not fit goes on to the next box, so eight digits in a row are a date too
+    do { p[k] = rest.slice(0, PART[k][1]); rest = rest.slice(PART[k][1]); if (rest) k++; } while (rest && k < 3);
+    k = Math.min(k, 2);
+    const full = p[k].length === PART[k][1] || (k === 1 && /^[2-9]$/.test(p[k])) || (p[k] !== "" && /[/.\-\s]$/.test(t));
+    if (full && k > 0) p[k] = pad2(p[k]);
+    put(p);
+    if (full && k < 2 && t.length >= raw.length) go(k + 1); else if (k !== i) go(k);
+  };
+  const some = parts.some(Boolean), bad = some && !realDate(parts) && (left || (parts[0].length === 4 && parts[1].length === 2 && parts[2].length === 2));
+  return <>
+    <div ref={box} className={cx("date-in", (invalid || bad) && "bad", invalid && !some && "blank", disabled && "off")} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setLeft(true); const p = [parts[0], pad2(parts[1]), pad2(parts[2])]; if (p.join() !== parts.join()) put(p); } }}>
+      {PART.map(([name, size], i) => <span key={name} className="date-part">
+        <input id={i ? undefined : id} aria-label={i ? name : undefined} aria-describedby={i ? undefined : `${id}-y`} aria-invalid={invalid || bad || undefined} inputMode="numeric" autoComplete="off" disabled={disabled} size={size}
+          placeholder={"-".repeat(size)} value={shown(parts[i])} onFocus={(e) => e.target.select()} onChange={(e) => type(i, e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Backspace" && !parts[i] && i) { e.preventDefault(); go(i - 1); } else if (e.key === "ArrowRight" && i < 2 && e.currentTarget.selectionEnd === parts[i].length) { e.preventDefault(); go(i + 1); } else if (e.key === "ArrowLeft" && i && e.currentTarget.selectionStart === 0) { e.preventDefault(); go(i - 1); } }} />
+        <small id={i ? undefined : `${id}-y`}>{name}</small>
+      </span>)}
+    </div>
+    {bad && <span className="field-error" role="alert">{left && parts.some((x) => !x) ? "سال، ماه و روز را کامل کنید." : "این تاریخ در تقویم شمسی نیست."}</span>}
+  </>;
+}
 /** Accepts ISO dates and Jalali strings ("1398/01/15", as the registry returns) and always emits ISO (YYYY-MM-DD). */
 export function JalaliDateInput({ label, value, onValue, hint, error, disabled }: { label: ReactNode; value: string | null | undefined; onValue: (iso: string) => void; hint?: ReactNode; error?: ReactNode; disabled?: boolean }) {
-  const toText = (v: string | null | undefined) => (!v ? "" : /^\d{4}-\d{2}-\d{2}/.test(v) ? isoToJalali(v.slice(0, 10)) : v);
-  const [text, setText] = useState(toText(value));
-  const [bad, setBad] = useState(false);
-  useEffect(() => setText(toText(value)), [value]);
-  return (
-    <Field label={label} hint={hint ?? "مثال: ۱۴۰۴/۰۲/۱۱"} error={error ?? (bad ? "تاریخ را به شکل سال/ماه/روز شمسی وارد کنید." : undefined)}>
-      {(id) => (
-        <input id={id} className="input input-ltr" inputMode="numeric" placeholder="1404/02/11" disabled={disabled} value={text}
-          onChange={(e) => {
-            const t = latin(e.target.value);
-            setText(t);
-            if (!t) { setBad(false); onValue(""); return; }
-            try { onValue(jalaliToIso(t)); setBad(false); } catch { setBad(t.length >= 8); }
-          }} />
-      )}
-    </Field>
-  );
+  const text = !value ? "" : /^\d{4}-\d{2}-\d{2}/.test(value) ? isoToJalali(value.slice(0, 10)) : value;
+  return <Field label={label} hint={hint} error={error}>{(id) => <DateBoxes id={id} value={text} onText={(t) => onValue(t ? jalaliToIso(t) : "")} disabled={disabled} invalid={!!error} />}</Field>;
+}
+/** A date kept as Jalali text (a blank of a contract), or «—» when there is none. */
+export function JalaliTextInput({ label, value, onValue, hint, missing, disabled }: { label: ReactNode; value: string; onValue: (jalali: string) => void; hint?: ReactNode; missing?: boolean; disabled?: boolean }) {
+  if (value.trim() && !WHOLE.test(latin(value))) return <TextInput label={label} value={value} onValue={onValue} disabled={disabled} hint={value.trim() === "—" ? "ندارد؛ برای نوشتن تاریخ، خط تیره را پاک کنید" : hint} />;
+  return <Field label={label} hint={hint}>{(id) => <><DateBoxes id={id} value={partsOf(value).some(Boolean) ? partsOf(value).join("/") : ""} onText={(t) => onValue(shown(t))} onNone={() => onValue("—")} invalid={missing} disabled={disabled} />
+    {!value && !disabled && <button type="button" className="linklike t-small" onClick={() => onValue("—")}>ندارد (—)</button>}</>}</Field>;
 }
 
 // ------------------------------------------------------------------ a contract's text (doc 10 C7), printable

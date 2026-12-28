@@ -27,6 +27,7 @@ the whole credit path on a fresh database:
 | `t21-contract-types.mjs` | The contract library: a credit-line type copied from another, edited on the page and in Word, its rules, returned once, approved with OTP, made the default; a second type offered to the committee |
 | `t22-contract-text.mjs` | One company's contract: a locked amount refused, a clause added, the approver's difference; the access check, a role made from the auditor, a permission that brings its page |
 | `t23-addenda.mjs` | An addendum of a signed contract: a clause replaced, one added, new instalments; returned, approved, declined, a second one signed on both sides, and the loan follows it |
+| `t24-fields.mjs` | Fields: digits typed on a Latin keyboard show in Persian and are sent as Latin; the date in three boxes (typed in a row, with slashes, pasted, wrong) |
 | `t19-debt.mjs` | Debt purchase: scoring, committee, rate, two cheques with images, one fixed, the contract, signing, the payout of the price, and the cheques collected or bounced (waits a minute for the code's resend time) |
 | `crowd-contract.mjs` | Run by t5b before publishing: the contract of a crowdfunding application, from the fund manager's numbers to signing in person |
 | `t17-withdrawal.mjs` | Withdrawals (D24): the investor company adds a verified account, requests and approves (OTP) a withdrawal; finance queues and sends it (OTP); the mock bank pays (`dev/cobank/settle`, development only); both sides see it completed. Needs `BANK_COOLING_OFF_HOURS=0`, which `run-all.sh` sets |
@@ -63,7 +64,7 @@ npm test                       # screenshots in /tmp/tp-e2e/shots
 ```
 
 `t1` also fills the company facts (sales, knowledge-based status, province). Set `CHROME_PATH` to use an installed Chromium
-instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t18, t19, t20, t21, t22, t23, t15, t17, t16, t0.
+instead of Playwright's own. `npm test` runs them in this order: t1–t5, t5b, the investor's t1 and t2, t10, t11, t6–t9, t12, t13, t14, t18, t19, t20, t21, t22, t23, t24, t15, t17, t16, t0.
 
 Each run uses a new company and new mobile numbers. Settings: `API_LOG` (default `/tmp/tp-api.log`), `E2E_DIR`
 (default `/tmp/tp-e2e`), `WEB_URL`, `ADMIN_URL`. Run the scripts in order: each continues from the previous one (`npm test` runs them in order against servers you started).

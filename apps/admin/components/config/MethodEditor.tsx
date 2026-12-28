@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useAction, useStepUp, ErrorBanner } from "@tp/client/react";
-import { ACTIVITY_FA, Banner, Button, COLLATERAL_FA, Card, Select, TextArea, latin } from "@tp/ui";
+import { ACTIVITY_FA, Banner, Button, COLLATERAL_FA, Card, Select, TextArea, faInput, latin } from "@tp/ui";
 
 export interface Method { version: number; beta: Record<string, { guarantee: number; facility: number }>; matrix: number[][]; growthBands: number[]; marginBands: number[]; c1Bands: number[]; c2Bands: number[]; collateral: Record<string, number>; marginWeights: number[]; crl: { a: number; b: number }; taxRate: number; limitCollateral: string }
 
@@ -9,7 +9,7 @@ const num = (s: string) => Number(latin(s));
 function N({ v, on, w = 76 }: { v: number; on: (n: number) => void; w?: number }) {
   const [t, setT] = useState(String(v));
   useEffect(() => setT(String(v)), [v]);
-  return <input className="input input-ltr" style={{ width: w, minHeight: 32, padding: "2px 6px" }} value={t} onChange={(e) => { setT(e.target.value); const n = num(e.target.value); if (isFinite(n)) on(n); }} />;
+  return <input className="input input-ltr" style={{ width: w, minHeight: 32, padding: "2px 6px" }} {...faInput(t, (x) => { setT(x); const n = num(x); if (isFinite(n)) on(n); })} />;
 }
 
 /**

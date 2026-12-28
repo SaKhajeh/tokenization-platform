@@ -49,3 +49,17 @@ export function jdatetime(v: string | null | undefined): string {
 
 /** Persian/Arabic digits typed by the user → Latin digits for the API. */
 export const latin = (s: string) => s.replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x0660));
+
+/** A text's own numbers in Persian digits; a code with Latin letters (CT-1405-00031, an e-mail) stays as it is. */
+export const faText = (s: string) => s.replace(/\S+/g, (t) => (/[A-Za-z@]/.test(t) ? t : toPersianDigits(t)));
+/** How a field shows its value: a number, a date or a phone in Persian digits whatever the digits it is stored in. */
+export const shown = (v: string) => (/^[\d۰-۹٠-٩\s.,٫٬/:+\-–—()٪%]*$/.test(v) ? toPersianDigits(latin(v)) : v);
+/** Prose: only what was just typed or pasted takes Persian digits; the rest of the text is not touched. */
+export function typedText(was: string, now: string): string {
+  if (!/[\d٠-٩]/.test(now)) return now;
+  let a = 0, z = 0;
+  while (a < was.length && a < now.length && was[a] === now[a]) a++;
+  while (z < was.length - a && z < now.length - a && was[was.length - 1 - z] === now[now.length - 1 - z]) z++;
+  const end = now.length - z;
+  return now.replace(/\S+/g, (t, at: number) => (/[A-Za-z@]/.test(t) ? t : t.replace(/[\d٠-٩]/g, (d, k: number) => (at + k >= a && at + k < end ? toPersianDigits(latin(d)) : d))));
+}

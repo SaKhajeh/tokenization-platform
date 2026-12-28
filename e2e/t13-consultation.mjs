@@ -34,7 +34,7 @@ await login(fm, ADMIN, "09350000002");
 await fm.goto(`${ADMIN}/consultations`);
 await fm.getByRole("tab", { name: "تعطیلات" }).click();
 await fm.getByText("عید نوروز").first().waitFor();
-await fm.getByLabel("روز").fill("1405/09/30");
+await fm.getByLabel("روز").first().fill("1405/09/30");
 await fm.getByLabel("مناسبت").fill("تعطیل به مناسبت آزمون");
 await fm.getByRole("button", { name: "افزودن تعطیل" }).click();
 await fm.getByText("تعطیل به مناسبت آزمون").waitFor();

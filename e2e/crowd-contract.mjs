@@ -32,7 +32,7 @@ await save.waitFor();
 for (let n = 0; n < 200; n++) {
   const e = an.locator('input[aria-invalid="true"]').first();
   if (!(await e.count())) break;
-  await e.fill("نمونه");
+  await e.fill((await e.evaluate((x) => !!x.closest(".date-in"))) ? "—" : "نمونه"); // a date takes a date or a dash
 }
 await save.click();
 await an.getByText(/فایل Word \(نسخه/).waitFor({ timeout: 20000 });

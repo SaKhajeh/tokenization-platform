@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, KV, Select, TextArea, TextInput, Toast, jdate, jdatetime, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, KV, Select, TextArea, TextInput, Toast, jdate, jdatetime, tomanShort, faInput, JalaliTextInput } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 import { FACILITY_ROUTES, INQUIRY_FA, KB_FA, SERVICE_FA, bnToRials, rialsToBn, type FacilityRoute } from "@/lib/services";
@@ -72,7 +72,7 @@ export default function Inquiry() {
                 <p className="t-small t-muted">غزال به سامانه وصل نیست: اطلاعات شرکت را در سامانه‌ی غزال ببینید و نتیجه را اینجا ثبت کنید.</p>
                 <div className="fieldset-grid">
                   <Select label="وضعیت دانش‌بنیانی" value={g.kb} onValue={(v) => setG({ ...g, kb: v })} options={KB_OPTS} disabled={!can} />
-                  <TextInput label="اعتبار گواهی تا" value={g.kb_valid_to} onValue={(v) => setG({ ...g, kb_valid_to: v })} placeholder="۱۴۰۶/۰۵/۱۸" disabled={!can} />
+                  <JalaliTextInput label="اعتبار گواهی تا" value={g.kb_valid_to} onValue={(v) => setG({ ...g, kb_valid_to: v })} disabled={!can} />
                   <TextInput label="محصولات ثبت‌شده" value={g.products} onValue={(v) => setG({ ...g, products: v })} disabled={!can} />
                   <Select label="مرحله‌ی محصول" value={g.stage} onValue={(v) => setG({ ...g, stage: v })} options={STAGE_OPTS} disabled={!can} />
                   <TextInput label="فروش ثبت‌شده در غزال" value={g.sales} onValue={(v) => setG({ ...g, sales: v })} disabled={!can} />
@@ -96,8 +96,8 @@ export default function Inquiry() {
                   <tr key={k}>
                     <td>{SERVICE_FA[k]}{no && <div className="t-small field-error">طبق دستورالعمل مجاز نیست</div>}{cap && <div className="t-small t-muted">آزاد {tomanShort(cap.free)}، حداکثر {tomanShort(cap.max)}</div>}</td>
                     <td><Check checked={o.on} disabled={!!no} onValue={(v) => setOp({ ...op, [k]: { ...o, on: v } })}><span className="sr-only">باز شود — {SERVICE_FA[k]}</span></Check></td>
-                    <td><input className="input input-ltr" aria-label={`سقف ${SERVICE_FA[k]}`} value={o.bn} disabled={!o.on} onChange={(e) => setOp({ ...op, [k]: { ...o, bn: e.target.value } })} /></td>
-                    <td><input className="input" aria-label={`توضیح ${SERVICE_FA[k]}`} value={o.note} placeholder={o.on ? "اختیاری" : "دلیل باز نشدن"} onChange={(e) => setOp({ ...op, [k]: { ...o, note: e.target.value } })} /></td>
+                    <td><input className="input input-ltr" aria-label={`سقف ${SERVICE_FA[k]}`} {...faInput(o.bn, (v) => setOp({ ...op, [k]: { ...o, bn: v } }))} disabled={!o.on} /></td>
+                    <td><input className="input" aria-label={`توضیح ${SERVICE_FA[k]}`} {...faInput(o.note, (v) => setOp({ ...op, [k]: { ...o, note: v } }), "text")} placeholder={o.on ? "اختیاری" : "دلیل باز نشدن"} /></td>
                   </tr>
                 );
               })}</tbody>

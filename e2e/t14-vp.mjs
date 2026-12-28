@@ -32,7 +32,7 @@ const letterUrl = an.url();
 const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);
 await p.goto(`${WEB}/services/vp`);
-await p.getByText("نامه‌ی 1234/ص/1405").waitFor();
+await p.getByText("نامه‌ی ۱۲۳۴/ص/۱۴۰۵").waitFor();
 const inputs = p.locator("ul.list input[type=file]");
 const n = await inputs.count();
 for (let i = 0; i < n; i++) {

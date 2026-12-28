@@ -1,0 +1,26 @@
+// Fields (doc 05): digits typed on any keyboard show in Persian and reach the server in Latin digits; a date has three boxes.
+import { ADMIN, browser, shot } from "./lib.mjs";
+import { AN, staffPage } from "./contract-steps.mjs";
+const b = await browser(), an = await staffPage(b, AN);
+const same = (what, got, want) => { if (got !== want) throw new Error(`${what}: ${got} instead of ${want}`); };
+await an.goto(`${ADMIN}/vp-letters`);
+await an.getByRole("tab", { name: "ثبت نامه‌ی تازه" }).click();
+const amount = an.getByLabel("مبلغ (تومان)"), year = an.getByLabel("تاریخ نامه"), boxes = an.locator(".date-in input");
+const date = async () => (await boxes.evaluateAll((l) => l.map((x) => x.value))).join("/");
+await amount.pressSequentially("3000");
+same("amount", await amount.inputValue(), "۳۰۰۰");
+await amount.press("ArrowLeft"); await amount.press("ArrowLeft"); await an.keyboard.type("56");
+same("typing in the middle", await amount.inputValue(), "۳۰۵۶۰۰");
+await an.getByLabel("شماره‌ی نامه").pressSequentially("140/12 الف");
+same("text", await an.getByLabel("شماره‌ی نامه").inputValue(), "۱۴۰/۱۲ الف");
+await year.click(); await an.keyboard.type("14051212");
+same("eight digits", await date(), "۱۴۰۵/۱۲/۱۲");
+await year.click(); await an.keyboard.type("1405/9/3"); await an.keyboard.press("Tab");
+same("with slashes", await date(), "۱۴۰۵/۰۹/۰۳");
+await year.click(); await an.keyboard.type("14051340");
+await an.getByText("این تاریخ در تقویم شمسی نیست.").waitFor();
+await shot(an, "250-fields");
+await year.fill("۱۴۰۵/۱۰/۰۷");
+same("pasted", await date(), "۱۴۰۵/۱۰/۰۷");
+await b.close();
+console.log("T24 OK: Persian digits while typing, a date in three boxes");

@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Banner, Button, Chip, TextArea, TextInput, fa } from "@tp/ui";
+import { Banner, Button, Chip, TextArea, TextInput, fa, latin } from "@tp/ui";
 
 export interface Paragraph { i: number; text: string; table: boolean; editable: boolean; /** values that must stay in the paragraph */ locked?: string[] }
 export type TextEdit = { op: "set"; i: number; text: string } | { op: "delete"; i: number } | { op: "add"; after: number; text: string };
@@ -24,7 +24,7 @@ export function TextEditor({ paragraphs, busy, onEdit }: { paragraphs: Paragraph
   const [text, setText] = useState("");
   // the text may be refreshed while a clause is open: it stays with its paragraph, wherever that is now
   const here = !at ? null : paragraphs[at.i]?.text === at.was ? at.i : paragraphs.find((p) => p.text === at.was)?.i ?? null;
-  const shown = paragraphs.filter((p) => p.text.trim() && (!find.trim() || p.text.includes(find.trim())));
+  const shown = paragraphs.filter((p) => p.text.trim() && (!find.trim() || latin(p.text).includes(latin(find.trim()))));
   const open = (i: number, add: boolean, t = "") => { setAt({ i, add, was: paragraphs[i].text }); setText(t); };
   const send = async (e: TextEdit) => { if (await onEdit(e)) setAt(null); };
   const form = (p: Paragraph) => (

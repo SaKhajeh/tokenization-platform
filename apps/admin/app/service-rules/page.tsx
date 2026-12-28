@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Tabs, TextArea, Toast, fa, jdatetime, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Tabs, TextArea, Toast, fa, jdatetime, tomanShort, faInput } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 import { FACILITY_ROUTES, RATE_KIND, SERVICES, SERVICE_FA, bnToRials, rialsToBn, type FacilityRoute, type ServiceKind } from "@/lib/services";
@@ -51,7 +51,7 @@ function RulesTab() {
     q.reload(); setToast(r.pending ? "پیشنهاد ثبت شد؛ همکار دیگری باید آن را تأیید کند" : "قواعد تازه ثبت شد"); pend.reload();
   });
   if (!f) return <ErrorBanner error={q.error} />;
-  const inp = (label: string, v: string, on: (v: string) => void) => <input className="input input-ltr" aria-label={label} value={v} disabled={!can} inputMode="decimal" onChange={(e) => on(e.target.value)} />;
+  const inp = (label: string, v: string, on: (v: string) => void) => <input className="input input-ltr" aria-label={label} {...faInput(v, on)} disabled={!can} inputMode="decimal" />;
   return (
     <div className="stack">
       <Pending kind="service_rules" list={pend.data} reload={() => { pend.reload(); q.reload(); }} describe={(p: any) => `مرزها ${tomanShort(p.band1)} و ${tomanShort(p.band2)}؛ بدون ${(p.midExcluded ?? []).map((k: FacilityRoute) => SERVICE_FA[k]).join("، ") || "—"} میان دو مرز`} />
@@ -117,7 +117,7 @@ function RatesTab() {
           <thead><tr><th>خدمت</th><th>نوع</th><th>درصد</th></tr></thead>
           <tbody>{SERVICES.map((s) => (
             <tr key={s}><td>{SERVICE_FA[s]}</td><td>{KIND_FA[RATE_KIND[s]]}</td>
-              <td><input className="input input-ltr" aria-label={`${KIND_FA[RATE_KIND[s]]} — ${SERVICE_FA[s]}`} value={f[s]} disabled={!can} inputMode="decimal" onChange={(e) => setF({ ...f, [s]: e.target.value })} /></td></tr>
+              <td><input className="input input-ltr" aria-label={`${KIND_FA[RATE_KIND[s]]} — ${SERVICE_FA[s]}`} {...faInput(f[s], (v) => setF({ ...f, [s]: v }))} disabled={!can} inputMode="decimal" /></td></tr>
           ))}</tbody>
         </table>
         {can && <>

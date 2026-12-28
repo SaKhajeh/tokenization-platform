@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, ContractText, JalaliDateInput, KV, TextArea, TextInput, fa, jdate, toman, type ContractBlock } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, ContractText, JalaliDateInput, KV, TextArea, TextInput, fa, jdate, latin, toman, type ContractBlock } from "@tp/ui";
 import { ADDENDUM_FA, type AddendumStatus } from "@tp/domain/addenda";
 import { NewInstalments, exactItems, toT, type Inst } from "@/components/NewInstalments";
 import { useStaff } from "@/lib/me";
@@ -43,7 +43,7 @@ function Form({ id, d, a, onDone, onClose }: { id: string; d: Data; a?: Addendum
     onDone("پیش‌نویس الحاقیه ذخیره شد");
   });
   const used = new Set(clauses.map((c) => (c.op === "add" ? -1 : c.i)));
-  const shown = d.paragraphs.filter((p) => !used.has(p.i) && (!find.trim() || p.text.includes(find.trim())));
+  const shown = d.paragraphs.filter((p) => !used.has(p.i) && (!find.trim() || latin(p.text).includes(latin(find.trim()))));
   const put = (c: Clause, k: number | null = null) => { setClauses(k === null ? [...clauses, c] : clauses.map((x, j) => (j === k ? c : x))); setOpen(null); setPick(false); setFind(""); };
   const locked = open && open.c.op !== "add" ? d.paragraphs.find((p) => p.i === (open.c as { i: number }).i)?.locked ?? [] : [];
   const ready = f.title.trim().length >= 3 && f.reason.trim().length >= 5 && !open && (clauses.length > 0 || items || f.valid_to) && (!items || (exactItems(items, d.loan!.remaining).ok && (d.loan!.pre_consent || f.consent)));

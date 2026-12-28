@@ -95,6 +95,19 @@ a:hover { text-decoration: underline; }
 .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--primary-500); box-shadow: 0 0 0 3px var(--primary-100); }
 .input[aria-invalid="true"] { border-color: var(--danger-600); }
 .input-ltr { direction: ltr; text-align: left; }
+/* a date: year / month / day, read left to right as ۱۴۰۵/۱۲/۱۲ */
+.date-in { direction: ltr; display: flex; width: 100%; max-width: 232px; background: var(--surface); border: 1px solid var(--neutral-300); border-radius: var(--r-control); }
+.date-in:focus-within { border-color: var(--primary-500); box-shadow: 0 0 0 3px var(--primary-100); }
+.date-in.bad { border-color: var(--danger-600); }
+.date-in.blank { background: var(--warning-100); }
+.date-in.off { opacity: .6; }
+.date-part { position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; padding: 4px 2px 3px; }
+.date-part:first-child { flex-grow: 1.5; }
+.date-part + .date-part::before { content: "/"; position: absolute; left: -3px; top: 6px; color: var(--neutral-600); font-size: 15px; }
+.date-part input { width: 100%; border: 0; border-radius: 6px; padding: 0; background: none; text-align: center; font: inherit; font-size: 15px; line-height: 26px; color: var(--neutral-900); font-feature-settings: "tnum"; }
+.date-part input:focus { outline: none; background: var(--primary-100); }
+.date-part input::placeholder { color: var(--neutral-400); letter-spacing: 2px; }
+.date-part small { font-size: 11px; line-height: 16px; color: var(--neutral-600); }
 .check { display: flex; align-items: flex-start; gap: var(--s2); cursor: pointer; }
 .check input { margin-top: 5px; width: 18px; height: 18px; accent-color: var(--primary-700); }
 

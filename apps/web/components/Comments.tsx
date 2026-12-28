@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
-import { Button, jdatetime } from "@tp/ui";
+import { Button, jdatetime, faInput } from "@tp/ui";
 
 export interface CommentRow { id: string; type: string; body: string; author_name?: string | null; created_at: string }
 
@@ -26,7 +26,7 @@ export function Comments({ comments, targetType, targetId, canReply, onDone }: {
       ))}
       {canReply && (open ? (
         <div className="stack-sm">
-          <textarea className="textarea" aria-label="پاسخ به صندوق" value={text} onChange={(e) => setText(e.target.value)} rows={2} />
+          <textarea className="textarea" aria-label="پاسخ به صندوق" {...faInput(text, setText, "text")} rows={2} />
           <ErrorBanner error={send.error} />
           <div className="row"><Button size="sm" busy={send.busy} disabled={!text.trim()} onClick={() => send.run()}>ارسال پاسخ</Button><Button size="sm" variant="ghost" onClick={() => setOpen(false)}>انصراف</Button></div>
         </div>

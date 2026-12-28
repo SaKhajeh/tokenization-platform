@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Button, Card, Chip, KV, STAFF_ROLE_FA, Status, jdatetime } from "@tp/ui";
+import { Button, Card, Chip, KV, STAFF_ROLE_FA, Status, jdatetime, faInput } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { StaffUpload } from "@/components/StaffUpload";
 import { useStaff } from "@/lib/me";
@@ -41,7 +41,7 @@ export default function TicketPage() {
               ))}</div>
               {t.status !== "closed" && can("tickets") && (
                 <div className="stack" style={{ marginTop: 12 }}>
-                  <textarea className="textarea" aria-label="پاسخ" value={text} onChange={(e) => setText(e.target.value)} />
+                  <textarea className="textarea" aria-label="پاسخ" {...faInput(text, setText, "text")} />
                   <div className="row">{files.map((f) => <Chip key={f.id}>{f.name}</Chip>)}{files.length < 10 && <StaffUpload label="پیوست فایل برای شرکت" accept=".pdf,.jpg,.jpeg,.png,.docx,.xlsx" urlPath={`/admin/tickets/${id}/upload-url`} completePath={`/admin/tickets/${id}/upload-complete`} onUploaded={(fid, f) => setFiles((o) => [...o, { id: fid, name: f.name }])} />}</div>
                   <ErrorBanner error={reply.error} />
                   <div><Button busy={reply.busy} disabled={!text.trim()} onClick={() => reply.run()}>ارسال پاسخ</Button></div>

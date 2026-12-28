@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Button, Card, Chip, Status, jdatetime } from "@tp/ui";
+import { Button, Card, Chip, Status, jdatetime, faInput } from "@tp/ui";
 import { FilePick } from "@/components/FilePick";
 import { DocLink } from "@/components/ContractSteps";
 import { Shell } from "@/components/Shell";
@@ -42,7 +42,7 @@ export default function TicketPage() {
           {t.status !== "closed" && (
             <Card>
               <div className="stack">
-                <textarea className="textarea" aria-label="پیام" value={text} onChange={(e) => setText(e.target.value)} />
+                <textarea className="textarea" aria-label="پیام" {...faInput(text, setText, "text")} />
                 <div className="row">{files.map((f) => <Chip key={f.id}>{f.name}</Chip>)}{files.length < 10 && <FilePick size="sm" label="پیوست فایل" category="other" onUploaded={(id, f) => setFiles((o) => [...o, { id, name: f.name }])} />}</div>
                 <ErrorBanner error={reply.error ?? close.error} />
                 <div className="row">

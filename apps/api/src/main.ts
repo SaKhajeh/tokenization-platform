@@ -16,6 +16,10 @@ async function main() {
   }
   const app = await createApp(deps);
   app.enableShutdownHooks();
+  // the web apps keep their connections to the API open; closing an idle one first (Node: 5 s) would now and then drop a request
+  const http = app.getHttpServer();
+  http.keepAliveTimeout = 75_000;
+  http.headersTimeout = 80_000;
   await app.listen(config.port);
   console.log(`api listening on :${config.port} (env=${config.env}, sms=${config.providers.sms}, identity=${config.providers.identity}, storage=${config.providers.storage})`);
 }
