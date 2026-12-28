@@ -809,6 +809,116 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect((await t.http.get(`${V}/admin/contract-types/ij`).set(an.auth).expect(200)).body.versions).toHaveLength(1);
   });
 
+  it("«الحاقیه»: a signed contract changes only by an addendum both sides sign (doc 10 C25)", async () => {
+    const a = await company(997), x = await company(998);
+    t.cobank.limits.dailyRemaining = 100n * B1;
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const values = { ...(await contractInput(t, fm, id, B(2), {}, "ij")).values, "مبلغ جعل (عدد)": B(2), "تعداد": "2", "مبلغ پرداخت مرحله اول": B(2) };
+    await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { template: "ij", values, collateral: [{ kind: "cheque", amount: B(2) }] } }).expect(200);
+    const cid = (await contracts(id)).contracts[0].id, AC = `${V}/admin/contracts/${cid}/addenda`, AA = `${V}/admin/addenda`;
+    const base = { title: "گزارش سه‌ماهه", reason: "درخواست شرکت در جلسه", clauses: [{ op: "add", text: "شرکت هر سه ماه گزارش «پیشرفت» می‌دهد." }] as object[], in_person: true, guarantors_ok: false };
+    const create = (s: Session, over: object = {}) => t.http.post(AC).set(s.auth).set(idem()).send({ ...base, ...over });
+    const post = (s: Session, aid: string, act: string, body: object = {}) => t.http.post(`${AA}/${aid}/${act}`).set(s.auth).set(idem()).send(body);
+    const read = async () => (await t.http.get(AC).set(an.auth).expect(200)).body;
+    expect((await create(an)).body.error.code).toBe("CONTRACT_NOT_FINAL"); // before signing, the text itself is changed
+    await throughSigning(a, id);
+    const file0 = (await contracts(id)).contracts[0].document_id;
+
+    // ---- a clause added and one replaced; returned, approved by another person, declined, then a new one signed
+    const ps = (await read()).paragraphs, late = ps.find((p: any) => p.text.length > 80 && !p.locked.length), money = ps.find((p: any) => p.locked.includes("مبلغ جعل (عدد)"));
+    expect(money.text).not.toContain("«مبلغ"); // the contract as signed, with its values
+    expect((await create(an, { clauses: [] })).body.error.code).toBe("ADDENDUM_EMPTY");
+    expect((await create(an, { clauses: [{ op: "remove", i: 4999 }] })).body.error.code).toBe("CLAUSE_INVALID");
+    expect((await create(an, { valid_to: plus(tehran(), 500) })).body.error.code).toBe("NOT_A_FRAMEWORK");
+    expect((await create(fin)).status).toBe(403);
+    const one = (await create(an, { clauses: [...base.clauses, { op: "replace", i: late.i, text: "متن تازه‌ی بند" }] }).expect(201)).body.addenda[0];
+    expect(one).toMatchObject({ seq: 1, status: "draft", clauses: [{ op: "add" }, { op: "replace", was: late.text }] });
+    expect((await create(an)).body.error.code).toBe("ADDENDUM_OPEN");
+    const put = (s: Session, aid: string, revision: number, over: object = {}) => t.http.put(`${AA}/${aid}`).set(s.auth).send({ ...base, ...over, revision });
+    await put(cm, one.id, 1).expect(200); // the credit manager also works on it, so may not approve it
+    expect((await put(an, one.id, 1)).body.error.code).toBe("ADDENDUM_CHANGED");
+    await post(an, one.id, "submit").expect(200);
+    const cm4 = await staff(t, "09358880041", "credit_manager");
+    const decide = (s: Session, aid: string, body: object) => otp(s, null, "POST", `${AA}/${aid}/decision`, body);
+    expect((await post(cm4, one.id, "decision", { revision: 2, decision: "approve" })).status).toBe(403); // no OTP
+    expect((await decide(cm, one.id, { revision: 2, decision: "approve" })).body.error.code).toBe("SELF_APPROVAL");
+    expect((await decide(cm4, one.id, { revision: 2, decision: "return" })).body.error.code).toBe("NOTE_REQUIRED");
+    expect((await decide(cm4, one.id, { revision: 2, decision: "return", note: "روشن‌تر" }).then((r: any) => r.body)).addenda[0]).toMatchObject({ status: "draft", return_note: "روشن‌تر" });
+    const mine = async (s = a) => (await t.http.get(`${V}/contracts/${cid}/addenda`).set(s.admin.auth).set(s.org)).body;
+    expect(await mine()).toEqual([]);
+    await post(an, one.id, "submit").expect(200);
+    expect((await decide(cm4, one.id, { revision: 2, decision: "approve" }).then((r: any) => r.body)).addenda[0].status).toBe("published");
+    const seen = (await t.http.get(`${V}/addenda/${one.id}/preview`).set(a.admin.auth).set(a.org).expect(200)).body;
+    expect(JSON.stringify(seen.blocks)).toContain("شرکت هر سه ماه گزارش «پیشرفت» می‌دهد.");
+    expect([seen.reason, seen.editors]).toEqual([undefined, undefined]); // the fund's own notes stay inside
+    // the Word file says the same, in the contract's own page
+    const doc = async (aid: string) => { const d = (await t.db.query(`select storage_key from documents d join contract_addenda y on y.document_id = d.id where y.id = $1`, [aid])).rows[0]; return docxText((await t.storage.getObject(d.storage_key))!); };
+    expect(await doc(one.id)).toContain("شرکت هر سه ماه گزارش «پیشرفت» می‌دهد.");
+    expect((await t.http.get(`${V}/addenda/${one.id}/preview`).set(x.admin.auth).set(x.org)).status).toBe(404);
+    const answer = (s: typeof a, aid: string, body: object) => otp(s.admin, s.org, "POST", `${V}/addenda/${aid}/answer`, body);
+    expect((await answer(x, one.id, { accept: true })).status).toBe(404);
+    // taken back before the company answers; its file is no longer the company's
+    expect((await post(an, one.id, "recall").expect(200)).body.addenda[0]).toMatchObject({ status: "draft", document_id: null });
+    expect((await t.http.get(`${V}/addenda/${one.id}/preview`).set(a.admin.auth).set(a.org)).status).toBe(404);
+    await post(an, one.id, "submit").expect(200);
+    await decide(cm4, one.id, { revision: 3, decision: "approve" });
+    expect((await answer(a, one.id, { accept: false })).body.error.code).toBe("NOTE_REQUIRED");
+    expect((await answer(a, one.id, { accept: false, note: "گزارش شش‌ماهه کافی است" })).body[0]).toMatchObject({ status: "declined" });
+    expect((await answer(a, one.id, { accept: true })).body.error.code).toBe("WRONG_STATE");
+
+    const go = async (over: object) => {
+      const made = (await create(an, over).expect(201)).body.addenda.at(-1);
+      await post(an, made.id, "submit").expect(200);
+      await decide(cm4, made.id, { revision: 1, decision: "approve" });
+      return made;
+    };
+    const two = await go({ clauses: [{ op: "add", text: "شرکت هر شش ماه گزارش می‌دهد." }] });
+    expect(two.seq).toBe(1); // the declined one was never in force
+    expect((await answer(a, two.id, { accept: true })).body.at(-1).status).toBe("signed");
+    expect((await post(an, two.id, "in-person", { on: plus(tehran(), 1) })).body.error.code).toBe("DATE_INVALID");
+    expect((await post(an, two.id, "in-person", { on: tehran() }).expect(200)).body.addenda.at(-1)).toMatchObject({ status: "final", final_on: tehran() });
+    expect((await contracts(id)).contracts[0]).toMatchObject({ status: "final", document_id: file0 }); // the contract itself is untouched
+
+    // ---- new instalments: the unpaid debt only, from the company's signature
+    const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(2) })).body;
+    expect((await create(an, { clauses: [], items: [{ due: plus(tehran(), 90), amount: B(2) }] })).body.error.code).toBe("WRONG_STATE"); // not paid out yet
+    await otp(fmg, null, "POST", `${V}/admin/service-payouts/${p.id}/approve`);
+    await otp(fin, null, "POST", `${V}/admin/service-payouts/${p.id}/send`);
+    await settle(p.id);
+    const loan = async () => (await t.http.get(`${V}/service-requests/${id}/repayments`).set(a.admin.auth).set(a.org).expect(200)).body;
+    const items = [{ due: plus(tehran(), 200), amount: B(1) }, { due: plus(tehran(), 400), amount: B(1) }];
+    expect((await read()).loan).toMatchObject({ remaining: B(2), blocked: null, pre_consent: true });
+    expect((await create(an, { clauses: [], items: items.slice(1) })).body.error.code).toBe("SCHEDULE_SUM");
+    expect((await create(an, { clauses: [], items: [{ due: tehran(), amount: B(2) }] })).body.error.code).toBe("DATE_INVALID");
+    const three = await go({ title: "تمدید قسط‌ها", clauses: [], items });
+    expect(three.seq).toBe(2);
+    const actions = (kind: object) => sp(an, id, "loan-actions", kind);
+    expect((await actions({ kind: "reschedule", reason: "آزمون آزمون", items })).body.error.code).toBe("ADDENDUM_OPEN");
+    // the company pays before it signs: the text no longer states its debt
+    await deposit(a, a.acct.iban, 2n * B1);
+    const pay = (n: bigint) => otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/repayments`, { amount: n.toString() });
+    await pay(B1 / 2n);
+    expect((await answer(a, three.id, { accept: true })).body.error.code).toBe("SCHEDULE_SUM");
+    await post(an, three.id, "recall").expect(200);
+    const left = [{ due: items[0].due, amount: (B1 / 2n).toString() }, items[1]];
+    await put(an, three.id, 2, { title: "تمدید قسط‌ها", clauses: [], items: left }).expect(200);
+    await post(an, three.id, "submit").expect(200);
+    await decide(cm4, three.id, { revision: 3, decision: "approve" });
+    expect(await doc(three.id)).toMatch(/زمان‌بندی تازه‌ی اقساط/);
+    await answer(a, three.id, { accept: true });
+    expect((await loan()).next.due).not.toBe(items[0].due); // not in force before the signing in person
+    await pay(B1 / 4n); // paid between the two signatures: it counts for the new instalments
+    await post(an, three.id, "in-person", { on: tehran() }).expect(200);
+    const after = await loan();
+    expect(after.rows.filter((r: any) => r.state !== "paid").map((r: any) => [r.due, (BigInt(r.amount) - BigInt(r.paid)).toString()])).toEqual([[items[0].due, (B1 / 4n).toString()], [items[1].due, B(1)]]);
+    expect(after.remaining).toBe((B1 + B1 / 4n).toString());
+    // without a signing in person it is in force at once
+    const four = await go({ clauses: [{ op: "remove", i: late.i }], in_person: false });
+    expect((await answer(a, four.id, { accept: true })).body.at(-1)).toMatchObject({ status: "final", seq: 3 });
+    expect((await t.db.query(`select 1 from notifications where org_id = $1 and event_key = 'addendum.final'`, [a.orgId])).rows).toHaveLength(3);
+    expect((await t.db.query(`select 1 from tasks where linked_type = 'contract' and linked_id = $1 and status = 'open'`, [cid])).rows).toHaveLength(0);
+  });
+
   it("guarantee: multiple-use contract (gm), activation, deposit and fee from the wallet, issue, a second guarantee under it, return", async () => {
     const a = await company(921);
     await deposit(a, a.acct.iban, 5n * B1);
@@ -937,5 +1047,25 @@ describe("support files both ways and notifications that ask for an action (doc 
     const n = (await t.http.get(`${V}/notifications`).set(a.admin.auth).expect(200)).body;
     expect(n.items[0]).toHaveProperty("action_key");
     expect(n.items[0]).toHaveProperty("done_at");
+  });
+  it("an addendum extends a multiple-use contract; with new instalments the guarantors must agree when the text does not say so", async () => {
+    const f = (await t.db.query(`select f.*, c.org_id as org from frameworks f join contracts c on c.id = f.contract_id where f.status = 'active' and c.status = 'final' limit 1`)).rows[0];
+    const AC = `${V}/admin/contracts/${f.contract_id}/addenda`, to = plus(String(f.valid_to instanceof Date ? f.valid_to.toISOString() : f.valid_to).slice(0, 10), 200);
+    const body = (over: object) => ({ title: "تمدید قرارداد دفعات", reason: "ادامه‌ی همکاری", clauses: [], in_person: true, guarantors_ok: false, ...over });
+    const create = (over: object) => t.http.post(AC).set(an.auth).set(idem()).send(body(over));
+    expect((await create({ valid_to: plus(to, -300) })).body.error.code).toBe("DATE_INVALID");
+    const made = (await create({ valid_to: to }).expect(201)).body.addenda[0];
+    await t.http.post(`${V}/admin/addenda/${made.id}/submit`).set(an.auth).set(idem()).send({}).expect(200);
+    expect((await otp(fm, null, "POST", `${V}/admin/addenda/${made.id}/decision`, { revision: 1, decision: "approve" })).status).toBe(200);
+    // the company's signature is recorded here directly; the signing in person is what brings it into force
+    const u = (await t.db.query(`select user_id from org_members where org_id = $1 limit 1`, [f.org])).rows[0].user_id;
+    await t.db.query(`update contract_addenda set status = 'signed', signed_by = $2, signed_at = now() where id = $1`, [made.id, u]);
+    await t.http.post(`${V}/admin/addenda/${made.id}/in-person`).set(an.auth).set(idem()).send({ on: tehran() }).expect(200);
+    expect((await t.http.get(AC).set(an.auth).expect(200)).body.framework.valid_to).toBe(to);
+    const l = (await t.db.query(`select contract_id from facility_loans l join contracts c on c.id = l.contract_id where l.status = 'active' and c.template = 'ii' limit 1`)).rows[0];
+    if (l) {
+      const c = (await t.http.get(`${V}/admin/contracts/${l.contract_id}/addenda`).set(an.auth).expect(200)).body;
+      if (!c.loan.blocked) expect((await t.http.post(`${V}/admin/contracts/${l.contract_id}/addenda`).set(an.auth).set(idem()).send(body({ items: [{ due: plus(tehran(), 300), amount: c.loan.remaining }] }))).body.error.code).toBe("GUARANTOR_CONSENT");
+    }
   });
 });

@@ -64,7 +64,7 @@ const iso = (d: unknown) => String(d instanceof Date ? d.toISOString().slice(0, 
 /** The Tehran calendar day of a timestamp. */
 const tehranDay = (t: string | Date) => new Date(new Date(t).getTime() + 3.5 * 3600_000).toISOString().slice(0, 10);
 /** A contract made before the library has no title of its own. */
-const titleOf = (c: any): string => c.title ?? TEMPLATES[c.template as TemplateId]?.title ?? c.template;
+export const titleOf = (c: any): string => c.title ?? TEMPLATES[c.template as TemplateId]?.title ?? c.template;
 const LRM = "\u200e";
 /** JSON with sorted keys (jsonb does not keep key order). */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
@@ -283,7 +283,7 @@ export class ContractsService {
    * What this contract says: the standard text of its type, or the copy the expert changed for this company (doc 10 C23).
    * The rules stay the type's.
    */
-  private async textOf(q: Queryable, c: any): Promise<{ file: Uint8Array; fields: string[]; own: boolean; editors: string[] }> {
+  async textOf(q: Queryable, c: any): Promise<{ file: Uint8Array; fields: string[]; own: boolean; editors: string[] }> {
     const t = await this.typeOf(q, c);
     const x = c.text_revision ? (await q.query(`select file, editors from contract_texts where contract_id = $1`, [c.id])).rows[0] : null;
     if (!x) return { file: t.file, fields: t.fields, own: false, editors: [] };
@@ -510,7 +510,7 @@ export class ContractsService {
     });
   }
 
-  private async insertDocument(q: Queryable, req: AppRequest, c: any, docId: string, key: string, size: number, filename: string, access: "internal" | "owner_org") {
+  async insertDocument(q: Queryable, req: AppRequest, c: { org_id: string }, docId: string, key: string, size: number, filename: string, access: "internal" | "owner_org") {
     await q.query(
       `insert into documents (id, owner_type, owner_id, org_id, category, access_level, filename, mime, size_bytes, storage_key, status, uploaded_by, uploaded_at)
        values ($1,'org',$2,$2,'contract',$3,$4,$5,$6,$7,'uploaded',$8,now())`,

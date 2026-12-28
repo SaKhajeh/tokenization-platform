@@ -40,13 +40,15 @@ export const CAPABILITIES: Capability[] = [
   C("sr.committee", "مصوبه‌ی کمیته‌ی درخواست خدمت", "خدمات", ["POST admin/service-requests/:id/committee"]),
   C("sr.contract", "تأییدیه‌ی صندوق نوآوری و قرارداد", "خدمات", ["POST admin/service-requests/:id/innov", "POST admin/service-requests/:id/complete"]),
   // contracts after the committee (doc 10)
-  C("contract.view", "دیدن قراردادها، دفاتر و چک‌ها", "قرارداد و پرداخت", ["GET admin/service-requests/:id/contracts", "GET admin/contracts/:id/preview", "GET admin/contracts/:id/text", "GET admin/contracts/:id/file", "GET admin/service-requests/:id/contract-options", "GET admin/applications/:id/contract", "GET admin/contract-settings", "GET admin/frameworks", "GET admin/registers", "GET admin/service-requests/:id/debt", "GET admin/service-requests/:id/payouts", "GET admin/service-requests/:id/stages", "GET admin/guarantees"]),
+  C("contract.view", "دیدن قراردادها، دفاتر و چک‌ها", "قرارداد و پرداخت", ["GET admin/service-requests/:id/contracts", "GET admin/contracts/:id/preview", "GET admin/contracts/:id/text", "GET admin/contracts/:id/addenda", "GET admin/addenda/:id/preview", "GET admin/addenda/:id/file", "GET admin/contracts/:id/file", "GET admin/service-requests/:id/contract-options", "GET admin/applications/:id/contract", "GET admin/contract-settings", "GET admin/frameworks", "GET admin/registers", "GET admin/service-requests/:id/debt", "GET admin/service-requests/:id/payouts", "GET admin/service-requests/:id/stages", "GET admin/guarantees"]),
   C("contract.draft", "تنظیم قرارداد، زمان امضا، امضای حضوری، خرید دین و صدور ضمانت‌نامه", "قرارداد و پرداخت", ["PUT admin/contracts/:id", "POST admin/contracts/:id/versions", "POST admin/service-requests/:id/contracts/submit", "POST admin/applications/:id/contract/submit", "POST admin/applications/:id/contract/in-person", "POST admin/service-requests/:id/slots", "POST admin/service-requests/:id/in-person", "POST admin/service-requests/:id/debt-scoring", "POST admin/service-requests/:id/cheques/review", "POST admin/service-requests/:id/fw-check", "POST admin/service-requests/:id/guarantee/issue"]),
   C("guarantee.return", "ثبت برگشت ضمانت‌نامه و آزادسازی ودیعه", "قرارداد و پرداخت", ["POST admin/guarantees/:id/return"]),
   C("contract.text", "تغییر بندهای قرارداد یک شرکت", "قرارداد و پرداخت", ["POST admin/contracts/:id/text/edits", "POST admin/contracts/:id/text/reset"]),
   C("contract.approve", "تأیید یا برگرداندن قرارداد", "قرارداد و پرداخت", ["POST admin/service-requests/:id/contracts/decision", "POST admin/applications/:id/contract/decision"]),
   C("contract.activate", "فعال‌سازی قرارداد دفعات، نرخ خرید دین و اعداد قرارداد تأمین مالی جمعی", "قرارداد و پرداخت", ["POST admin/frameworks/:id/activate", "POST admin/applications/:id/contract", "POST admin/service-requests/:id/debt-rate"]),
   C("contract.settings", "مشخصات صندوق و پیش‌فرض‌های قرارداد", "قرارداد و پرداخت", ["PUT admin/contract-settings"]),
+  C("addendum.prepare", "تهیه‌ی الحاقیه و ثبت امضای حضوری آن", "قرارداد و پرداخت", ["POST admin/contracts/:id/addenda", "PUT admin/addenda/:id", "POST admin/addenda/:id/submit", "POST admin/addenda/:id/recall", "POST admin/addenda/:id/cancel", "POST admin/addenda/:id/in-person"]),
+  C("addendum.approve", "تأیید الحاقیه", "قرارداد و پرداخت", ["POST admin/addenda/:id/decision"]),
   C("ctype.view", "دیدن انواع قرارداد", "قرارداد و پرداخت", ["GET admin/contract-types", "GET admin/contract-types/:id", "GET admin/contract-types/:id/versions/:version/text", "GET admin/contract-types/:id/versions/:version/file"]),
   C("ctype.prepare", "افزودن و ویرایش انواع قرارداد", "قرارداد و پرداخت", ["POST admin/contract-types", "POST admin/contract-types/:id/versions", "PUT admin/contract-types/:id/draft", "POST admin/contract-types/:id/draft/edits", "POST admin/contract-types/:id/draft/upload-url", "POST admin/contract-types/:id/draft/upload-complete", "POST admin/contract-types/:id/draft/submit", "POST admin/contract-types/:id/draft/discard"]),
   C("ctype.approve", "تأیید انواع قرارداد و تعیین پیش‌فرض‌ها", "قرارداد و پرداخت", ["POST admin/contract-types/:id/decision", "POST admin/contract-types/:id/default", "POST admin/contract-types/:id/retire"]),
@@ -155,6 +157,9 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
   S("repay.overdue", "بازپرداخت تسهیلات", "پیگیری قسط معوق", "analyst", 72, "loan.propose"),
   S("repay.serious", "بازپرداخت تسهیلات", "تأخیر بیش از ۲ ماه یا چک برگشتی", "credit_manager", 48, "loan.propose"),
   S("access.review", "عملیات", "بررسی مجوزهای نقش‌های سفارشی", "super_admin", 120, "admin.users"),
+  S("addendum.approve", "الحاقیه", "تأیید الحاقیه‌ی قرارداد", "credit_manager", 48, "addendum.approve"),
+  S("addendum.fix", "الحاقیه", "اصلاح الحاقیه یا پیگیری پاسخ شرکت", "analyst", 48, "addendum.prepare"),
+  S("addendum.in_person", "الحاقیه", "هماهنگی و ثبت امضای حضوری الحاقیه", "analyst", 72, "addendum.prepare"),
   S("ctype.approve", "انواع قرارداد", "تأیید متن و قواعد نوع قرارداد", "fund_manager", 72, "ctype.approve"),
   S("ctype.fix", "انواع قرارداد", "اصلاح نوع قرارداد برگشت‌خورده", "credit_manager", 72, "ctype.prepare"),
   S("repay.outside", "بازپرداخت تسهیلات", "تأیید پرداخت خارج از کیف پول", "finance_manager", 24, "repay.confirm"),
@@ -217,13 +222,13 @@ export const expandRoles = (roles: readonly string[]): string[] => (roles.includ
 /** The page an action is done on: granting the action brings its reading with it. */
 const PAGE: [RegExp, string][] = [
   [/^kyb\./, "kyb.view"], [/^srpay\./, "srpay.view"], [/^money\.deposits$/, "money.depositsView"], [/^money\.withdraw/, "money.view"], [/^tickets$/, "tickets.view"], [/^chain\.ops$/, "chain.view"], [/^ctype\./, "ctype.view"],
-  [/^(contract|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
+  [/^(contract|addendum|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
 ];
 export const pageOf = (cap: string): string | null => { const v = PAGE.find(([re]) => re.test(cap))?.[1] ?? null; return v === cap ? null : v; };
 
 /** Work that one person prepares and another approves: two different active people are needed (maker–checker). */
 export const MAKER_CHECKER: [string, string][] = [
-  ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["ctype.prepare", "ctype.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
+  ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["ctype.prepare", "ctype.approve"], ["addendum.prepare", "addendum.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
   ["repay.outside", "repay.confirm"], ["loan.propose", "loan.decide"], ["loan.propose", "loan.waive"], ["payout.prepare", "payout.approve"], ["series.prepare", "series.publish"],
 ];
 export type AccessIssue =

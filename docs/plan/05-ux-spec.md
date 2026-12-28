@@ -2,6 +2,7 @@
 
 _Date: 2026-11-04, updated 2026-11-24 · Companion to 02-prd-v1.md (FR IDs) and 04-integrations-jibit.md · Product language: Farsi (RTL), Jalali dates, Persian digits · Figma: https://www.figma.com/design/9pHyREdF55vvZKEEUHN1wE_
 
+_Updated 2026-12-28 (doc 10 C25): the page of a signed contract, for staff and for the company, has «الحاقیه‌ها»: the expert picks clauses from the text, adds one, sets new instalments or a longer term; the company reads the text and signs or declines with a reason._
 _Updated 2026-12-27 (doc 10 C23–C24): the contract builder has «تغییر بندهای این قرارداد» and shows the difference to the approver; `/access` has the tab «بررسی دسترسی‌ها»; the matrix shows the analysts' permissions under the credit manager._
 
 _Updated 2026-12-27 (doc 10 C22): `/contract-types` («انواع قرارداد») lists the types by category with the default of each service; a type's page has its rules, text, versions, the text editor and the approval with what changed._

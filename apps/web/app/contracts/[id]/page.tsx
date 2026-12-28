@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Chip, ContractText, type ContractBlock } from "@tp/ui";
 import { Shell } from "@/components/Shell";
+import { Addenda } from "@/components/Addenda";
 import { CONTRACT_FA, DocLink } from "@/components/ContractSteps";
 import { useMe } from "@/lib/me";
 
@@ -21,6 +22,7 @@ export default function ContractPage() {
         <ErrorBanner error={q.error} />
         {c && <>
           <div className="row"><Button variant="outline" onClick={() => window.print()}>چاپ</Button>{c.document_id && <DocLink id={c.document_id}>دریافت فایل Word</DocLink>}<span className="t-small t-muted ltr">{c.contract_no}</span></div>
+          {c.status === "final" && <Addenda contractId={id} />}
           <Card className="print-area"><ContractText title={c.title} number={c.contract_no} blocks={c.blocks} /></Card>
         </>}
       </div>

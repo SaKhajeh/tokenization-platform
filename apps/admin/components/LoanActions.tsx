@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useAction, useApi, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Check, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, fa, jdate, toman } from "@tp/ui";
 import { R } from "@/components/CommitteeContract";
+import { NewInstalments, exactItems, toT as T, tomorrow, type Inst } from "@/components/NewInstalments";
 import { useStaff } from "@/lib/me";
 
 type Kind = "call" | "reschedule" | "waive";
@@ -10,8 +11,6 @@ export interface LoanAction { id: string; kind: Kind; status: string; payload: a
 export interface LoanForActions { status: string; has_schedule: boolean; remaining: string; overdue: string; penalty: string; called: { on: string; pay_by: string; reason: string } | null; actions: LoanAction[]; callable: boolean; call_after_months: number; pre_consent: boolean; stages_open: boolean }
 const KIND: Record<Kind, string> = { call: "حال‌کردن کل بدهی", reschedule: "زمان‌بندی تازه‌ی اقساط", waive: "بخشش وجه التزام" };
 const ST: Record<string, [string, "warning" | "info" | "success" | "danger" | "neutral"]> = { proposed: ["منتظر تأیید", "warning"], offered: ["منتظر پاسخ شرکت", "info"], done: ["انجام شد", "success"], rejected: ["رد شد", "danger"], declined: ["شرکت نپذیرفت", "danger"], cancelled: ["لغو شد", "neutral"] };
-const T = (r: string) => (BigInt(r) / 10n).toString();
-const tomorrow = () => new Date(Date.now() + 27.5 * 3600_000).toISOString().slice(0, 10);
 
 function Details({ a }: { a: LoanAction }) {
   if (a.kind === "waive") return <KV rows={[["مبلغ بخشش", toman(a.payload.amount)]]} />;
@@ -26,7 +25,7 @@ export function LoanActions({ id, x, onDone }: { id: string; x: LoanForActions; 
   const { me, can } = useStaff();
   const [kind, setKind] = useState<Kind | null>(null);
   const [f, setF] = useState({ reason: "", ground: "late", pay_by: "", amount: "", consent: false });
-  const [items, setItems] = useState<{ due: string; amount: string }[]>([]);
+  const [items, setItems] = useState<Inst[]>([]);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState("");
   const act = useAction(async (idem, m: string, path: string, body: object, title?: string) => {
@@ -36,14 +35,11 @@ export function LoanActions({ id, x, onDone }: { id: string; x: LoanForActions; 
   const open = x.actions.filter((a) => ["proposed", "offered"].includes(a.status)), past = x.actions.filter((a) => !["proposed", "offered"].includes(a.status));
   const busy = (k: Kind) => open.some((a) => a.kind === k);
   const start = (k: Kind) => { setItems([{ due: "", amount: T(x.remaining) }]); setF({ reason: "", ground: x.callable ? "late" : "breach", pay_by: "", amount: T(x.penalty), consent: false }); setKind(k); };
-  const upd = (i: number, p: object) => setItems(items.map((r, j) => (j === i ? { ...r, ...p } : r)));
-  // rial-exact: the last instalment carries the few rials that do not show in toman
-  const parts = items.map((r) => BigInt(R(r.amount) || "0")), typed = parts.reduce((a, b) => a + b, 0n), gap = BigInt(x.remaining) - typed;
-  const exact = items.map((r, i) => ({ due: r.due, amount: (parts[i] + (i === items.length - 1 && gap > 0n && gap < 10n ? gap : 0n)).toString() }));
+  const { exact, ok } = exactItems(items, x.remaining);
   const waive = (() => { const v = BigInt(R(f.amount) || "0"), d = BigInt(x.penalty) - v; return d > 0n && d < 10n ? BigInt(x.penalty) : v; })();
   const early = tomorrow();
   const ready = f.reason.trim().length >= 5 && (kind === "call" ? f.pay_by >= early && (f.ground === "breach" || x.callable) : kind === "waive" ? waive > 0n && waive <= BigInt(x.penalty)
-    : gap >= 0n && gap < 10n && items.every((r, i) => r.due && parts[i] > 0n && r.due >= (i ? items[i - 1].due : early)) && (x.pre_consent || f.consent));
+    : ok && (x.pre_consent || f.consent));
   const send = () => act.run("برای تأیید فرستاده شد", `/admin/service-requests/${id}/loan-actions`, { kind, reason: f.reason.trim(), ...(kind === "call" ? { ground: f.ground, pay_by: f.pay_by } : kind === "waive" ? { amount: waive.toString() } : { items: exact, guarantor_consent: f.consent }) });
   if (!x.has_schedule) return null;
   const active = x.status === "active", propose = active && can("loan.propose");
@@ -89,14 +85,7 @@ export function LoanActions({ id, x, onDone }: { id: string; x: LoanForActions; 
           {kind === "waive" && <TextInput label="مبلغ بخشش (تومان)" ltr digits value={f.amount} onValue={(v) => setF({ ...f, amount: v })} hint={`وجه التزام پرداخت‌نشده: ${toman(x.penalty)}`} error={waive > BigInt(x.penalty) ? "بیش از وجه التزام پرداخت‌نشده است." : undefined} />}
           {kind === "waive" && x.overdue !== "0" && <p className="t-small t-muted">تا قسط معوق پرداخت نشود، وجه التزام تازه اضافه می‌شود.</p>}
           {kind === "reschedule" && <>
-            <p className="t-small t-muted">مانده‌ی بدهی {toman(x.remaining)} است. قسط‌های تازه جای همه‌ی قسط‌های پرداخت‌نشده را می‌گیرد؛ وجه التزام تا امروز سر جای خود می‌ماند.</p>
-            {items.map((r, i) => <div key={i} className="slot-row">
-              <JalaliDateInput label={`سررسید تازه‌ی ${fa(i + 1)}`} value={r.due} onValue={(v) => upd(i, { due: v })} />
-              <TextInput label="مبلغ (تومان)" ltr digits value={r.amount} onValue={(v) => upd(i, { amount: v })} />
-              <span />{items.length > 1 && <Button size="sm" variant="ghost" onClick={() => setItems(items.filter((_, j) => j !== i))}>حذف</Button>}
-            </div>)}
-            <div className="row"><Button size="sm" variant="outline" onClick={() => setItems([...items, { due: "", amount: gap > 0n ? T(gap.toString()) : "" }])}>افزودن قسط</Button>
-              <span className={gap === 0n || (gap > 0n && gap < 10n) ? "t-small t-muted" : "field-error"}>{gap >= 10n ? `${toman(gap)} کمتر از مانده‌ی بدهی` : gap < 0n ? `${toman(-gap)} بیشتر از مانده‌ی بدهی` : "برابر مانده‌ی بدهی"}</span></div>
+            <NewInstalments remaining={x.remaining} items={items} onItems={setItems} />
             {!x.pre_consent && <Check checked={f.consent} onValue={(v) => setF({ ...f, consent: v })}>رضایت کتبی ضامنین و وثیقه‌گذاران گرفته شد (یا این قرارداد ضامنی ندارد)</Check>}
           </>}
           <TextArea label={kind === "waive" ? "دلیل (شرکت نمی‌بیند)" : "دلیل (شرکت می‌بیند)"} rows={2} value={f.reason} onValue={(v) => setF({ ...f, reason: v })} />

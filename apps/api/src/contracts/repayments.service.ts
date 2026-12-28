@@ -47,6 +47,7 @@ const E = {
   consent: () => new ApiError(422, "GUARANTOR_CONSENT", "The guarantors' written consent is needed", "در این نوع قرارداد، برای تغییر قسط‌ها رضایت کتبی ضامنین و وثیقه‌گذاران لازم است."),
   penalty: (max: bigint) => new ApiError(422, "WAIVER_INVALID", "More than the unpaid penalty", "مبلغ بخشش از وجه التزام پرداخت‌نشده بیشتر است.", { max: max.toString() }),
   open: () => new ApiError(409, "ACTION_OPEN", "One is already waiting", "پیشنهاد دیگری از همین نوع در جریان است."),
+  addendum: () => new ApiError(409, "ADDENDUM_OPEN", "An addendum with new instalments is open", "الحاقیه‌ای با قسط‌های تازه برای این قرارداد در جریان است؛ ابتدا آن را تمام یا لغو کنید."),
   self: () => new ApiError(403, "SELF_APPROVAL", "The proposer cannot decide", "پیشنهاددهنده نمی‌تواند خودش تصمیم بگیرد."),
   stale: () => new ApiError(409, "ACTION_STALE", "The loan has changed since", "وضعیت بدهی از زمان این پیشنهاد تغییر کرده است؛ آن را لغو و دوباره پیشنهاد کنید."),
   notice: () => new ApiError(422, "DATE_INVALID", "Between the day of the call and today", "تاریخ ابلاغ باید از روز حال‌شدن بدهی تا امروز باشد."),
@@ -408,6 +409,7 @@ export class RepaymentsService {
       const x = await this.load(q, requestId, { lock: true });
       const { kind, reason, ...payload } = input as any;
       if (x.actions.some((a: any) => a.kind === kind && ["proposed", "offered"].includes(a.status))) throw E.open();
+      if (kind !== "waive" && (await q.query(`select 1 from contract_addenda where contract_id = $1 and items is not null and status in ('draft','review','published','signed')`, [x.loan.contract_id])).rows[0]) throw E.addendum();
       this.check(x, kind, payload);
       if (kind === "reschedule" && !x.rules.guarantors_consented && !payload.guarantor_consent) throw E.consent();
       const id = uuidv7();
@@ -501,6 +503,42 @@ export class RepaymentsService {
       if (accept) await this.notifications.done(q, req.org!.id, `repay:${requestId}`);
       return this.view(q, y, false);
     });
+  }
+
+  // ------------------------------------------------------------------ new instalments by an addendum (doc 10 C25)
+  /** The loan of a contract as an addendum sees it, or null: what is unpaid, and why its instalments cannot change now. */
+  async ofContract(q: Queryable, contractId: string, lock = false) {
+    const l = (await q.query(`select request_id from facility_loans where contract_id = $1`, [contractId])).rows[0];
+    if (!l) return null;
+    const x = await this.load(q, l.request_id, { lock });
+    const why = x.loan.status !== "active" || !x.rows.length ? "این تسهیلات تسویه شده یا جدول بازپرداخت ندارد." : x.request.status !== "completed" ? "پرداخت این تسهیلات هنوز تمام نشده است." : x.actions.some((a: any) => a.kind !== "waive" && ["proposed", "offered"].includes(a.status)) ? "پیشنهاد دیگری درباره‌ی این بدهی در جریان است." : null;
+    return { x, view: { request_id: l.request_id, remaining: x.state.remaining.toString(), penalty: x.state.penalty.toString(), pre_consent: x.rules.guarantors_consented, blocked: why } };
+  }
+  /** The items must replace exactly what is unpaid today. */
+  async checkItems(q: Queryable, contractId: string, items: { due: string; amount: string }[], consent: boolean) {
+    const l = await this.ofContract(q, contractId, true);
+    if (!l) throw err.state("New instalments", "no loan");
+    if (l.x.actions.some((a: any) => a.kind !== "waive" && ["proposed", "offered"].includes(a.status))) throw E.open();
+    this.check(l.x, "reschedule", { items });
+    if (!l.x.rules.guarantors_consented && !consent) throw E.consent();
+  }
+  /**
+   * The addendum is in force: its instalments replace the unpaid ones from the moment the company signed it. What was paid
+   * since then pays the new instalments. A loan settled meanwhile has nothing left to change.
+   */
+  async applyItems(q: Queryable, a: any, by: string) {
+    const l = await this.ofContract(q, a.contract_id, true);
+    if (!l || l.x.loan.status !== "active") return false;
+    const x = l.x, r = x.request;
+    if (x.actions.some((y: any) => y.status === "done" && y.kind !== "waive" && new Date(y.effective_at) > new Date(a.signed_at))) throw E.stale();
+    await q.query(
+      `insert into loan_actions (id, org_id, request_id, kind, payload, reason, status, proposed_by, decided_by, decided_at, answered_by, answered_at, effective_on, effective_at, addendum_id)
+       values ($1,$2,$3,'reschedule',$4,$5,'done',$6,$7,$8,$9,$10,($10::timestamptz at time zone 'Asia/Tehran')::date,$10,$11)`,
+      [uuidv7(), r.org_id, r.id, JSON.stringify({ items: a.items, addendum: a.seq, ...(a.guarantors_ok ? { guarantor_consent: true } : {}) }), `الحاقیه‌ی شماره‌ی ${a.seq}: ${a.title}`, a.prepared_by, a.approved_by, a.approved_at, a.signed_by, a.signed_at, a.id]);
+    if ((await q.query(`select 1 from instalment_cheques where request_id = $1 and status = 'held' limit 1`, [r.id])).rows[0])
+      await staffTask(q, { title: `الحاقیه نافذ شد؛ چک‌های اقساط را عوض کنید ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "repay.overdue", dueInHours: 72 });
+    await this.after(q, r.id, by);
+    return true;
   }
 
   /** A purchased cheque (debt purchase): collected from its issuer, or bounced — the company is told, it guarantees them. */

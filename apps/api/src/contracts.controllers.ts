@@ -11,6 +11,7 @@ import { ApiError } from "./common/errors.js";
 import { ContractsService } from "./contracts/contracts.service.js";
 import { DebtService } from "./contracts/debt.service.js";
 import { ContractTypesService } from "./contracts/types.service.js";
+import { AddendaService } from "./contracts/addenda.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
 import { RepaymentsService } from "./contracts/repayments.service.js";
 import { StagesService } from "./contracts/stages.service.js";
@@ -681,4 +682,87 @@ export class GuaranteesController {
     const b = parse(z.object({ worksheet: z.record(z.string(), z.unknown()) }), body);
     return this.svc.requestUnder(req, parse(zId, p).id, b.worksheet as any);
   }
+}
+
+const zAddendum = z.object({
+  title: zText(3, 200), reason: zText(5, 1000), in_person: z.boolean(), guarantors_ok: z.boolean(), valid_to: zDate.nullish(),
+  clauses: z.array(z.discriminatedUnion("op", [
+    z.object({ op: z.literal("add"), text: zText(3, 8000) }), z.object({ op: z.literal("replace"), i: zPara, text: zText(3, 8000) }), z.object({ op: z.literal("remove"), i: zPara }),
+  ])).max(50),
+  items: z.array(z.object({ due: zDate, amount: zRial })).min(1).max(120).nullish(),
+});
+
+/** «الحاقیه» (doc 10 C25): changing a signed contract. */
+@Controller()
+export class AddendaController {
+  constructor(private readonly svc: AddendaService) {}
+
+  @Get("admin/contracts/:id/addenda")
+  @StaffOnly(...CONTRACT_STAFF)
+  list(@Param() p: unknown) { return this.svc.list(parse(zId, p).id); }
+
+  @Post("admin/contracts/:id/addenda")
+  @StaffOnly("analyst")
+  @Idempotent()
+  create(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.create(req, parse(zId, p).id, parse(zAddendum, body)); }
+
+  @Put("admin/addenda/:id")
+  @StaffOnly("analyst")
+  update(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.update(req, parse(zId, p).id, parse(zAddendum.extend({ revision: z.number().int() }), body)); }
+
+  @Get("admin/addenda/:id/preview")
+  @StaffOnly(...CONTRACT_STAFF)
+  preview(@Param() p: unknown) { return this.svc.staffPreview(parse(zId, p).id); }
+
+  @Get("admin/addenda/:id/file")
+  @StaffOnly(...CONTRACT_STAFF)
+  file(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.staffFile(req, parse(zId, p).id); }
+
+  @Post("admin/addenda/:id/submit")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  submit(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.submit(req, parse(zId, p).id); }
+
+  @Post("admin/addenda/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @StepUp()
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.decide(req, parse(zId, p).id, parse(z.object({ revision: z.number().int(), decision: z.enum(["approve", "return"]), note: z.string().trim().max(1000).nullish() }), body));
+  }
+
+  @Post("admin/addenda/:id/recall")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  recall(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.recall(req, parse(zId, p).id); }
+
+  @Post("admin/addenda/:id/cancel")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  cancel(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.cancel(req, parse(zId, p).id, parse(z.object({ note: zText(3, 1000) }), body).note); }
+
+  @Post("admin/addenda/:id/in-person")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  inPerson(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.inPerson(req, parse(zId, p).id, parse(z.object({ on: zDate }), body).on); }
+
+  @Get("contracts/:id/addenda")
+  @OrgRoute()
+  mine(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyList(req, parse(zId, p).id); }
+
+  @Get("addenda/:id/preview")
+  @OrgRoute()
+  myPreview(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyPreview(req, parse(zId, p).id); }
+
+  @Post("addenda/:id/answer")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  answer(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.answer(req, parse(zId, p).id, parse(z.object({ accept: z.boolean(), note: z.string().trim().max(1000).nullish() }), body)); }
 }

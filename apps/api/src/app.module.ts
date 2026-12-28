@@ -1,11 +1,12 @@
 import "reflect-metadata";
 import { ConsultationsController, InvestmentsController, VpController, ServicesController, WorksheetsController } from "./services.controllers.js";
 import { WorksheetsService } from "./services/worksheets.service.js";
-import { ContractTypesController, ContractsController, DebtController, GuaranteesController, PayoutsController, StagesController, RepaymentsController } from "./contracts.controllers.js";
+import { ContractTypesController, AddendaController, ContractsController, DebtController, GuaranteesController, PayoutsController, StagesController, RepaymentsController } from "./contracts.controllers.js";
 import { ContractsService } from "./contracts/contracts.service.js";
 import { DebtService } from "./contracts/debt.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
 import { ContractTypesService } from "./contracts/types.service.js";
+import { AddendaService } from "./contracts/addenda.service.js";
 import { RepaymentsService } from "./contracts/repayments.service.js";
 import { StagesService } from "./contracts/stages.service.js";
 import { GuaranteesService } from "./contracts/guarantees.service.js";
@@ -92,7 +93,7 @@ export class AppModule {
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
         PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController, AccessController,
-        ContractTypesController, ContractsController, DebtController, PayoutsController, StagesController, RepaymentsController, GuaranteesController,
+        ContractTypesController, AddendaController, ContractsController, DebtController, PayoutsController, StagesController, RepaymentsController, GuaranteesController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -118,7 +119,7 @@ export class AppModule {
         ServicesService,
         InvestmentsService,
         WorksheetsService, ConsultationsService, VpService, AccessService, AccessAdminService,
-        ContractTypesService, ContractsService, DebtService, PayoutsService, RepaymentsService, StagesService, GuaranteesService,
+        ContractTypesService, AddendaService, ContractsService, DebtService, PayoutsService, RepaymentsService, StagesService, GuaranteesService,
         OfferingsService,
         IssuanceService,
         AuthService,

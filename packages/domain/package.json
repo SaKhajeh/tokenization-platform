@@ -97,6 +97,10 @@
     "./contractTypes": {
       "types": "./dist/contractTypes.d.ts",
       "default": "./dist/contractTypes.js"
+    },
+    "./addenda": {
+      "types": "./dist/addenda.d.ts",
+      "default": "./dist/addenda.js"
     }
   }
 }

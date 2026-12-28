@@ -152,3 +152,19 @@ export function editDocx(file: Uint8Array, e: DocxEdit): Uint8Array {
   parts["word/document.xml"] = strToU8(xml.slice(0, p.from) + next + xml.slice(p.to));
   return zipSync(parts, { level: 6 });
 }
+
+/**
+ * A Word file with the look of a contract (its page, headers and fonts) and another body: an addendum. The contract's file
+ * is already filled, so nothing in the new text is taken for a blank.
+ */
+export function bodyDocx(like: Uint8Array, blocks: readonly ({ p: string; bold?: boolean; center?: boolean } | { table: string[][] })[]): Uint8Array {
+  const parts = open(like), xml = strFromU8(parts["word/document.xml"]);
+  const start = xml.indexOf("<w:body>") + 8, sect = [...xml.matchAll(/<w:sectPr\b[\s\S]*?<\/w:sectPr>/g)].at(-1)?.[0] ?? "";
+  const font = /<w:rFonts\b[^>]*w:cs="([^"]+)"/.exec(xml)?.[1] ?? "B Nazanin", f = xmlEscape(font);
+  const run = (t: string, bold?: boolean) => `<w:r><w:rPr><w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:cs="${f}"/>${bold ? "<w:b/><w:bCs/>" : ""}<w:sz w:val="24"/><w:szCs w:val="24"/><w:rtl/></w:rPr>${t.split("\n").map((x) => `<w:t xml:space="preserve">${xmlEscape(x)}</w:t>`).join("<w:br/>")}</w:r>`;
+  const para = (t: string, o: { bold?: boolean; center?: boolean; tight?: boolean } = {}) => `<w:p><w:pPr>${o.bold && !o.tight ? "<w:keepNext/>" : ""}<w:bidi/><w:spacing w:before="${o.bold && !o.tight ? 160 : 0}" w:after="${o.tight ? 0 : 100}" w:line="300" w:lineRule="auto"/><w:jc w:val="${o.center ? "center" : "both"}"/></w:pPr>${run(t, o.bold)}</w:p>`;
+  const side = (n: string) => `<w:${n} w:val="single" w:sz="4" w:space="0" w:color="808080"/>`;
+  const table = (rows: string[][]) => `<w:tbl><w:tblPr><w:bidiVisual/><w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"].map(side).join("")}</w:tblBorders></w:tblPr><w:tblGrid>${rows[0].map(() => `<w:gridCol w:w="${Math.floor(9000 / rows[0].length)}"/>`).join("")}</w:tblGrid>${rows.map((r, i) => `<w:tr><w:trPr><w:cantSplit/></w:trPr>${r.map((c) => `<w:tc><w:tcPr><w:tcW w:w="${Math.floor(5000 / r.length)}" w:type="pct"/></w:tcPr>${para(c, { center: true, bold: i === 0, tight: true })}</w:tc>`).join("")}</w:tr>`).join("")}</w:tbl>${para("")}`;
+  parts["word/document.xml"] = strToU8(xml.slice(0, start) + blocks.map((b) => ("table" in b ? table(b.table) : para(b.p, b))).join("") + sect + xml.slice(xml.lastIndexOf("</w:body>")));
+  return zipSync(parts, { level: 6 });
+}
