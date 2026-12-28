@@ -67,7 +67,7 @@ export async function approveContracts(cm, url, name) {
   await cm.getByRole("heading", { name: "تأیید قرارداد" }).waitFor();
   await shot(cm, `${name}-4-approval`);
   await cm.getByRole("button", { name: "تأیید و ارسال برای امضا" }).click();
-  await cm.getByText("منتظر امضای دیجیتال شرکت").waitFor();
+  await cm.getByText("منتظر تأیید شرکت با رمز پیامکی").waitFor();
 }
 export async function companySigns(p, mobile, id, name) {
   await p.goto(`${WEB}/services/requests/${id}`);
@@ -76,15 +76,20 @@ export async function companySigns(p, mobile, id, name) {
   await stepUp(p, mobile, () => p.getByRole("button", { name: /خواندم؛ امضا/ }).click());
   await p.locator(".chip", { hasText: "تعیین زمان امضای حضوری" }).first().waitFor();
 }
-/** Two times on the fund's next working days; the company picks the first. */
-export async function meetInPerson(an, p, url, id, name) {
-  await an.goto(url);
-  await an.getByRole("heading", { name: "پیشنهاد زمان امضای حضوری" }).waitFor();
+/** The fund's next `n` working days, as days from today. */
+export async function workingDays(an, n) {
   const iso = (d) => new Date(Date.now() + 3.5 * 3600_000 + d * 86400_000);
   const list = await api(an, "GET", `/admin/holidays?from=${iso(0).toISOString().slice(0, 10)}&to=${iso(60).toISOString().slice(0, 10)}`);
   const off = new Set((Array.isArray(list) ? list : list.items ?? []).map((h) => String(h.date).slice(0, 10)));
   const days = [];
-  for (let d = 1; days.length < 2; d++) if (![4, 5].includes(iso(d).getUTCDay()) && !off.has(iso(d).toISOString().slice(0, 10))) days.push(d);
+  for (let d = 1; days.length < n; d++) if (![4, 5].includes(iso(d).getUTCDay()) && !off.has(iso(d).toISOString().slice(0, 10))) days.push(d);
+  return days;
+}
+/** Two times on the fund's next working days; the company picks the first. */
+export async function meetInPerson(an, p, url, id, name) {
+  await an.goto(url);
+  await an.getByRole("heading", { name: "پیشنهاد زمان امضای حضوری" }).waitFor();
+  const days = await workingDays(an, 2);
   await an.getByLabel("تاریخ ۱").fill(jtext(days[0]));
   await an.getByLabel("تاریخ ۲").fill(jtext(days[1]));
   await shot(an, `${name}-6-slots`);

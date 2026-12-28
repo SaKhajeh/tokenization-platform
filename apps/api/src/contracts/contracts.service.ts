@@ -665,15 +665,25 @@ export class ContractsService {
     });
   }
 
+  /** Times for a signing in person: a contract's, or an addendum's. */
+  async checkSlots(q: Queryable, slots: Slot[]) {
+    const today = tehranToday();
+    const holidays = (await q.query(`select to_char(date, 'YYYY-MM-DD') as d from holidays where date > $1::date`, [today])).rows.map((x: any) => x.d);
+    const p = validateSlots(slots, today, holidays);
+    if (p.length) throw err.slots(p);
+  }
+  chosenSlot(items: Slot[], index?: number) {
+    const s = items[index ?? -1];
+    if (!s) throw err.slot();
+    return { s, at: new Date(`${s.date}T${s.from}:00+03:30`).toISOString() };
+  }
+
   /** The expert proposes 2–4 times on working days (not Thursday, Friday or a holiday). */
   async proposeSlots(req: AppRequest, requestId: string, slots: Slot[], place: string | null) {
     return this.db.tx(async (q) => {
       const r = await this.lockRequest(q, requestId);
       if (r.status !== "slots") throw err.state("Proposing times", r.status);
-      const today = tehranToday();
-      const holidays = (await q.query(`select to_char(date, 'YYYY-MM-DD') as d from holidays where date > $1::date`, [today])).rows.map((x: any) => x.d);
-      const p = validateSlots(slots, today, holidays);
-      if (p.length) throw err.slots(p);
+      await this.checkSlots(q, slots);
       await q.query(`update service_requests set slots = $2, slot_chosen = null, slot_at = null, updated_at = now() where id = $1`, [r.id, JSON.stringify({ place, items: slots })]);
       await this.move(q, r, "slot_pick", req.user!.id);
       await closeWorkflowTasks(q, "service_request", requestId, req.user!.id);
@@ -694,9 +704,7 @@ export class ContractsService {
         await staffTask(q, { title: `زمان‌های دیگر برای ${r.request_no ?? ""}`.trim(), description: input.note ?? undefined, linkedType: "service_request", linkedId: requestId, role: "analyst", key: "contract.slots", dueInHours: 24 });
         return { request_id: r.id, status: r.status };
       }
-      const s = items[input.index ?? -1];
-      if (!s) throw err.slot();
-      const at = new Date(`${s.date}T${s.from}:00+03:30`).toISOString();
+      const { s, at } = this.chosenSlot(items, input.index);
       await q.query(`update service_requests set slot_chosen = $2, slot_at = $3, updated_at = now() where id = $1`, [r.id, input.index, at]);
       await this.move(q, r, "in_person", req.user!.id);
       await this.notifications.done(q, r.org_id, `slot.pick:${r.id}`);

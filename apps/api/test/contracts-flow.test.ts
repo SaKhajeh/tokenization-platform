@@ -875,6 +875,25 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     const two = await go({ clauses: [{ op: "add", text: "شرکت هر شش ماه گزارش می‌دهد." }] });
     expect(two.seq).toBe(1); // the declined one was never in force
     expect((await answer(a, two.id, { accept: true })).body.at(-1).status).toBe("signed");
+    // the time is booked as for the contract: proposed, refused, proposed again, picked; other companies see nothing
+    const days = await workdays(3), at = (d: string) => ({ date: d, from: "10:00", to: "11:00" });
+    const slot = (s: typeof a, aid: string, body: object) => t.http.post(`${V}/addenda/${aid}/slot`).set(s.admin.auth).set(s.org).set(idem()).send(body);
+    expect((await post(an, two.id, "in-person", { on: tehran() })).body.error.code).toBe("WRONG_STATE");
+    expect((await slot(a, two.id, { index: 0 })).body.error.code).toBe("WRONG_STATE");
+    expect((await post(an, two.id, "slots", { slots: [at(friday()), at(days[0])] })).body.error.code).toBe("SLOTS_INVALID");
+    expect((await post(fin, two.id, "slots", { slots: [at(days[0]), at(days[1])] })).status).toBe(403);
+    expect((await post(an, two.id, "slots", { slots: [at(days[0]), at(days[1])], place: "دفتر صندوق" }).expect(200)).body.addenda.at(-1)).toMatchObject({ status: "slot_pick", slots: { place: "دفتر صندوق" } });
+    expect((await create(an)).body.error.code).toBe("ADDENDUM_OPEN");
+    expect((await slot(x, two.id, { index: 0 })).status).toBe(404);
+    expect((await slot(a, two.id, {})).body.error.code).toBe("SLOT_REQUIRED");
+    expect((await slot(a, two.id, { index: 3 })).body.error.code).toBe("SLOT_INVALID");
+    expect((await slot(a, two.id, { none: true, note: "هفته‌ی بعد" }).expect(200)).body.at(-1).status).toBe("signed");
+    await post(an, two.id, "slots", { slots: [at(days[1]), at(days[2])] }).expect(200);
+    expect((await slot(a, two.id, { index: 1 }).expect(200)).body.at(-1)).toMatchObject({ status: "in_person", slot_chosen: 1 });
+    const asked = (await t.db.query(`select done_at from notifications where org_id = $1 and event_key = 'addendum.slots'`, [a.orgId])).rows;
+    expect(asked.length).toBeGreaterThan(1);
+    expect(asked.every((n: any) => n.done_at !== null)).toBe(true);
+    const meet = async (aid: string) => { await post(an, aid, "slots", { slots: [at(days[0]), at(days[1])] }).expect(200); await slot(a, aid, { index: 0 }).expect(200); };
     expect((await post(an, two.id, "in-person", { on: plus(tehran(), 1) })).body.error.code).toBe("DATE_INVALID");
     expect((await post(an, two.id, "in-person", { on: tehran() }).expect(200)).body.addenda.at(-1)).toMatchObject({ status: "final", final_on: tehran() });
     expect((await contracts(id)).contracts[0]).toMatchObject({ status: "final", document_id: file0 }); // the contract itself is untouched
@@ -907,6 +926,8 @@ describe("contracts, signing, multiple-use contract and payout (doc 10 C4–C10)
     expect(await doc(three.id)).toMatch(/زمان‌بندی تازه‌ی اقساط/);
     await answer(a, three.id, { accept: true });
     expect((await loan()).next.due).not.toBe(items[0].due); // not in force before the signing in person
+    await meet(three.id);
+    expect((await actions({ kind: "reschedule", reason: "آزمون آزمون", items })).body.error.code).toBe("ADDENDUM_OPEN"); // still open while waiting for the meeting
     await pay(B1 / 4n); // paid between the two signatures: it counts for the new instalments
     await post(an, three.id, "in-person", { on: tehran() }).expect(200);
     const after = await loan();
@@ -1059,7 +1080,7 @@ describe("support files both ways and notifications that ask for an action (doc 
     expect((await otp(fm, null, "POST", `${V}/admin/addenda/${made.id}/decision`, { revision: 1, decision: "approve" })).status).toBe(200);
     // the company's signature is recorded here directly; the signing in person is what brings it into force
     const u = (await t.db.query(`select user_id from org_members where org_id = $1 limit 1`, [f.org])).rows[0].user_id;
-    await t.db.query(`update contract_addenda set status = 'signed', signed_by = $2, signed_at = now() where id = $1`, [made.id, u]);
+    await t.db.query(`update contract_addenda set status = 'in_person', signed_by = $2, signed_at = now() where id = $1`, [made.id, u]);
     await t.http.post(`${V}/admin/addenda/${made.id}/in-person`).set(an.auth).set(idem()).send({ on: tehran() }).expect(200);
     expect((await t.http.get(AC).set(an.auth).expect(200)).body.framework.valid_to).toBe(to);
     const l = (await t.db.query(`select contract_id from facility_loans l join contracts c on c.id = l.contract_id where l.status = 'active' and c.template = 'ii' limit 1`)).rows[0];

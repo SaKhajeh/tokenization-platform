@@ -29,6 +29,12 @@ const zPlan = z.array(z.object({ month: z.number().int().min(1).max(240).optiona
 export const zContractInput = z.object({ plan: zPlan.optional(), template: z.string().max(40).optional(), values: zValues.optional(), collateral: zCollateral.optional() });
 export const zFrameworkInput = z.object({ kind: z.enum(["services", "guarantee"]), ceiling: zRial, valid_to: zDate, values: zValues.optional(), collateral: zCollateral.optional() });
 const zSlot = z.object({ date: zDate, from: z.string().regex(/^\d{2}:\d{2}$/), to: z.string().regex(/^\d{2}:\d{2}$/) });
+const zSlots = z.object({ slots: z.array(zSlot).min(2).max(4), place: z.string().trim().max(300).nullish() });
+const slotPick = (body: unknown) => {
+  const b = parse(z.object({ index: z.number().int().min(0).max(3).optional(), none: z.boolean().optional(), note: z.string().trim().max(500).nullish() }), body);
+  if (b.index === undefined && !b.none) throw new ApiError(422, "SLOT_REQUIRED", "Pick a time or say none fits", "یکی از زمان‌ها را انتخاب کنید.");
+  return b;
+};
 const zCheque = z.object({
   issuer: zText(2, 200), issuer_id: z.string().regex(/^\d{10,11}$/).nullish(), bank: zText(2, 100), sayad: z.string().regex(/^\d{16}$/), due_on: zDate, amount: zRial,
   image_ids: z.array(zUuid).min(1).max(4),
@@ -260,7 +266,7 @@ export class ContractsController {
   @StaffOnly("analyst")
   @Idempotent()
   slots(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    const b = parse(z.object({ slots: z.array(zSlot).min(2).max(4), place: z.string().trim().max(300).nullish() }), body);
+    const b = parse(zSlots, body);
     return this.svc.proposeSlots(req, parse(zId, p).id, b.slots, b.place ?? null);
   }
 
@@ -315,9 +321,7 @@ export class ContractsController {
   @OrgRoute("org_admin", "approver", "preparer")
   @Idempotent()
   pick(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    const b = parse(z.object({ index: z.number().int().min(0).max(3).optional(), none: z.boolean().optional(), note: z.string().trim().max(500).nullish() }), body);
-    if (b.index === undefined && !b.none) throw new ApiError(422, "SLOT_REQUIRED", "Pick a time or say none fits", "یکی از زمان‌ها را انتخاب کنید.");
-    return this.svc.pickSlot(req, parse(zId, p).id, b);
+    return this.svc.pickSlot(req, parse(zId, p).id, slotPick(body));
   }
 }
 
@@ -745,6 +749,12 @@ export class AddendaController {
   @Idempotent()
   cancel(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.cancel(req, parse(zId, p).id, parse(z.object({ note: zText(3, 1000) }), body).note); }
 
+  @Post("admin/addenda/:id/slots")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  slots(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { const b = parse(zSlots, body); return this.svc.proposeSlots(req, parse(zId, p).id, b.slots, b.place ?? null); }
+
   @Post("admin/addenda/:id/in-person")
   @HttpCode(200)
   @StaffOnly("analyst")
@@ -758,6 +768,12 @@ export class AddendaController {
   @Get("addenda/:id/preview")
   @OrgRoute()
   myPreview(@Req() req: AppRequest, @Param() p: unknown) { return this.svc.companyPreview(req, parse(zId, p).id); }
+
+  @Post("addenda/:id/slot")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver", "preparer")
+  @Idempotent()
+  pick(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.pickSlot(req, parse(zId, p).id, slotPick(body)); }
 
   @Post("addenda/:id/answer")
   @HttpCode(200)

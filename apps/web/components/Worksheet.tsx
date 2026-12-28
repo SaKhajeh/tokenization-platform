@@ -76,7 +76,7 @@ export function Worksheet({ id }: { id: string }) {
             {c.commitments.length > 0 && <><div className="t-small t-muted" style={{ marginTop: 8 }}>تعهدات و مدارکی که برای قرارداد می‌آورید</div><ul>{c.commitments.map((x) => <li key={x}>{x}</li>)}</ul></>}
             {v.status === "innov" && <Banner tone="info">مبلغ از سقف آزاد این خدمت بیشتر است؛ درخواست برای تأییدیه‌ی صندوق نوآوری و شکوفایی فرستاده شد.</Banner>}
             {v.status === "commitments" && (canSend
-              ? <div className="row" style={{ marginTop: 12 }}><Button busy={sign.busy} onClick={() => sign.run()}>امضای تعهدات</Button><span className="t-small t-muted">با رمز یکبارمصرف؛ امضای دیجیتال جیبیت پس از آماده‌شدن جایگزین می‌شود.</span></div>
+              ? <div className="row" style={{ marginTop: 12 }}><Button busy={sign.busy} onClick={() => sign.run()}>امضای تعهدات</Button><span className="t-small t-muted">با رمز یکبارمصرف.</span></div>
               : <p className="t-small t-muted">امضای تعهدات با مدیر یا تأییدکننده‌ی شرکت است.</p>)}
             {v.outcome.commitments_signed_at && <Banner tone="success">تعهدات در {jdate(v.outcome.commitments_signed_at)} امضا شد. کارشناسان صندوق برای قرارداد{v.service === "guarantee" ? " و صدور ضمانت‌نامه" : ""} با شما هماهنگ می‌کنند.</Banner>}
             <ErrorBanner error={sign.error} />

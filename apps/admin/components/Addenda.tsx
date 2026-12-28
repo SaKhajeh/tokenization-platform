@@ -4,18 +4,19 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { Banner, Button, Card, Check, Chip, ContractText, JalaliDateInput, KV, TextArea, TextInput, fa, jdate, latin, toman, type ContractBlock } from "@tp/ui";
 import { ADDENDUM_FA, type AddendumStatus } from "@tp/domain/addenda";
 import { NewInstalments, exactItems, toT, type Inst } from "@/components/NewInstalments";
+import { Slots } from "@/components/ContractDesk";
 import { useStaff } from "@/lib/me";
 
 type Clause = { op: "add"; text: string } | { op: "replace"; i: number; was: string; text: string } | { op: "remove"; i: number; was: string };
 interface Para { i: number; text: string; locked: string[] }
 export interface Addendum {
-  id: string; seq: number; title: string; status: AddendumStatus; in_person: boolean; items: Inst[] | null; valid_to: string | null; document_id: string | null; signed_at: string | null; final_on: string | null; company_note: string | null;
+  id: string; seq: number; title: string; status: AddendumStatus; in_person: boolean; slots: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen: number | null; items: Inst[] | null; valid_to: string | null; document_id: string | null; signed_at: string | null; final_on: string | null; company_note: string | null;
   revision: number; reason: string; clauses: Clause[]; guarantors_ok: boolean; return_note: string | null; editors: string[]; prepared_by: string | null; preparer: string | null; approver: string | null;
 }
 interface Data {
   contract: { status: string }; loan: { remaining: string; pre_consent: boolean; blocked: string | null } | null; framework: { valid_to: string; status: string } | null; paragraphs: Para[]; addenda: Addendum[];
 }
-const TONE: Record<AddendumStatus, "neutral" | "warning" | "info" | "success" | "danger"> = { draft: "neutral", review: "warning", published: "info", signed: "info", final: "success", declined: "danger", cancelled: "neutral" };
+const TONE: Record<AddendumStatus, "neutral" | "warning" | "info" | "success" | "danger"> = { draft: "neutral", review: "warning", published: "info", signed: "warning", slot_pick: "info", in_person: "info", final: "success", declined: "danger", cancelled: "neutral" };
 const OP: Record<Clause["op"], [string, "success" | "warning" | "danger"]> = { add: ["بند تازه", "success"], replace: ["جایگزین", "warning"], remove: ["حذف بند", "danger"] };
 
 function What({ a }: { a: Pick<Addendum, "clauses" | "items" | "valid_to"> }) {
@@ -75,7 +76,7 @@ function Form({ id, d, a, onDone, onClose }: { id: string; d: Data; a?: Addendum
           {!d.loan.pre_consent && <Check checked={f.consent} onValue={(v) => setF({ ...f, consent: v })}>رضایت کتبی ضامنین و وثیقه‌گذاران گرفته شد (یا این قرارداد ضامنی ندارد)</Check>}</>}
       </section>}
       {d.framework?.status === "active" && <JalaliDateInput label="پایان تازه‌ی قرارداد دفعات (اگر تمدید می‌شود)" value={f.valid_to} onValue={(v) => setF({ ...f, valid_to: v })} hint={`پایان کنونی: ${jdate(d.framework.valid_to)}`} />}
-      <Check checked={f.in_person} onValue={(v) => setF({ ...f, in_person: v })}>پس از امضای دیجیتال شرکت، حضوری هم امضا می‌شود (شرکت، صندوق و ضامنین)</Check>
+      <Check checked={f.in_person} onValue={(v) => setF({ ...f, in_person: v })}>پس از تأیید شرکت با رمز پیامکی، حضوری هم امضا می‌شود (شرکت، صندوق و ضامنین)</Check>
       <ErrorBanner error={save.error} />
       <div className="row"><Button busy={save.busy} disabled={!ready} onClick={() => save.run()}>ذخیره‌ی پیش‌نویس</Button><Button variant="ghost" onClick={onClose}>انصراف</Button></div>
     </div>
@@ -94,6 +95,7 @@ function One({ a, onEdit, onDone }: { a: Addendum; onEdit: () => void; onDone: (
   const { me, can } = useStaff();
   const [note, setNote] = useState("");
   const [why, setWhy] = useState<string | null>(null);
+  const chosen = a.slots && a.slot_chosen !== null ? a.slots.items[a.slot_chosen] : null;
   const [on, setOn] = useState("");
   const act = useAction(async (idem, m: string, path: string, body: object, title?: string) => {
     const url = `/admin/addenda/${a.id}/${path}`;
@@ -109,18 +111,21 @@ function One({ a, onEdit, onDone }: { a: Addendum; onEdit: () => void; onDone: (
       {a.status === "draft" && a.return_note && <Banner tone="warning">برای اصلاح برگشت: {a.return_note}</Banner>}
       {a.status === "declined" && <Banner tone="danger">شرکت نپذیرفت: {a.company_note}</Banner>}
       <What a={a} />
-      <KV rows={[["دلیل", a.reason], ...(a.preparer ? [["تهیه‌کننده", a.preparer] as [string, string]] : []), ...(a.approver ? [["تأییدکننده", a.approver] as [string, string]] : []), ...(a.signed_at ? [["امضای دیجیتال شرکت", jdate(a.signed_at)] as [string, string]] : []), ...(a.final_on ? [["نافذ از", jdate(a.final_on)] as [string, string]] : [])]} />
+      <KV rows={[["دلیل", a.reason], ...(a.preparer ? [["تهیه‌کننده", a.preparer] as [string, string]] : []), ...(a.approver ? [["تأییدکننده", a.approver] as [string, string]] : []), ...(a.signed_at ? [["تأیید شرکت با رمز پیامکی", jdate(a.signed_at)] as [string, string]] : []), ...(a.final_on ? [["نافذ از", jdate(a.final_on)] as [string, string]] : [])]} />
       <details className="faq"><summary>متن کامل الحاقیه</summary><Text id={a.id} rev={`${a.revision}:${a.status}`} />{a.document_id && <button type="button" className="linklike" onClick={() => word.run()}>دریافت فایل Word</button>}</details>
       {a.status === "review" && (can("addendum.approve") ? (mine ? <Banner tone="info">شما در تهیه‌ی این الحاقیه نقش داشته‌اید؛ تأیید با همکار دیگری است.</Banner> : <>
         <TextInput label="توضیح (اگر برای اصلاح برمی‌گردانید)" value={note} onValue={setNote} />
         <div className="row"><Button busy={act.busy} onClick={() => act.run("الحاقیه برای امضا به شرکت فرستاده شد", "decision", { revision: a.revision, decision: "approve" }, "تأیید الحاقیه")}>تأیید و ارسال به شرکت</Button>
           <Button variant="outline" busy={act.busy} disabled={note.trim().length < 3} onClick={() => act.run("برای اصلاح برگشت", "decision", { revision: a.revision, decision: "return", note: note.trim() }, "برگرداندن الحاقیه")}>برگرداندن برای اصلاح</Button></div>
       </>) : <p className="t-small t-muted">تأیید با مدیر اعتبارات یا مدیر صندوق است.</p>)}
-      {a.status === "signed" && prep && <>
-        <Banner tone="info">شرکت امضا کرد. زمان امضای حضوری را با شرکت و ضامنین هماهنگ کنید و پس از امضا تاریخ آن را ثبت کنید.</Banner>
+      {a.status === "signed" && prep && <Slots path={`/admin/addenda/${a.id}/slots`} onDone={onDone} />}
+      {a.status === "slot_pick" && a.slots && <Banner tone="info">منتظر انتخاب زمان توسط شرکت: {a.slots.items.map((s) => `${jdate(s.date)} ساعت ${fa(s.from)}`).join("، ")}</Banner>}
+      {a.status === "in_person" && chosen && <KV rows={[["قرار امضای حضوری", `${jdate(chosen.date)}، ساعت ${fa(chosen.from)} تا ${fa(chosen.to)}${a.slots?.place ? ` — ${a.slots.place}` : ""}`]]} />}
+      {a.status === "in_person" && prep && <>
+        <p className="t-small t-muted">پس از امضای شرکت، صندوق و ضامنین، تاریخ امضا را ثبت کنید تا الحاقیه نافذ شود.</p>
         <div className="row" style={{ alignItems: "flex-end" }}><JalaliDateInput label="تاریخ امضای حضوری" value={on} onValue={setOn} /><Button busy={act.busy} disabled={!on} onClick={() => act.run("الحاقیه نافذ شد", "in-person", { on })}>ثبت امضای حضوری</Button></div>
       </>}
-      {prep && ["draft", "published", "signed"].includes(a.status) && <div className="row">
+      {prep && ["draft", "published", "signed", "slot_pick", "in_person"].includes(a.status) && <div className="row">
         {a.status === "draft" && <><Button busy={act.busy} onClick={() => act.run("برای تأیید فرستاده شد", "submit", {})}>ارسال برای تأیید</Button><Button variant="outline" onClick={onEdit}>ویرایش</Button></>}
         {a.status === "published" && <Button variant="outline" busy={act.busy} onClick={() => act.run("به پیش‌نویس برگشت", "recall", {})}>پس‌گرفتن برای اصلاح</Button>}
         {why === null ? <Button variant="ghost" onClick={() => setWhy("")}>لغو الحاقیه</Button> : <><TextInput label="دلیل لغو" value={why} onValue={setWhy} /><Button variant="danger" busy={act.busy} disabled={why.trim().length < 3} onClick={() => act.run("الحاقیه لغو شد", "cancel", { note: why.trim() })}>لغو شود</Button></>}
@@ -139,7 +144,7 @@ export function Addenda({ id }: { id: string }) {
   const d = q.data;
   if (!d) return <ErrorBanner error={q.error} />;
   if (d.contract.status !== "final") return null;
-  const live = d.addenda.some((a) => ["draft", "review", "published", "signed"].includes(a.status)), done = (m: string) => { setForm(null); setMsg(m); q.reload(); };
+  const live = d.addenda.some((a) => ["draft", "review", "published", "signed", "slot_pick", "in_person"].includes(a.status)), done = (m: string) => { setForm(null); setMsg(m); q.reload(); };
   if (!d.addenda.length && !can("addendum.prepare")) return null;
   return (
     <Card title="الحاقیه‌ها" className="no-print">

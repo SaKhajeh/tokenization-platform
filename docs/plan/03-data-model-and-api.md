@@ -2,7 +2,7 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
-_Updated 2026-12-28 (doc 10 C25): migration 036, `contract_addenda` and its endpoints._
+_Updated 2026-12-28 (doc 10 C25): migration 037, the time of an addendum's signing in person; migration 036, `contract_addenda` and its endpoints._
 _Updated 2026-12-27 (doc 10 C23–C24): migration 035, one company's contract text, split capabilities and the access check._
 
 _Updated 2026-12-27 (doc 10 C22): migration 034, the contract library._
@@ -726,7 +726,7 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
   `GET admin/service-requests/:id/repayments`, `PUT …/repayments/schedule` `{items:[{due, amount}]}` (a contract without instalments), `POST …/repayments/cheques` `{items:[{bank, sayad, due_on, amount}]}`,
   `POST admin/instalment-cheques/:id/outcome` `{outcome: collected|bounced|returned, on, reason}`, `POST admin/debt-cheques/:id/outcome`, `POST admin/collateral/:id/return`. Job `repayments.daily` (hourly; run-now name `repayments`).
 - One company's text (035): `GET admin/contracts/:id/text`, `POST …/text/edits` `{revision, edit}`, `POST …/text/reset` `{revision}`; `422 TEXT_LOCKED` names the values that must stay, `409 TEXT_CHANGED` an old revision; a contract shows `text_changes`.
-- Addenda (036): `GET|POST admin/contracts/:id/addenda`, `PUT admin/addenda/:id` `{revision, …}`, `POST admin/addenda/:id/{submit, decision (OTP), recall, cancel, in-person}`, `GET admin/addenda/:id/{preview, file}`; company: `GET contracts/:id/addenda`, `GET addenda/:id/preview`, `POST addenda/:id/answer` `{accept, note}` (OTP). Errors: `CONTRACT_NOT_FINAL`, `ADDENDUM_OPEN`, `ADDENDUM_CHANGED`, `ADDENDUM_EMPTY`, `CLAUSE_INVALID`, `NOT_A_FRAMEWORK`, and the loan's own (`SCHEDULE_SUM`, `GUARANTOR_CONSENT`).
+- Addenda (036): `GET|POST admin/contracts/:id/addenda`, `PUT admin/addenda/:id` `{revision, …}`, `POST admin/addenda/:id/{submit, decision (OTP), recall, cancel, slots, in-person}`, `GET admin/addenda/:id/{preview, file}`; company: `GET contracts/:id/addenda`, `GET addenda/:id/preview`, `POST addenda/:id/answer` `{accept, note}` (OTP), `POST addenda/:id/slot` `{index | none, note}`. Migration 037: `slots`, `slot_chosen`, `slot_at` and the states `signed → slot_pick → in_person → final` (`signed` = times not proposed yet). Errors: `CONTRACT_NOT_FINAL`, `ADDENDUM_OPEN`, `ADDENDUM_CHANGED`, `ADDENDUM_EMPTY`, `CLAUSE_INVALID`, `NOT_A_FRAMEWORK`, and the loan's own (`SCHEDULE_SUM`, `GUARANTOR_CONSENT`).
 - Access (035): `GET admin/access` adds `issues` (`nobody | pair | step | empty`) and `suggestions`; `POST admin/access/roles/:key/review` `{grant}` decides a custom role's later capabilities.
 - Contract library (034), under `admin/contract-types`: `GET /`, `GET /:id`, `GET /:id/versions/:v/text` (sample text and paragraphs) and `/file`; credit manager: `POST /` `{copy_of, base, title}`, `POST /:id/versions`, `PUT /:id/draft` `{revision, title, rules, note}`, `POST /:id/draft/edits` `{revision, edit: set | add | delete}`, `…/upload-url`, `…/upload-complete`, `…/submit`, `…/discard`; fund manager: `POST† /:id/decision` `{revision, decision, note}`, `POST† /:id/default` `{slot}`, `POST /:id/retire`.
   A changed draft answers `409 TYPE_CHANGED` to an old revision; `422 TYPE_INCOMPLETE` lists what stops the approval; `422 TYPE_FILE_INVALID` says why a Word file is refused. The committee's `contract.template` is a type's id.

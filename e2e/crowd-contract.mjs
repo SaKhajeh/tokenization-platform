@@ -41,7 +41,7 @@ await an.getByRole("button", { name: "ارسال قرارداد برای تأی�
 await an.locator(".chip", { hasText: "در انتظار تأیید" }).first().waitFor();
 await cm.goto(appUrl);
 await cm.getByRole("button", { name: "تأیید و ارسال برای امضا" }).click();
-await cm.getByText("قرارداد منتظر امضای دیجیتال شرکت است.").waitFor();
+await cm.getByText("قرارداد منتظر تأیید شرکت با رمز پیامکی است.").waitFor();
 
 const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);
@@ -49,7 +49,7 @@ await p.goto(`${WEB}/applications/${id}`);
 await p.getByRole("button", { name: "خواندم؛ امضا" }).waitFor();
 await shot(p, "200-crowd-3-company");
 await stepUp(p, M, () => p.getByRole("button", { name: "خواندم؛ امضا" }).click());
-await p.locator(".chip", { hasText: "امضای دیجیتال شد" }).waitFor();
+await p.locator(".chip", { hasText: "با رمز پیامکی تأیید شد" }).waitFor();
 await an.goto(appUrl);
 await an.getByRole("button", { name: "قرارداد امضا و وثایق تحویل شد" }).click();
 await an.locator(".chip", { hasText: "نهایی" }).first().waitFor();

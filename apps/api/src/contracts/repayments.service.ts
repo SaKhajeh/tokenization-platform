@@ -409,7 +409,7 @@ export class RepaymentsService {
       const x = await this.load(q, requestId, { lock: true });
       const { kind, reason, ...payload } = input as any;
       if (x.actions.some((a: any) => a.kind === kind && ["proposed", "offered"].includes(a.status))) throw E.open();
-      if (kind !== "waive" && (await q.query(`select 1 from contract_addenda where contract_id = $1 and items is not null and status in ('draft','review','published','signed')`, [x.loan.contract_id])).rows[0]) throw E.addendum();
+      if (kind !== "waive" && (await q.query(`select 1 from contract_addenda where contract_id = $1 and items is not null and status in ('draft','review','published','signed','slot_pick','in_person')`, [x.loan.contract_id])).rows[0]) throw E.addendum();
       this.check(x, kind, payload);
       if (kind === "reschedule" && !x.rules.guarantors_consented && !payload.guarantor_consent) throw E.consent();
       const id = uuidv7();

@@ -9,7 +9,7 @@ import type { ServiceRequest } from "@/lib/services";
 export interface Contract { id: string; contract_no: string; title: string; role: "main" | "framework"; status: "published" | "signed" | "final"; document_id: string | null; signed_at: string | null; request_id: string | null; application_id: string | null; request_no: string | null; service: string }
 export interface Framework { id: string; kind: "services" | "guarantee"; ceiling: string; used: string; valid_to: string; status: "pending" | "signed" | "active" | "closed" }
 export const FRAMEWORK_FA = { services: "خدمات مالی به دفعات", guarantee: "ضمانت‌نامه به دفعات" } as const;
-export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["امضای دیجیتال شد", "info"], final: ["نهایی", "success"] };
+export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
 const WD = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
 const weekday = (d: string) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
 export const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "stage_approval", "deposit", "issue"];
@@ -33,6 +33,32 @@ export function ContractRows({ contracts }: { contracts: Contract[] }) {
   );
 }
 
+export interface SlotList { place: string | null; items: { date: string; from: string; to: string }[] }
+/** The company picks one of the times proposed for a signing in person (a contract's or an addendum's), or asks for others. */
+export function SlotPick({ slots, busy, onPick }: { slots: SlotList; busy: boolean; onPick: (body: object) => void }) {
+  const [slot, setSlot] = useState<number | null>(null);
+  return (
+    <div className="stack">
+      {slots.place && <p className="t-small t-muted">محل: {slots.place}</p>}
+      <div className="slot-list" role="radiogroup" aria-label="زمان‌های پیشنهادی">{slots.items.map((s, i) => (
+        <label key={i} className={`slot-opt${slot === i ? " on" : ""}`}><input type="radio" name="slot" checked={slot === i} onChange={() => setSlot(i)} />
+          <span><b>{weekday(s.date)} {jdate(s.date)}</b><span className="v2-item-s">ساعت {fa(s.from)} تا {fa(s.to)}</span></span></label>
+      ))}</div>
+      <div className="row">
+        <Button busy={busy} disabled={slot === null} onClick={() => onPick({ index: slot })}>ثبت این زمان</Button>
+        <Button variant="ghost" busy={busy} onClick={() => onPick({ none: true })}>هیچ‌کدام مناسب نیست</Button>
+      </div>
+    </div>
+  );
+}
+export function Meeting({ slots, chosen, bring = "مهر شرکت، کارت ملی صاحبان امضا و ضامنین و اصل وثایق نوشته‌شده در قرارداد را همراه بیاورید." }: { slots: SlotList; chosen: number; bring?: string }) {
+  const s = slots.items[chosen];
+  return <>
+    <KV rows={[["زمان", `${weekday(s.date)} ${jdate(s.date)}، ساعت ${fa(s.from)} تا ${fa(s.to)}`], ...(slots.place ? [["محل", slots.place] as [string, string]] : [])]} />
+    <p className="t-small t-muted">{bring}</p>
+  </>;
+}
+
 /** From the committee to the money (doc 10 C7–C11): the company sees where it stands and only the step that is its own. */
 export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => void }) {
   const api = useApi();
@@ -45,7 +71,6 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
     () => api.get<{ id: string; amount: string; bank_amount: string; settle_amount: string | null; settle_no: string | null; iban: string | null; status: string; updated_at: string }[]>(`/service-requests/${d.id}/payouts`));
   const banks = useQuery(org && d.status === "payout" ? `banks:${org.id}` : null, () => api.get<{ id: string; status: string }[]>("/bank-accounts"));
   const bal = useQuery(org && d.status === "deposit" ? `bal:${org.id}:${d.id}` : null, () => api.get<{ available: string }>("/balances"));
-  const [slot, setSlot] = useState<number | null>(null);
   const canSign = ["org_admin", "approver"].includes(org?.my_role ?? "");
   const list = cs.data ?? [];
   const sign = useAction(async (idem) => {
@@ -61,7 +86,7 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
   if (!TAIL.includes(d.status) && !(d.status === "completed" && (list.length || pay.data?.length || g.data))) return null;
   const isG = d.service === "guarantee";
   const fw = list.some((c) => c.role === "framework") || d.status === "activation";
-  const steps: [string, string[]][] = [["تهیه و تأیید قرارداد در صندوق", ["contract_draft", "contract_review"]], ["امضای دیجیتال شما", ["signing"]], ["انتخاب زمان امضای حضوری", ["slots", "slot_pick"]], ["امضای حضوری و تحویل وثایق", ["in_person"]],
+  const steps: [string, string[]][] = [["تهیه و تأیید قرارداد در صندوق", ["contract_draft", "contract_review"]], ["تأیید شما با رمز پیامکی", ["signing"]], ["انتخاب زمان امضای حضوری", ["slots", "slot_pick"]], ["امضای حضوری و تحویل وثایق", ["in_person"]],
     ...(fw ? [["فعال‌سازی قرارداد دفعات", ["activation"]] as [string, string[]]] : []), ...(isG ? [["پرداخت ودیعه و کارمزد", ["deposit"]], ["صدور ضمانت‌نامه", ["issue"]]] as [string, string[]][] : [["پرداخت به حساب شما", ["payout", "stages", "stage_review", "stage_approval"]]] as [string, string[]][])];
   const at = d.status === "completed" ? steps.length : steps.findIndex(([, s]) => s.includes(d.status));
   const need = g.data ? BigInt(g.data.deposit) + BigInt(g.data.fee) : 0n;
@@ -78,27 +103,8 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
           {canSign ? <Button busy={sign.busy} disabled={!list.length} onClick={() => sign.run()}>{list.length > 1 ? "همه را خواندم؛ امضا" : "خواندم؛ امضا"}</Button> : <p className="t-small t-muted">امضا با مدیر یا تأییدکننده‌ی شرکت است.</p>}
         </Card>
       )}
-      {d.status === "slot_pick" && d.slots && (
-        <Card title="زمان امضای حضوری را انتخاب کنید" highlight>
-          <div className="stack">
-            {d.slots.place && <p className="t-small t-muted">محل: {d.slots.place}</p>}
-            <div className="slot-list" role="radiogroup" aria-label="زمان‌های پیشنهادی">{d.slots.items.map((s, i) => (
-              <label key={i} className={`slot-opt${slot === i ? " on" : ""}`}><input type="radio" name="slot" checked={slot === i} onChange={() => setSlot(i)} />
-                <span><b>{weekday(s.date)} {jdate(s.date)}</b><span className="v2-item-s">ساعت {fa(s.from)} تا {fa(s.to)}</span></span></label>
-            ))}</div>
-            <div className="row">
-              <Button busy={pick.busy} disabled={slot === null} onClick={() => pick.run({ index: slot })}>ثبت این زمان</Button>
-              <Button variant="ghost" busy={pick.busy} onClick={() => pick.run({ none: true })}>هیچ‌کدام مناسب نیست</Button>
-            </div>
-          </div>
-        </Card>
-      )}
-      {d.status === "in_person" && chosen && (
-        <Card title="قرار امضای حضوری" highlight>
-          <KV rows={[["زمان", `${weekday(chosen.date)} ${jdate(chosen.date)}، ساعت ${fa(chosen.from)} تا ${fa(chosen.to)}`], ...(d.slots?.place ? [["محل", d.slots.place] as [string, string]] : [])]} />
-          <p className="t-small t-muted">مهر شرکت، کارت ملی صاحبان امضا و ضامنین و اصل وثایق نوشته‌شده در قرارداد را همراه بیاورید.</p>
-        </Card>
-      )}
+      {d.status === "slot_pick" && d.slots && <Card title="زمان امضای حضوری را انتخاب کنید" highlight><SlotPick slots={d.slots} busy={pick.busy} onPick={(b) => pick.run(b)} /></Card>}
+      {d.status === "in_person" && chosen && <Card title="قرار امضای حضوری" highlight><Meeting slots={d.slots!} chosen={d.slot_chosen!} /></Card>}
       {d.status === "deposit" && g.data && (
         <Card title="ودیعه و کارمزد ضمانت‌نامه" highlight>
           <KV rows={[["مبلغ ضمانت‌نامه", toman(g.data.amount)], ["ودیعه (با برگشت ضمانت‌نامه آزاد می‌شود)", toman(g.data.deposit)], ["کارمزد", g.data.fee === "0" ? "ندارد" : toman(g.data.fee)], ["جمع پرداخت", <b key="t">{toman(need)}</b>], ["موجودی کیف پول", bal.data ? toman(bal.data.available) : "…"]]} />

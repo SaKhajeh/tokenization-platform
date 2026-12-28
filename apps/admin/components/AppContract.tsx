@@ -38,7 +38,7 @@ export function AppContract({ id, amount }: { id: string; amount: string }) {
   return (
     <>
       {c.status === "review" && can("contract.approve") && <ContractDecision path={`${base}/decision`} preparedByMe={c.prepared_by === me?.id || !!c.text_editors?.includes(me?.id ?? "")} onDone={q.reload} />}
-      {c.status === "published" && <Banner tone="info">قرارداد منتظر امضای دیجیتال شرکت است.</Banner>}
+      {c.status === "published" && <Banner tone="info">قرارداد منتظر تأیید شرکت با رمز پیامکی است.</Banner>}
       {c.status === "signed" && can("contract.draft") && <InPerson path={`${base}/in-person`} proposed={c.collateral ?? []} onDone={q.reload} />}
       <ContractEditor c={c} canEdit={can("contract.draft")} onSaved={q.reload} />
       {c.status === "draft" && can("contract.draft") && <div><ErrorBanner error={submit.error} /><Button busy={submit.busy} disabled={!ready} onClick={() => submit.run()}>ارسال قرارداد برای تأیید</Button></div>}

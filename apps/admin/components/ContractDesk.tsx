@@ -13,7 +13,7 @@ import { useStaff } from "@/lib/me";
 export interface CField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
 export interface SContract { id: string; contract_no: string; template: string; title: string; role: "main" | "framework"; status: string; version: number; document_id: string | null; collateral: CollateralItem[]; return_note: string | null; prepared_by: string | null; approved_at: string | null; signed_at: string | null; fields: CField[]; versions: { version: number; created_at: string }[]; framework: { id: string; kind: string; ceiling: string; valid_to: string; status: string } | null; text_changes?: TextChange[] | null; text_editors?: string[] }
 interface List { status: string; slots: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen: number | null; contracts: SContract[] }
-export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["برای امضای شرکت", "info"], signed: ["امضای دیجیتال شد", "info"], final: ["نهایی", "success"] };
+export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["برای امضای شرکت", "info"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
 const ORDER: FieldSource[] = ["party", "manual", "company", "fund", "rows", "request", "calc", "committee", "system"];
 const text = (v: string | string[]) => (Array.isArray(v) ? v.join("، ") : v);
 
@@ -131,11 +131,12 @@ export function InPerson({ path, proposed, when, onDone }: { path: string; propo
 }
 
 const HOURS = Array.from({ length: 8 }, (_, i) => `${String(8 + i).padStart(2, "0")}:00`);
-function Slots({ id, onDone }: { id: string; onDone: (m: string) => void }) {
+/** Two to four times for a signing in person: of a request's contracts, or of an addendum. */
+export function Slots({ path, onDone }: { path: string; onDone: (m: string) => void }) {
   const api = useApi();
   const [place, setPlace] = useState("دفتر صندوق");
   const [s, setS] = useState([{ date: "", from: "10:00", to: "11:00" }, { date: "", from: "10:00", to: "11:00" }]);
-  const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/slots`, { slots: s, place: place.trim() || null }, { idem }); onDone("زمان‌ها برای شرکت فرستاده شد"); });
+  const go = useAction(async (idem) => { await api.post(path, { slots: s, place: place.trim() || null }, { idem }); onDone("زمان‌ها برای شرکت فرستاده شد"); });
   const upd = (i: number, p: Partial<(typeof s)[0]>) => setS(s.map((x, j) => (j === i ? { ...x, ...p } : x)));
   return (
     <Card title="پیشنهاد زمان امضای حضوری" highlight>
@@ -248,7 +249,7 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
   const fw = cs.find((c) => c.framework)?.framework;
   const chosen = x.slots && x.slot_chosen !== null ? x.slots.items[x.slot_chosen] : null;
   const draft = can("contract.draft");
-  const WAIT: Record<string, string> = { signing: "منتظر امضای دیجیتال شرکت", slot_pick: "منتظر انتخاب زمان توسط شرکت", deposit: "منتظر پرداخت ودیعه و کارمزد توسط شرکت" };
+  const WAIT: Record<string, string> = { signing: "منتظر تأیید شرکت با رمز پیامکی", slot_pick: "منتظر انتخاب زمان توسط شرکت", deposit: "منتظر پرداخت ودیعه و کارمزد توسط شرکت" };
   return (
     <>
       {WAIT[status] && <Banner tone="info">{WAIT[status]}{status === "slot_pick" && x.slots ? `: ${x.slots.items.map((s) => `${jdate(s.date)} ساعت ${fa(s.from)}`).join("، ")}` : ""}</Banner>}
@@ -261,7 +262,7 @@ export function ContractDesk({ id, status, service, onDone }: { id: string; stat
         </Card>
       )}
       {status === "contract_review" && can("contract.approve") && <ContractDecision path={`/admin/service-requests/${id}/contracts/decision`} preparedByMe={cs.some((c) => c.prepared_by === me?.id || !!c.text_editors?.includes(me?.id ?? ""))} onDone={done} />}
-      {status === "slots" && draft && <Slots id={id} onDone={done} />}
+      {status === "slots" && draft && <Slots path={`/admin/service-requests/${id}/slots`} onDone={done} />}
       {status === "in_person" && draft && <InPerson path={`/admin/service-requests/${id}/in-person`} proposed={cs[0]?.collateral ?? []} when={chosen ? `${jdate(chosen.date)}، ساعت ${fa(chosen.from)} تا ${fa(chosen.to)}${x.slots?.place ? ` — ${x.slots.place}` : ""}` : undefined} onDone={done} />}
       {status === "activation" && fw && (
         <Card title="فعال‌سازی قرارداد دفعات" highlight>

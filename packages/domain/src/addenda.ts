@@ -4,11 +4,13 @@ import { faDigits as digits, jalaliText, numberWords } from "./contracts.js";
 
 const money = (n: bigint) => digits(n.toString().replace(/\B(?=(\d{3})+$)/g, "٬"));
 
-export type AddendumStatus = "draft" | "review" | "published" | "signed" | "final" | "declined" | "cancelled";
+export type AddendumStatus = "draft" | "review" | "published" | "signed" | "slot_pick" | "in_person" | "final" | "declined" | "cancelled";
+/** `signed`: the company accepted; without a signing in person it is `final` at once, else a time is agreed first. */
 export const ADDENDUM: Machine<AddendumStatus> = {
-  draft: ["review", "cancelled"], review: ["draft", "published"], published: ["signed", "declined", "draft", "cancelled"], signed: ["final", "cancelled"], final: [], declined: [], cancelled: [],
+  draft: ["review", "cancelled"], review: ["draft", "published"], published: ["signed", "declined", "draft", "cancelled"], signed: ["slot_pick", "final", "cancelled"],
+  slot_pick: ["in_person", "signed", "cancelled"], in_person: ["final", "cancelled"], final: [], declined: [], cancelled: [],
 };
-export const ADDENDUM_FA: Record<AddendumStatus, string> = { draft: "پیش‌نویس", review: "منتظر تأیید", published: "منتظر امضای شرکت", signed: "منتظر امضای حضوری", final: "نافذ", declined: "شرکت نپذیرفت", cancelled: "لغو شد" };
+export const ADDENDUM_FA: Record<AddendumStatus, string> = { draft: "پیش‌نویس", review: "منتظر تأیید", published: "منتظر امضای شرکت", signed: "تعیین زمان امضای حضوری", slot_pick: "انتخاب زمان توسط شرکت", in_person: "منتظر امضای حضوری", final: "نافذ", declined: "شرکت نپذیرفت", cancelled: "لغو شد" };
 /** `was` is the clause of the contract as it was signed; the text quotes it whole. */
 export type AddendumClause = { op: "add"; text: string } | { op: "replace"; i: number; was: string; text: string } | { op: "remove"; i: number; was: string };
 export type AddendumBlock = { p: string; bold?: boolean; center?: boolean } | { table: string[][] };

@@ -4,13 +4,15 @@
  *   draft      the expert writes it: clauses added, replaced or removed, new instalments, a longer term
  *   review     another person reads it; nothing changes
  *   published  its Word file is with the company, which signs with OTP or declines with a note
- *   signed     the company, the fund and (if needed) the guarantors sign in person; the expert records it
+ *   signed     the expert proposes two to four times for the signing in person, as for a contract (C8)
+ *   slot_pick  the company picks one, or asks for others (back to signed)
+ *   in_person  the company, the fund and (if needed) the guarantors sign on paper; the expert records it
  *   final      in force: new instalments replace the unpaid ones from the company's signature, the longer term applies
  *
  * The signed contract and its file stay as they are. The system acts on the instalments and the term; a clause is text.
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { ADDENDUM, addendumText, jalaliText, transition, type AddendumBlock, type AddendumClause, type AddendumStatus } from "@tp/domain";
+import { ADDENDUM, addendumText, jalaliText, transition, type AddendumBlock, type AddendumClause, type AddendumStatus, type Slot } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ApiError, Errors } from "../common/errors.js";
@@ -40,7 +42,7 @@ const E = {
   clause: () => new ApiError(422, "CLAUSE_INVALID", "The clause is not in the contract, or is named twice", "بند انتخاب‌شده در متن قرارداد نیست یا دو بار آمده است."),
   term: (from: string) => new ApiError(422, "DATE_INVALID", "The new end must be after the present one", "پایان تازه باید پس از پایان کنونی قرارداد و پس از امروز باشد.", { from }),
   noTerm: () => new ApiError(422, "NOT_A_FRAMEWORK", "Only an active multiple-use contract is extended", "تمدید مدت فقط برای «قرارداد دفعات» فعال است."),
-  on: () => new ApiError(422, "DATE_INVALID", "Between the company's signature and today", "تاریخ امضای حضوری باید از روز امضای دیجیتال شرکت تا امروز باشد."),
+  on: () => new ApiError(422, "DATE_INVALID", "Between the company's signature and today", "تاریخ امضای حضوری باید از روز تأیید شرکت تا امروز باشد."),
 };
 export interface AddendumInput {
   title: string; reason: string; clauses: ({ op: "add"; text: string } | { op: "replace"; i: number; text: string } | { op: "remove"; i: number })[];
@@ -62,7 +64,7 @@ export class AddendaService {
   // ------------------------------------------------------------------ reading
   private view(a: any, staff: boolean) {
     return {
-      id: a.id, seq: a.seq, title: a.title, status: a.status, in_person: a.in_person, items: a.items, valid_to: a.valid_to ? iso(a.valid_to) : null, document_id: a.document_id,
+      id: a.id, seq: a.seq, title: a.title, status: a.status, in_person: a.in_person, items: a.items, valid_to: a.valid_to ? iso(a.valid_to) : null, document_id: a.document_id, slots: a.slots, slot_chosen: a.slot_chosen,
       signed_at: a.signed_at, final_on: a.final_on ? iso(a.final_on) : null, company_note: a.company_note, created_at: a.created_at,
       ...(staff ? { revision: a.revision, reason: a.reason, clauses: a.clauses, guarantors_ok: a.guarantors_ok, return_note: a.return_note, editors: a.editors, prepared_by: a.prepared_by, preparer: a.preparer ?? null, approver: a.approver ?? null, approved_at: a.approved_at } : {}),
     };
@@ -92,7 +94,7 @@ export class AddendaService {
     };
   }
   async companyList(req: AppRequest, contractId: string) {
-    return (await this.rows(this.db, "a.contract_id = $1 and a.org_id = $2 and a.status in ('published','signed','final','declined')", [contractId, req.org!.id])).map((a: any) => this.view(a, false));
+    return (await this.rows(this.db, "a.contract_id = $1 and a.org_id = $2 and a.status in ('published','signed','slot_pick','in_person','final','declined')", [contractId, req.org!.id])).map((a: any) => this.view(a, false));
   }
   private async text(q: Queryable, a: any): Promise<AddendumBlock[]> {
     if (a.content) return a.content;
@@ -115,7 +117,7 @@ export class AddendaService {
     return this.preview(a);
   }
   async companyPreview(req: AppRequest, id: string) {
-    const a = (await this.rows(this.db, "a.id = $1 and a.org_id = $2 and a.status in ('published','signed','final','declined')", [id, req.org!.id]))[0];
+    const a = (await this.rows(this.db, "a.id = $1 and a.org_id = $2 and a.status in ('published','signed','slot_pick','in_person','final','declined')", [id, req.org!.id]))[0];
     if (!a) throw Errors.notFound("Addendum");
     return this.preview(a);
   }
@@ -157,7 +159,7 @@ export class AddendaService {
       const c = (await q.query(`select * from contracts where id = $1 for update`, [contractId])).rows[0];
       if (!c) throw Errors.notFound("Contract");
       if (c.status !== "final") throw E.contract();
-      if ((await q.query(`select 1 from contract_addenda where contract_id = $1 and status in ('draft','review','published','signed')`, [contractId])).rows[0]) throw E.open();
+      if ((await q.query(`select 1 from contract_addenda where contract_id = $1 and status in ('draft','review','published','signed','slot_pick','in_person')`, [contractId])).rows[0]) throw E.open();
       const clauses = await this.fit(q, c, x), id = uuidv7();
       const seq = Number((await q.query(`select count(*)::int as n from contract_addenda where contract_id = $1 and status = 'final'`, [contractId])).rows[0].n) + 1;
       await q.query(`insert into contract_addenda (id, org_id, contract_id, seq, title, reason, clauses, items, valid_to, in_person, guarantors_ok, editors) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
@@ -267,12 +269,13 @@ export class AddendaService {
   }
   async cancel(req: AppRequest, id: string, note: string) {
     const cid = await this.db.tx(async (q) => {
-      const { c, a } = await this.lock(q, id), told = ["published", "signed"].includes(a.status);
+      const { c, a } = await this.lock(q, id), told = ["published", "signed", "slot_pick", "in_person"].includes(a.status);
       if (a.status === "review") this.expect(a, "draft"); // the approver returns it first
       await this.move(q, a, "cancelled");
       await closeWorkflowTasks(q, "contract", c.id, req.user!.id);
       if (told) {
         await this.notifications.done(q, c.org_id, `addendum:${id}`);
+        await this.notifications.done(q, c.org_id, `addendum.slot:${id}`);
         await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver"] }, event: "addendum.cancelled", params: { id: c.id, no: c.contract_no, seq: a.seq }, dedupeKey: `addendum_cancelled:${id}` });
       }
       await this.log(q, req, a, "cancelled", { note });
@@ -299,7 +302,7 @@ export class AddendaService {
         await this.move(q, a, "signed");
         a.signed_by = req.user!.id;
         a.signed_at = (await q.query(`update contract_addenda set signed_by = $2, signed_at = clock_timestamp() where id = $1 returning signed_at`, [id, req.user!.id])).rows[0].signed_at;
-        if (a.in_person) await this.task(q, a, c, "analyst", "addendum.in_person", "امضای حضوری الحاقیه‌ی قرارداد", 72);
+        if (a.in_person) await this.task(q, a, c, "analyst", "addendum.slots", "زمان امضای حضوری الحاقیه‌ی قرارداد", 48);
         else await this.finish(q, c, a, req.user!.id, tehranToday());
       }
       await this.notifications.done(q, c.org_id, `addendum:${id}`);
@@ -308,11 +311,47 @@ export class AddendaService {
     });
     return this.companyList(req, cid);
   }
+  /** The expert proposes 2–4 times on working days, as for the contract itself. */
+  async proposeSlots(req: AppRequest, id: string, slots: Slot[], place: string | null) {
+    const cid = await this.db.tx(async (q) => {
+      const { c, a } = await this.lock(q, id);
+      this.expect(a, "signed");
+      await this.contracts.checkSlots(q, slots);
+      await q.query(`update contract_addenda set slots = $2, slot_chosen = null, slot_at = null where id = $1`, [id, JSON.stringify({ place, items: slots })]);
+      await this.move(q, a, "slot_pick");
+      await closeWorkflowTasks(q, "contract", c.id, req.user!.id);
+      await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver", "preparer"] }, event: "addendum.slots", params: { id: c.id, no: c.contract_no, seq: a.seq }, action: `addendum.slot:${id}` });
+      await this.log(q, req, a, "slots_proposed", { slots });
+      return c.id as string;
+    });
+    return this.list(cid);
+  }
+  /** The company picks one of the times — or asks for others (back to the expert). */
+  async pickSlot(req: AppRequest, id: string, input: { index?: number; none?: boolean; note?: string | null }) {
+    const cid = await this.db.tx(async (q) => {
+      const { c, a } = await this.lock(q, id, req.org!.id);
+      if (["draft", "review", "cancelled"].includes(a.status)) throw Errors.notFound("Addendum");
+      this.expect(a, "slot_pick");
+      if (input.none) {
+        await this.move(q, a, "signed");
+        await this.task(q, a, c, "analyst", "addendum.slots", "زمان‌های دیگر برای امضای الحاقیه‌ی قرارداد", 24, input.note ?? undefined);
+      } else {
+        const { s, at } = this.contracts.chosenSlot(a.slots?.items ?? [], input.index);
+        await q.query(`update contract_addenda set slot_chosen = $2, slot_at = $3 where id = $1`, [id, input.index, at]);
+        await this.move(q, a, "in_person");
+        await this.task(q, a, c, "analyst", "addendum.in_person", "امضای حضوری الحاقیه‌ی قرارداد", 24, `${jalaliText(s.date)}، ساعت ${s.from}`);
+      }
+      await this.notifications.done(q, c.org_id, `addendum.slot:${id}`);
+      await this.log(q, req, a, input.none ? "slots_declined" : "slot_picked", { index: input.index ?? null, note: input.note ?? null });
+      return c.id as string;
+    });
+    return this.companyList(req, cid);
+  }
   /** Signed on paper by both sides (and the guarantors): the addendum is in force. */
   async inPerson(req: AppRequest, id: string, on: string) {
     const cid = await this.db.tx(async (q) => {
       const { c, a } = await this.lock(q, id);
-      this.expect(a, "signed");
+      this.expect(a, "in_person");
       if (on > tehranToday() || on < day(a.signed_at)) throw E.on();
       await closeWorkflowTasks(q, "contract", c.id, req.user!.id);
       await this.finish(q, c, a, req.user!.id, on);

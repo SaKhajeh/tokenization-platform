@@ -21,6 +21,8 @@ describe("addendum (doc 10 C25)", () => {
     expect(() => transition("a", ADDENDUM, "published", "final")).toThrow();
     expect(() => transition("a", ADDENDUM, "draft", "published")).toThrow();
     expect(ADDENDUM.declined).toEqual([]);
-    expect(transition("a", ADDENDUM, "signed", "final")).toBeDefined();
+    expect(transition("a", ADDENDUM, "signed", "final")).toBeDefined(); // no signing in person
+    for (const [x, y] of [["signed", "slot_pick"], ["slot_pick", "signed"], ["slot_pick", "in_person"], ["in_person", "final"]] as const) expect(transition("a", ADDENDUM, x, y)).toBeDefined();
+    expect(() => transition("a", ADDENDUM, "slot_pick", "final")).toThrow();
   });
 });

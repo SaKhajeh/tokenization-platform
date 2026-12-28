@@ -38,7 +38,7 @@ await cm.goto(url);
 await cm.locator(".changes .now", { hasText: "هر سه ماه گزارش پیشرفت" }).waitFor();
 await shot(cm, "230-text-3-approver");
 await cm.getByRole("button", { name: "تأیید و ارسال برای امضا" }).click();
-await cm.getByText("منتظر امضای دیجیتال شرکت").waitFor();
+await cm.getByText("منتظر تأیید شرکت با رمز پیامکی").waitFor();
 const cid = (await api(p, "GET", `/contracts?request_id=${id}`))[0].id;
 if (!JSON.stringify(await api(p, "GET", `/contracts/${cid}/preview`)).includes("هر سه ماه گزارش پیشرفت")) throw new Error("the company does not see its clause");
 

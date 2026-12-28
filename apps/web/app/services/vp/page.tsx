@@ -61,7 +61,7 @@ function LetterCard({ l, reload }: { l: Letter; reload: () => void }) {
     const next = { ...docs, [key]: id };
     await api.put(`/vp-letters/${l.id}/short`, { docs: next }); setDocs(next); setNames({ ...names, [key]: name });
   });
-  const send = useAction(async (idem) => { await stepUp("POST", `/vp-letters/${l.id}/short/submit`, {}, { idem, title: "ارسال پرونده‌ی کوتاه", summary: <span>امضای مدیران با رمز یکبارمصرف؛ امضای دیجیتال جیبیت پس از آماده‌شدن جایگزین می‌شود.</span> }); reload(); setToast("پرونده‌ی کوتاه ارسال شد"); });
+  const send = useAction(async (idem) => { await stepUp("POST", `/vp-letters/${l.id}/short/submit`, {}, { idem, title: "ارسال پرونده‌ی کوتاه", summary: <span>امضای مدیران با رمز یکبارمصرف.</span> }); reload(); setToast("پرونده‌ی کوتاه ارسال شد"); });
   const sendImp = useAction(async (idem) => { await api.post(`/vp-letters/${l.id}/improver`, imp, { idem }); reload(); setToast("بهبوددهنده ثبت شد؛ صندوق آن را بررسی می‌کند"); });
   const start = useAction(async (idem) => { const r = await api.post<{ service_request_id: string }>(`/vp-letters/${l.id}/start`, {}, { idem }); router.push(`/services/requests/${r.service_request_id}`); });
   const spec = l.mode === "specified";
@@ -141,7 +141,7 @@ function LetterCard({ l, reload }: { l: Letter; reload: () => void }) {
               ))}
               <ErrorBanner error={saveDoc.error ?? send.error} />
               {shortOpen && <>
-                <p className="t-small t-muted">{fa(done)} از {fa(VP_DOCS.length)} مدرک بارگذاری شده است. امضای مدیران با رمز یکبارمصرف تأییدکننده انجام می‌شود (امضای دیجیتال جیبیت پس از آماده‌شدن جایگزین می‌شود).{l.improver_required && !l.improver_deadline ? " با ارسال، مهلت یک‌ماهه‌ی بهبوددهنده شروع می‌شود." : ""}</p>
+                <p className="t-small t-muted">{fa(done)} از {fa(VP_DOCS.length)} مدرک بارگذاری شده است. امضای مدیران با رمز یکبارمصرف تأییدکننده انجام می‌شود.{l.improver_required && !l.improver_deadline ? " با ارسال، مهلت یک‌ماهه‌ی بهبوددهنده شروع می‌شود." : ""}</p>
                 {canSend ? <Button busy={send.busy} disabled={done < VP_DOCS.length} onClick={() => send.run()}>ارسال پرونده‌ی کوتاه</Button> : <p className="t-small t-muted">ارسال با مدیر یا تأییدکننده‌ی شرکت است.</p>}
               </>}
             </div>

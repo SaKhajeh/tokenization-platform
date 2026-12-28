@@ -3,7 +3,7 @@
 // person the new instalments are the loan's. Goes on with the contract t22 sent to the company.
 import { ADMIN, WEB, browser, page, login, shot, stepUp, DIR } from "./lib.mjs";
 import { readFileSync } from "node:fs";
-import { AN, SA, CM, FMG, FO, api, companySigns, jtext, meetInPerson, payout, staffPage } from "./contract-steps.mjs";
+import { AN, SA, CM, FMG, FO, api, companySigns, jtext, meetInPerson, workingDays, payout, staffPage } from "./contract-steps.mjs";
 
 const { M } = JSON.parse(readFileSync(`${DIR}/run.json`, "utf8"));
 const b = await browser();
@@ -96,9 +96,34 @@ await an.getByRole("button", { name: "ذخیره‌ی پیش‌نویس" }).clic
 await approve();
 await p.goto(mine);
 await stepUp(p, M, () => p.getByRole("button", { name: "امضا با رمز یکبارمصرف" }).click());
-await p.locator(".chip", { hasText: "در انتظار امضای حضوری" }).waitFor();
-await shot(p, "240-add-25-signed");
+await p.locator(".chip", { hasText: "تعیین زمان امضای حضوری" }).waitFor();
+// the time of the signing in person, as for the contract: none fits, then others, then one is picked
+const propose = async (from) => {
+  await an.goto(page1);
+  await an.getByRole("heading", { name: "پیشنهاد زمان امضای حضوری" }).waitFor();
+  const days = (await workingDays(an, from + 2)).slice(from);
+  await an.getByLabel("تاریخ ۱").fill(jtext(days[0]));
+  await an.getByLabel("تاریخ ۲").fill(jtext(days[1]));
+  if (!from) await shot(an, "240-add-25-slots");
+  await an.getByRole("button", { name: "ارسال زمان‌ها به شرکت" }).click();
+  await an.getByText(/منتظر انتخاب زمان/).waitFor();
+};
+await propose(0);
+await p.goto(`${WEB}/notifications`);
+await p.getByText("زمان امضای حضوری الحاقیه را انتخاب کنید").first().waitFor();
+await p.goto(mine);
+await p.getByRole("button", { name: "هیچ‌کدام مناسب نیست" }).click();
+await p.locator(".chip", { hasText: "تعیین زمان امضای حضوری" }).waitFor();
+await propose(1);
+await p.goto(mine);
+await p.locator(".slot-opt").first().click();
+await shot(p, "240-add-25-company-slot");
+await p.getByRole("button", { name: "ثبت این زمان" }).click();
+await p.getByText("قرار امضای حضوری").waitFor();
+await shot(p, "240-add-25-meeting");
 await an.goto(page1);
+await an.getByText("قرار امضای حضوری").waitFor();
+await shot(an, "240-add-25-staff-meeting");
 await an.getByLabel("تاریخ امضای حضوری").fill(jtext(0));
 await an.getByRole("button", { name: "ثبت امضای حضوری" }).click();
 await an.locator(".chip", { hasText: "نافذ" }).waitFor();
@@ -106,4 +131,4 @@ await shot(an, "240-add-26-final");
 const rows = (await loan()).rows.map((r) => BigInt(r.amount) / 10n);
 if (rows.join() !== [10000000n, all - 10000000n].join()) throw new Error(`the instalments are not the addendum's: ${rows}`);
 await b.close();
-console.log("T23 OK: an addendum written, returned, approved, declined, signed on both sides; its instalments are the loan's");
+console.log("T23 OK: an addendum written, returned, approved, declined, signed, a time booked for the signing in person; its instalments are the loan's");
