@@ -64,7 +64,7 @@ export const VOCAB: Record<string, Vocab> = {
     committee: ["کمیته", "info"],
     approved_with_conditions: ["تأیید مشروط", "success"],
     terms_negotiation: ["تعیین شرایط", "info"],
-    terms_signed: ["قرارداد امضا شد", "success"],
+    terms_signed: ["شرایط نهایی شد", "success"],
     handed_to_tokenisation: ["توکن‌سازی", "success"],
   },
   // doc 09 S15–S16: crowdfunding offerings and subscriptions

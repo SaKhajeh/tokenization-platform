@@ -156,7 +156,7 @@ export class OfferingsService {
       this.termsOrThrow(s.terms, BigInt(a.requested_amount), tehranToday());
       await q.query(`update series set terms_hash = $2, submitted_by = $3, submitted_at = now() where id = $1`, [id, termsHash({ series_code: s.series_code, ...s.terms }), req.user!.id]);
       await this.moveSeries(q, s, "terms_signed", req.user!.id);
-      if (a.status === "terms_negotiation") await this.apps.move(q, a, "terms_signed", req.user!.id, "financing contract signed; terms sent for publication", { series_id: id });
+      if (a.status === "terms_negotiation") await this.apps.move(q, a, "terms_signed", req.user!.id, "terms settled and sent for publication", { series_id: id });
       await closeWorkflowTasks(q, "series", id, req.user!.id);
       await staffTask(q, { title: `انتشار فرصت ${s.series_code}`, linkedType: "series", linkedId: id, role: "fund_manager", key: "series.publish", dueInHours: 48 });
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.submitted", entityType: "series", entityId: id });
