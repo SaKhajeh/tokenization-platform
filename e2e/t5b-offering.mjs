@@ -22,6 +22,8 @@ await tok.getByLabel("سود سالانه‌ی سرمایه‌گذار (٪)").fi
 await tok.getByLabel("نرخ سالانه‌ی شرکت (٪)").fill("27");
 await tok.getByLabel("حداکثر خرید هر شرکت (واحد، اختیاری)").fill("1000");
 await tok.getByLabel("اگر هدف کامل نشود").selectOption("keep_raised"); // t11 closes it early and issues what was raised
+for (const s of ["ارزیابی اعتباری شرکت", "برگزاری پذیره‌نویسی", "دریافت، نگهداری"]) await tok.locator(".check", { hasText: s }).locator("input").check();
+await tok.getByText(/درآمد صندوق با جمع‌شدن کل هدف/).waitFor();
 await shot(tok, "44-admin-terms");
 await tok.getByRole("button", { name: "ثبت پیش‌نویس شرایط" }).click();
 await tok.waitForURL(/\/series\/[0-9a-f-]{36}$/);

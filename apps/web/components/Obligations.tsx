@@ -31,7 +31,7 @@ export function Obligations() {
         return (
           <Card key={o.series_code} title={`بازپرداخت ${o.title}`} action={<Chip tone={st[1] as any}>{st[0]}</Chip>}>
             <KV rows={[
-              ["مبلغ تأمین‌شده", toman(o.issued_amount)], ["نرخ سالانه", ratePct(o.applicant_rate)], ["سررسید", jdate(o.maturity_date)],
+              ["مبلغ تأمین‌شده", toman(o.issued_amount)], ["نرخ سالانه", ratePct(o.applicant_rate)], ...(o.fund_income !== "0" ? [["از این بدهی، بابت خدمات صندوق", toman(o.fund_income)] as [string, string]] : []), ["سررسید", jdate(o.maturity_date)],
               ["بدهی در سررسید (اصل و سود)", toman(o.due)], ["پرداخت‌شده", toman(o.repaid)], ["مانده", toman(o.remaining)],
               ["واریز وجوه به شرکت", o.disbursement ? `${DISB_FA[o.disbursement.status]?.[0] ?? o.disbursement.status} — ${toman(o.disbursement.amount)}` : "پس از تأیید صندوق"],
             ]} />

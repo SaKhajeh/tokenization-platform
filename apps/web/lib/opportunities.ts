@@ -4,7 +4,7 @@ export interface Opportunity {
   face_value_per_unit: string; target_amount: string; min_amount: string | null; under_subscription_rule: "all_or_nothing" | "keep_raised";
   investor_rate: string; duration_days: number; subscription_open_on: string; subscription_close_on: string; close_on_target: boolean;
   min_units_per_org: number; max_units_per_org: number | null; total_units: string; remaining_units: string; raised_amount: string;
-  expected_return_per_unit: string; expected_maturity: string; terms_hash: string; window_open: boolean; own: boolean; my_units?: string | null;
+  expected_return_per_unit: string; expected_maturity: string; terms_hash: string; fund_income: { per_unit: string; total: string; percent: string; services: string[] }; investors_first: boolean; investor_text: { p: string; bold?: boolean; center?: boolean }[] | null; window_open: boolean; own: boolean; my_units?: string | null;
   subscriptions?: Subscription[];
 }
 export interface Subscription {
@@ -24,7 +24,7 @@ export const SUB_FA: Record<string, [string, string]> = {
 export const ratePct = (r: string | undefined) => (r ? `${(Number(r) * 100).toLocaleString("fa-IR", { maximumFractionDigits: 2 })}٪` : "—");
 
 /** doc 09 S17–S20 */
-export interface Obligation { series_code: string; title: string; status: string; issue_date: string | null; maturity_date: string | null; issued_amount: string; due: string; repaid: string; remaining: string; applicant_rate: string; disbursement: { status: string; amount: string; completed_at: string | null } | null }
+export interface Obligation { series_code: string; title: string; status: string; issue_date: string | null; maturity_date: string | null; issued_amount: string; due: string; repaid: string; remaining: string; applicant_rate: string; fund_income: string; disbursement: { status: string; amount: string; completed_at: string | null } | null }
 export interface Portfolio {
   holdings: { series_code: string; title: string; status: string; units: string; maturity_date: string | null; investor_rate: string; expected_payout: string | null }[];
   minting: { series_code: string; units: string }[];

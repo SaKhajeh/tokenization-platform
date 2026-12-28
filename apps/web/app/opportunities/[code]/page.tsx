@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, KV, Progress, TextInput, fa, jdate, latin, toman, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, ContractText, KV, Progress, TextInput, fa, jdate, latin, toman, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { SERIES_FA, SUB_FA, ratePct, type Opportunity, type Quote } from "@/lib/opportunities";
@@ -25,6 +25,7 @@ export default function OpportunityPage() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [okTerms, setOkTerms] = useState(false);
   const [okRisk, setOkRisk] = useState(false);
+  const [okFund, setOkFund] = useState(false);
   const u = latin(units).replace(/[^\d]/g, "");
   useEffect(() => {
     if (!u || u === "0") { setQuote(null); return; }
@@ -32,8 +33,8 @@ export default function OpportunityPage() {
     return () => clearTimeout(h);
   }, [u, code]);
   const subscribe = useAction(async (idem) => {
-    await api.post("/subscriptions", { series_code: code, units: u, terms_hash: d!.terms_hash, accept_terms: okTerms, accept_risk: okRisk }, { idem });
-    setUnits(""); setOkTerms(false); setOkRisk(false); o.reload();
+    await api.post("/subscriptions", { series_code: code, units: u, terms_hash: d!.terms_hash, accept_terms: okTerms, accept_risk: okRisk, accept_fund_income: okFund }, { idem });
+    setUnits(""); setOkTerms(false); setOkRisk(false); setOkFund(false); o.reload();
   });
   const approve = useAction(async (idem, id: string, amount: string) => {
     await stepUp("POST", `/subscriptions/${id}/approve`, {}, { idem, title: "تأیید پذیره‌نویسی", summary: <span>{d!.title} — {toman(amount)}</span> });
@@ -75,6 +76,17 @@ export default function OpportunityPage() {
           <p className="t-small t-muted">سود و اصل در سررسید یک‌جا پرداخت می‌شود. سرمایه‌گذاری ریسک دارد؛ بازپرداخت به عملکرد طرح بستگی دارد.</p>
         </Card>
 
+        {d.fund_income.per_unit !== "0" && (
+          <Card title="درآمد صندوق">
+            <p>شرکت افزون بر سهم سرمایه‌گذاران، بابت خدمات زیر به صندوق پرداخت می‌کند:</p>
+            {d.fund_income.services.length > 0 && <ul style={{ listStyle: "disc", paddingInlineStart: 20 }}>{d.fund_income.services.map((s) => <li key={s}>{s}</li>)}</ul>}
+            <KV rows={[["با جمع‌شدن کل هدف", `${toman(d.fund_income.total)} (${fa(d.fund_income.percent).replace(".", "٫")}٪ مبلغ، برای کل مدت)`]]} />
+            <p className="t-small t-muted">سود اعلام‌شده به شما پس از در نظر گرفتن این مبلغ است.{d.investors_first && " بازپرداخت شرکت اول به سرمایه‌گذاران می‌رسد و سپس به صندوق."}</p>
+          </Card>
+        )}
+
+        {d.investor_text && <details className="faq card" style={{ padding: 16 }}><summary>متن کامل شرایط پذیره‌نویسی</summary><ContractText blocks={d.investor_text.map((b) => ({ ...b, p: [{ text: b.p }] }))} /></details>}
+
         {d.own && <Banner tone="info">این طرح شرکت شماست؛ مبلغ جمع‌شده را می‌بینید و نمی‌توانید در آن سرمایه‌گذاری کنید.</Banner>}
 
         {d.subscriptions && d.subscriptions.length > 0 && (
@@ -102,9 +114,10 @@ export default function OpportunityPage() {
                   <KV rows={[["مبلغ", toman(quote.amount)], ["سود پیش‌بینی‌شده تا سررسید", toman(quote.expected_return)], ["موجودی قابل استفاده", toman(quote.available)]]} />
                 )}
                 {quote && quote.reasons.length > 0 && <Banner tone={blocking.length ? "danger" : "warning"}>{quote.reasons.join(" ")}{!blocking.length && <> می‌توانید ثبت کنید و پیش از تأیید <Link href="/wallet">کیف پول را شارژ کنید</Link>.</>}</Banner>}
-                <Check checked={okTerms} onValue={setOkTerms}>شرایط این فرصت را خواندم و می‌پذیرم.</Check>
+                <Check checked={okTerms} onValue={setOkTerms}>شرایط این فرصت و متن کامل شرایط پذیره‌نویسی را خواندم و می‌پذیرم و به صندوق وکالت می‌دهم از طرف من عمل کند.</Check>
                 <Check checked={okRisk} onValue={setOkRisk}>می‌دانم سرمایه‌گذاری ریسک دارد و بازپرداخت به عملکرد طرح بستگی دارد.</Check>
-                <div><Button onClick={() => subscribe.run()} busy={subscribe.busy} disabled={!quote || blocking.length > 0 || !okTerms || !okRisk}>ثبت پذیره‌نویسی</Button></div>
+                <Check checked={okFund} onValue={setOkFund}>از درآمد صندوق در این طرح آگاهم و آن را می‌پذیرم.</Check>
+                <div><Button onClick={() => subscribe.run()} busy={subscribe.busy} disabled={!quote || blocking.length > 0 || !okTerms || !okRisk || !okFund}>ثبت پذیره‌نویسی</Button></div>
               </div>
             )}
           </Card>

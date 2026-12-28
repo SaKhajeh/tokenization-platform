@@ -13,7 +13,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   SERIES, SUBSCRIPTION, transition, checkSubscription, decideClose, termsHash, validateOfferingTerms, totalUnits, expectedReturnPerUnit,
-  expectedMaturity, windowOpen, jalaliYearOf, SUBSCRIPTION_ERROR_FA, type OfferingTerms, type SeriesStatus, type SubscriptionStatus,
+  expectedMaturity, windowOpen, fundIncome, investorTerms, FUND_SERVICES, jalaliYearOf, SUBSCRIPTION_ERROR_FA, type OfferingTerms, type SeriesStatus, type SubscriptionStatus,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -34,7 +34,7 @@ const err = {
   makerChecker: () => new ApiError(403, "MAKER_CHECKER", "The approver must be someone other than the preparer (unless single-user mode)", "تأییدکننده باید فردی غیر از تهیه‌کننده باشد (مگر در حالت تک‌کاربره)."),
   subscription: (errors: string[]) => new ApiError(422, "SUBSCRIPTION_NOT_ALLOWED", errors.join(", "), errors.map((e) => SUBSCRIPTION_ERROR_FA[e] ?? e).join(" "), { errors }),
   live: () => new ApiError(409, "SUBSCRIPTION_EXISTS", "This organisation already has a live subscription in this offering", "در این فرصت یک پذیره‌نویسی فعال دارید؛ برای تغییر، آن را لغو و دوباره ثبت کنید."),
-  consents: () => new ApiError(422, "CONSENTS_MISSING", "Accept the offering terms and the risk statement", "شرایط فرصت و بیانیه‌ی ریسک را بپذیرید."),
+  consents: () => new ApiError(422, "CONSENTS_MISSING", "Accept the terms, the risk statement and the fund's income", "شرایط پذیره‌نویسی، ریسک و درآمد صندوق را بپذیرید."),
   termsChanged: () => new ApiError(409, "TERMS_CHANGED", "The offering terms changed; review and subscribe again", "شرایط فرصت تغییر کرده است؛ دوباره بررسی و ثبت کنید."),
 };
 
@@ -48,6 +48,8 @@ const pub = (s: any, raised: bigint) => {
     close_on_target: t.close_on_target, min_units_per_org: t.min_units_per_org, max_units_per_org: t.max_units_per_org,
     total_units: units.toString(), remaining_units: (units - sold).toString(), raised_amount: raised.toString(),
     expected_return_per_unit: expectedReturnPerUnit(t).toString(), expected_maturity: expectedMaturity(t), terms_hash: s.terms_hash,
+    fund_income: { ...Object.fromEntries(Object.entries(fundIncome(t)).map(([k, v]) => [k, String(v)])), services: (t.fund_services ?? []).map((k) => FUND_SERVICES[k]) },
+    investors_first: t.repayment_order === "investors_first", investor_text: s.investor_text,
     window_open: s.status === "subscription_open" && windowOpen(t, tehranToday()), published_at: s.published_at, closed_at: s.closed_at,
   };
 };
@@ -121,6 +123,7 @@ export class OfferingsService {
     return this.db.tx(async (q) => {
       const a = await this.apps.load(q, applicationId, undefined, true);
       if (a.status !== "approved" && a.status !== "approved_with_conditions") throw err.state("Preparing the offering", a.status);
+      input.terms = { ...input.terms, repayment_order: "investors_first" };
       this.termsOrThrow(input.terms, BigInt(a.requested_amount));
       const id = uuidv7();
       const n = Number((await q.query(`select nextval('series_code_seq') as n`)).rows[0].n);
@@ -141,6 +144,7 @@ export class OfferingsService {
       const s = await this.lockSeries(q, id);
       if (s.status !== "draft") throw err.state("Editing the terms", s.status);
       const a = await this.apps.load(q, s.application_id);
+      input.terms = { ...input.terms, repayment_order: "investors_first" };
       this.termsOrThrow(input.terms, BigInt(a.requested_amount));
       await q.query(`update series set title = $2, summary = $3, terms = $4, prepared_by = $5, updated_at = now() where id = $1`, [id, input.title, input.summary, JSON.stringify(input.terms), req.user!.id]);
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.updated", entityType: "series", entityId: id, after: { terms: input.terms } });
@@ -154,7 +158,10 @@ export class OfferingsService {
       const s = await this.lockSeries(q, id);
       const a = await this.apps.load(q, s.application_id, undefined, true);
       this.termsOrThrow(s.terms, BigInt(a.requested_amount), tehranToday());
-      await q.query(`update series set terms_hash = $2, submitted_by = $3, submitted_at = now() where id = $1`, [id, termsHash({ series_code: s.series_code, ...s.terms }), req.user!.id]);
+      // what investors will accept, word for word; the hash covers it
+      const names = (await q.query(`select (select legal_name from orgs where id = $1) as company, (select legal_name from orgs where org_kind = 'fund' limit 1) as fund`, [s.applicant_org_id])).rows[0];
+      const text = investorTerms({ code: s.series_code, title: s.title, company: names.company, fund: names.fund ?? "صندوق پژوهش و فناوری", terms: s.terms });
+      await q.query(`update series set terms_hash = $2, submitted_by = $3, submitted_at = now(), investor_text = $4 where id = $1`, [id, termsHash({ series_code: s.series_code, ...s.terms, investor_text: text }), req.user!.id, JSON.stringify(text)]);
       await this.moveSeries(q, s, "terms_signed", req.user!.id);
       if (a.status === "terms_negotiation") await this.apps.move(q, a, "terms_signed", req.user!.id, "terms settled and sent for publication", { series_id: id });
       await closeWorkflowTasks(q, "series", id, req.user!.id);
@@ -277,7 +284,8 @@ export class OfferingsService {
     const events = (await q.query(`select from_status, to_status, actor_id, note, at from series_events where series_id = $1 order by at, id`, [id])).rows;
     return {
       id: s.id, series_code: s.series_code, application_id: s.application_id, application_no: s.application_no, application_status: s.application_status, requested_amount: String(s.requested_amount),
-      applicant_org_id: s.applicant_org_id, legal_name: s.legal_name, status: s.status, title: s.title, summary: s.summary, terms: s.terms, terms_hash: s.terms_hash,
+      applicant_org_id: s.applicant_org_id, legal_name: s.legal_name, status: s.status, title: s.title, summary: s.summary, terms: s.terms, terms_hash: s.terms_hash, investor_text: s.investor_text,
+      fund_income: Object.fromEntries(Object.entries(fundIncome(s.terms)).map(([k, v]) => [k, String(v)])),
       prepared_by: s.prepared_by, submitted_by: s.submitted_by, published_by: s.published_by, published_at: s.published_at, closed_at: s.closed_at, close_result: s.close_result, cancel_reason: s.cancel_reason,
       raised_amount: raised.toString(), applicant_rate: s.terms.applicant_rate,
       subscriptions: subs.map((x: any) => ({ id: x.id, org_id: x.org_id, legal_name: x.legal_name, units: String(x.units), amount: String(x.amount), status: x.status, reserved_at: x.reserved_at })),
@@ -338,8 +346,8 @@ export class OfferingsService {
   }
 
   /** A preparer asks; nothing is reserved until an approver confirms. */
-  async subscribe(req: AppRequest, input: { series_code: string; units: bigint; terms_hash: string; accept_terms: boolean; accept_risk: boolean }) {
-    if (!input.accept_terms || !input.accept_risk) throw err.consents();
+  async subscribe(req: AppRequest, input: { series_code: string; units: bigint; terms_hash: string; accept_terms: boolean; accept_risk: boolean; accept_fund_income: boolean }) {
+    if (!input.accept_terms || !input.accept_risk || !input.accept_fund_income) throw err.consents();
     return this.db.tx(async (q) => {
       const s = await this.seriesByCode(q, input.series_code, true);
       if (s.terms_hash !== input.terms_hash) throw err.termsChanged();

@@ -110,7 +110,7 @@ export class IssuanceService {
       const maturity = addDays(issueDate, t.duration_days);
       const row = buildSpreadSchedule({ faceValuePerUnit: BigInt(t.face_value_per_unit), applicantRate: t.applicant_rate, investorRate: t.investor_rate, rateBasis: "annual", issueDate, maturityDate: maturity })[0];
       const policy = await this.pricing.policy(q);
-      const order: WaterfallOrder = policy?.waterfall_order ?? "fund_first";
+      const order: WaterfallOrder = t.repayment_order ?? policy?.waterfall_order ?? "fund_first"; // what the investors accepted
       const units = subs.reduce((a: bigint, x: any) => a + BigInt(x.units), 0n);
       const amount = subs.reduce((a: bigint, x: any) => a + BigInt(x.amount), 0n);
       const hash = keccak256(toUtf8Bytes(`tp-series:${s.series_code}`));
@@ -305,7 +305,7 @@ export class IssuanceService {
     const disb = (await q.query(`select status, amount, completed_at from disbursements where series_id = $1 order by created_at desc limit 1`, [seriesId])).rows[0] ?? null;
     return {
       series_code: s.series_code, title: s.title, status: s.status, issue_date: s.issue_date ? String(s.issue_date).slice(0, 10) : null, maturity_date: s.maturity_date ? isoOf(s.maturity_date) : null,
-      issued_amount: String(s.issued_amount), due: due.toString(), repaid: repaid.toString(), remaining: (due - repaid).toString(), applicant_rate: s.terms.applicant_rate,
+      issued_amount: String(s.issued_amount), due: due.toString(), repaid: repaid.toString(), remaining: (due - repaid).toString(), applicant_rate: s.terms.applicant_rate, fund_income: (BigInt(s.spread_per_unit ?? 0) * BigInt(s.issued_units ?? 0)).toString(),
       disbursement: disb ? { status: disb.status, amount: String(disb.amount), completed_at: disb.completed_at } : null,
     };
   }

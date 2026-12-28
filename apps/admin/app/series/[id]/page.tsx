@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, KV, Progress, Status, TextArea, fa, jdate, jdatetime, toman } from "@tp/ui";
+import { Banner, Button, Card, ContractText, KV, Progress, Status, TextArea, fa, jdate, jdatetime, toman } from "@tp/ui";
+import { FUND_SERVICES } from "@tp/domain/offerings";
 import { Shell } from "@/components/Shell";
 import { SeriesTermsForm, type SeriesBody, type Terms } from "@/components/SeriesTermsForm";
 import { useStaff } from "@/lib/me";
@@ -11,7 +12,7 @@ import { IssuancePanel, type Issuance } from "@/components/IssuancePanel";
 
 interface Detail {
   id: string; series_code: string; application_id: string; application_no: string; application_status: string; requested_amount: string; legal_name: string; status: string;
-  title: string; summary: string; terms: Terms; terms_hash: string | null; prepared_by: string; submitted_by: string | null; published_at: string | null; closed_at: string | null;
+  title: string; summary: string; terms: Terms; terms_hash: string | null; investor_text: { p: string; bold?: boolean; center?: boolean }[] | null; fund_income: { total: string; percent: string }; prepared_by: string; submitted_by: string | null; published_at: string | null; closed_at: string | null;
   close_result: { action: string; reason?: string; issued_units?: string; fully_funded?: boolean } | null; cancel_reason: string | null; raised_amount: string;
   subscriptions: { id: string; legal_name: string; units: string; amount: string; status: string; reserved_at: string | null }[];
   events: { from_status: string | null; to_status: string; note: string | null; at: string }[];
@@ -48,12 +49,13 @@ export default function SeriesPage() {
                 <KV rows={[
                   ["درخواست", <Link key="a" href={`/applications/${s.application_id}`}>{s.application_no}</Link>], ["مبلغ مصوب", toman(s.requested_amount)],
                   ["مبلغ هدف", toman(s.terms.target_amount)], ["قیمت هر واحد", toman(s.terms.face_value_per_unit)],
-                  ["سود سرمایه‌گذار / نرخ شرکت", `${pct(s.terms.investor_rate)} / ${pct(s.terms.applicant_rate)}`], ["مدت", `${fa(s.terms.duration_days)} روز`],
+                  ["سود سرمایه‌گذار / نرخ شرکت", `${pct(s.terms.investor_rate)} / ${pct(s.terms.applicant_rate)}`], ["درآمد صندوق", `${toman(s.fund_income.total)} (${fa(s.fund_income.percent).replace(".", "٫")}٪ مبلغ هدف)`], ["بابت", (s.terms.fund_services ?? []).map((k) => FUND_SERVICES[k]).join("، ") || "مشخص نشده"], ["مدت", `${fa(s.terms.duration_days)} روز`],
                   ["پذیره‌نویسی", `${jdate(s.terms.subscription_open_on)} تا ${jdate(s.terms.subscription_close_on)}`],
                   ["خرید هر شرکت", `${fa(s.terms.min_units_per_org)} تا ${s.terms.max_units_per_org ? fa(s.terms.max_units_per_org) : "بدون سقف"} واحد`],
                   ["قاعده", s.terms.under_subscription_rule === "all_or_nothing" ? "همه یا هیچ" : `انتشار با مبلغ جمع‌شده${s.terms.min_amount ? ` (حداقل ${toman(s.terms.min_amount)})` : ""}`],
                   ...(s.terms_hash ? [["چکیده‌ی شرایط", <span key="h" className="ltr t-small">{s.terms_hash.slice(0, 18)}…</span>] as [string, any]] : []),
                 ]} />
+                {s.investor_text && <details className="faq"><summary>شرایط پذیره‌نویسی (متنی که سرمایه‌گذار می‌پذیرد)</summary><ContractText blocks={s.investor_text.map((b) => ({ ...b, p: [{ text: b.p }] }))} /></details>}
               </Card>
               <Card title="پذیره‌نویسی‌ها">
                 <Progress value={Number(BigInt(s.raised_amount) / 10n)} max={Number(BigInt(s.terms.target_amount) / 10n)} />
@@ -81,6 +83,7 @@ export default function SeriesPage() {
                 <Card highlight title="انتشار">
                   {self ? <Banner tone="warning">شرایط را خودتان تهیه یا ارسال کرده‌اید؛ انتشار با مدیرعامل دیگری است.</Banner> : (
                     <div className="stack">
+                      <Banner tone="warning">پیش از انتشار، مطمئن شوید قرارداد شرکت همین مبلغ و خدمات صندوق را نوشته و شرکت آن را پذیرفته است.</Banner>
                       <Button busy={act.busy} onClick={() => act.run("publish")}>انتشار برای پذیره‌نویسی</Button>
                       <TextArea label="یادداشت بازگشت" value={note} onValue={setNote} rows={2} />
                       <Button variant="outline" busy={act.busy} disabled={note.trim().length < 5} onClick={() => act.run("return")}>بازگشت به کارشناس</Button>

@@ -65,7 +65,7 @@ async function published(n: number, amount: bigint, terms: Record<string, unknow
   const s = (await t.http.post(`${V}/admin/applications/${app.id}/series`).set(tok.auth).set(idem()).send({
     title: "حسگرهای صنعتی", summary: "تأمین مالی خرید تجهیزات خط تولید حسگرهای صنعتی؛ بازپرداخت از قرارداد فروش.",
     terms: { face_value_per_unit: "10000000", target_amount: amount.toString(), min_amount: null, under_subscription_rule: "all_or_nothing", investor_rate: "0.24", applicant_rate: "0.27",
-      duration_days: 365, subscription_open_on: today(), subscription_close_on: plus(today(), 20), close_on_target: true, min_units_per_org: 1, max_units_per_org: null, ...terms },
+      duration_days: 365, subscription_open_on: today(), subscription_close_on: plus(today(), 20), close_on_target: true, min_units_per_org: 1, max_units_per_org: null, fund_services: ["assessment", "collateral"], ...terms },
   }).expect(201)).body;
   await t.http.post(`${V}/admin/series/${s.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
   await finalContract(t, s.id);
@@ -74,7 +74,7 @@ async function published(n: number, amount: bigint, terms: Record<string, unknow
 }
 async function buy(x: any, code: string, units: string) {
   const o = (await t.http.get(`${V}/opportunities/${code}`).set(x.admin.auth).set(x.org).expect(200)).body;
-  const sub = (await t.http.post(`${V}/subscriptions`).set(x.admin.auth).set(x.org).set(idem()).send({ series_code: code, units, terms_hash: o.terms_hash, accept_terms: true, accept_risk: true }).expect(201)).body;
+  const sub = (await t.http.post(`${V}/subscriptions`).set(x.admin.auth).set(x.org).set(idem()).send({ series_code: code, units, terms_hash: o.terms_hash, accept_terms: true, accept_risk: true, accept_fund_income: true }).expect(201)).body;
   const r = await signed(x.admin, x.org, "POST", `${V}/subscriptions/${sub.id}/approve`, {});
   expect(r.status, JSON.stringify(r.body)).toBe(200);
 }
@@ -184,17 +184,17 @@ describe("issuance, disbursement, repayment and payouts (doc 09 S17–S20)", () 
     await t.db.query(`update series set maturity_date = $2 where id = $1`, [s.id, today()]);
     await iss().maturityJob();
     await t.http.post(`${V}/admin/series/${s.id}/default`).set(fm.auth).set(idem()).send({ reason: "شرکت در سررسید بدهی را کامل نپرداخت" }).expect(200);
-    // first recovery run (fund_first): the spread first, the rest to holders; tokens stay
+    // first recovery run: the investors first, whatever the rate policy says; the fund waits; tokens stay
     const r1 = (await t.http.post(`${V}/admin/series/${s.id}/payout-runs`).set(fin.auth).set(idem()).send({}).expect(201)).body;
-    expect(r1).toMatchObject({ kind: "default_distribution", final: false, to_fund: spread.toString() });
-    expect(BigInt(r1.to_investors)).toBe(((1n * B - spread) / 200n) * 200n);
+    expect(r1).toMatchObject({ kind: "default_distribution", final: false, to_fund: "0" });
+    expect(BigInt(r1.to_investors)).toBe(1n * B);
     await t.http.post(`${V}/admin/payout-runs/${r1.id}/approve`).set(fm.auth).set(idem()).send({}).expect(200);
     await outbox();
     expect((await detail(s.id)).status).toBe("defaulted");
     // the guarantees are called; the company pays the rest; a final run completes and burns
     expect((await signed(p.admin, p.org, "POST", path, { amount: (due - 1n * B).toString() })).status).toBe(200);
     const r2 = (await t.http.post(`${V}/admin/series/${s.id}/payout-runs`).set(fin.auth).set(idem()).send({ final: true }).expect(201)).body;
-    expect(r2.to_fund).toBe("0");
+    expect(r2.to_fund).toBe(spread.toString());
     expect(BigInt(r1.to_investors) + BigInt(r2.to_investors)).toBe(per * 200n);
     await t.http.post(`${V}/admin/payout-runs/${r2.id}/approve`).set(fm.auth).set(idem()).send({}).expect(200);
     await outbox();
