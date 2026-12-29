@@ -10,8 +10,8 @@ interface Row { id: string; application_no: string; status: string; requested_am
 const F: [string, string, string[]][] = [
   ["screening", "غربالگری", ["submitted", "resubmitted", "screening"]], ["limit", "بررسی حد", ["credit_assessment"]],
   ["waiting", "نزد متقاضی", ["returned", "awaiting_payment"]], ["dd", "کمیته", ["due_diligence", "committee"]],
-  ["offer", "شرایط و انتشار", ["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation"]],
-  ["closed", "بسته", ["rejected", "withdrawn", "expired"]],
+  ["offer", "شرایط و انتشار", ["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation", "offering_failed"]],
+  ["closed", "بسته", ["rejected", "withdrawn", "expired", "closed"]],
 ];
 
 /** S-10: applications pipeline by stage. */

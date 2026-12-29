@@ -87,7 +87,7 @@ describe("worksheets and their review (doc 09 S21–S24)", () => {
     const view = (await t.http.get(`${V}/service-requests/${a.id}/worksheet`).set(a.admin.auth).set(a.org).expect(200)).body;
     expect(view.status).toBe("contract_draft"); // doc 10 C4: the contract tail follows the committee
     expect(view.outcome.committee).toMatchObject({ decision: "approve", collateral: ["چک به مبلغ ضمانت‌نامه", "سفته"], commitments: ["تحویل اصل قرارداد", "پرداخت ودیعه پیش از صدور"] });
-    expect(JSON.stringify(view)).not.toContain("0.7"); // no coefficients for the company
+    expect(JSON.stringify(view)).not.toMatch(/"r[ae]":|[^\d:]0\.7/); // no coefficients for the company
     expect((await t.db.query(`select amount_rials::text as a from limit_usages where source_type = 'service_request' and source_id = $1 and active`, [a.id])).rows[0].a).toBe(String(BigInt(B(1)) - 1_000_000_000n));
     const cs = (await t.http.get(`${V}/admin/service-requests/${a.id}/contracts`).set(an.auth).expect(200)).body.contracts;
     expect(cs.map((c: any) => c.template)).toEqual(["gs"]);

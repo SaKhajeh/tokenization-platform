@@ -182,28 +182,28 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
   visit: ["predefense", "committee", "rejected"],
   predefense: ["committee", "returned", "rejected"],
   committee: ["innov", "contract_draft", "debt_rate", "commitments", "rejected"],
-  innov: ["contract_draft", "commitments", "rejected"],
+  innov: ["contract_draft", "commitments", "rejected", "cancelled"],
   commitments: ["contract", "cancelled"],
   contract: ["completed"],
   // debt purchase (doc 10 C9)
   debt_scoring: ["committee", "rejected", "cancelled"],
-  debt_rate: ["cheques"],
+  debt_rate: ["cheques", "cancelled"],
   cheques: ["cheque_review", "cancelled"],
-  cheque_review: ["cheques", "contract_draft", "rejected"],
+  cheque_review: ["cheques", "contract_draft", "rejected", "cancelled"],
   // the contract tail (doc 10 C4, C7, C8, C6, C10, C11)
   contract_draft: ["contract_review", "cancelled"],
-  contract_review: ["contract_draft", "signing"],
-  signing: ["slots"],
-  slots: ["slot_pick"],
-  slot_pick: ["in_person", "slots"],
-  in_person: ["activation", "payout", "deposit", "completed"],
-  activation: ["payout", "deposit", "completed"],
-  payout: ["stages", "completed"],
+  contract_review: ["contract_draft", "signing", "cancelled"],
+  signing: ["slots", "cancelled"],
+  slots: ["slot_pick", "cancelled"],
+  slot_pick: ["in_person", "slots", "cancelled"],
+  in_person: ["activation", "payout", "deposit", "completed", "cancelled"],
+  activation: ["payout", "deposit", "completed", "cancelled"],
+  payout: ["stages", "completed", "cancelled"],
   stages: ["stage_review", "completed"],
   stage_review: ["stage_approval", "stages", "completed"],
   stage_approval: ["payout", "stage_review", "completed"],
-  deposit: ["issue"],
-  issue: ["completed"],
+  deposit: ["issue", "cancelled"],
+  issue: ["completed", "cancelled"],
   fw_check: ["deposit", "rejected", "cancelled"],
   completed: [],
   rejected: [],
@@ -213,6 +213,10 @@ export const SERVICE_REQUEST: Machine<ServiceRequestStatus> = {
 export const REVIEW_STAGES: ServiceRequestStatus[] = ["submitted", "screening", "limitcheck", "visit", "predefense", "committee", "innov", "commitments", "contract"];
 export const DEBT_STAGES: ServiceRequestStatus[] = ["debt_scoring", "committee", "debt_rate", "cheques", "cheque_review"];
 export const CONTRACT_STAGES: ServiceRequestStatus[] = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "stage_approval", "deposit", "issue"];
+/** Doc 10 C27: the company may decline until it signs the contract; not while the fund is reviewing. */
+export const COMPANY_MAY_END: readonly ServiceRequestStatus[] = ["worksheet", "returned", "innov", "debt_rate", "cheques", "cheque_review", "contract_draft", "contract_review", "signing", "fw_check"];
+/** The fund may end it (one proposes, another approves) from the committee to the first payment. */
+export const FUND_MAY_END: readonly ServiceRequestStatus[] = ["innov", "debt_rate", "cheques", "cheque_review", "contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "deposit", "issue"];
 /** Statuses in which a request still counts as live for "one request per service" (doc 09 S21). */
 export const NOT_LIVE: ServiceRequestStatus[] = ["contract", "completed", "rejected", "cancelled", ...CONTRACT_STAGES];
 export const LIVE_UNTIL_CONTRACT = (s: ServiceRequestStatus) => !NOT_LIVE.includes(s);

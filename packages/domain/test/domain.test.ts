@@ -116,7 +116,7 @@ describe("state machines", () => {
   it("terminal states have no exits", () => {
     expect(terminalStates(SERIES).sort()).toEqual(["cancelled", "closed"]);
     expect(terminalStates(SUBSCRIPTION).sort()).toEqual(["allocated", "cancelled", "released"]);
-    expect(terminalStates(APPLICATION).sort()).toEqual(["expired", "handed_to_tokenisation", "rejected", "withdrawn"]);
+    expect(terminalStates(APPLICATION).sort()).toEqual(["closed", "expired", "rejected", "withdrawn"]);
     expect(terminalStates(WITHDRAWAL).sort()).toEqual(["cancelled", "failed", "reverted"]); // completed → reverted if the bank returns it
     expect(terminalStates(KYB)).toEqual([]);
   });

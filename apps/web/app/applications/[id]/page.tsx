@@ -13,7 +13,7 @@ import { useMe } from "@/lib/me";
 
 interface App { id: string; application_no: string | null; status: string; investment_type: string; service_type?: string; collateral?: string; requested_amount: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number; proposed_rule: string; use_of_funds: string; repayment_source: string; proposed_guarantees: { type: string; description: string }[]; prepared_by: string | null; submitted_at: string | null; created_at: string; assessment_invoice_id: string | null; document_ids?: string[]; screening: { outcome: string; comment: string | null } | null; applicant_tasks: { id: string; title: string; description: string | null; status: string }[] }
 const STAGES = ["ارسال", "غربالگری", "پرداخت کارمزد", "بررسی حد اعتباری", "بررسی دقیق و کمیته", "شرایط نهایی و قرارداد", "توکن‌سازی و پذیره‌نویسی"];
-const stage = (s: string) => ({ draft: 0, submitted: 1, resubmitted: 1, screening: 1, returned: 1, awaiting_payment: 2, credit_assessment: 3, due_diligence: 4, committee: 4, approved: 5, approved_with_conditions: 5, terms_negotiation: 5, terms_signed: 6, handed_to_tokenisation: 6 } as Record<string, number>)[s] ?? 0;
+const stage = (s: string) => ({ draft: 0, submitted: 1, resubmitted: 1, screening: 1, returned: 1, awaiting_payment: 2, credit_assessment: 3, due_diligence: 4, committee: 4, approved: 5, approved_with_conditions: 5, terms_negotiation: 5, terms_signed: 6, handed_to_tokenisation: 6, offering_failed: 5, closed: 5 } as Record<string, number>)[s] ?? 0;
 
 /** A-44: application tracker and the preparer → approver submission (FR-APP-2). */
 export default function ApplicationPage() {
@@ -48,12 +48,14 @@ export default function ApplicationPage() {
         <ErrorBanner error={q.error} />
         {a && (
           <div className="grid-2" style={{ alignItems: "start" }}>
-            <Card><Tracker steps={STAGES} current={stage(a.status)} /></Card>
+            <Card><Tracker steps={a.status === "closed" ? [...STAGES.slice(0, 5), "پایان بدون تأمین مالی"] : STAGES} current={stage(a.status)} /></Card>
             <div className="stack">
+              {a.status === "offering_failed" && <Banner tone="warning">فرصت شما بدون تأمین مالی بسته شد. صندوق درباره‌ی فرصت تازه یا پایان درخواست تصمیم می‌گیرد؛ کاری از سوی شما لازم نیست.</Banner>}
+              {a.status === "closed" && <Banner tone="neutral">این درخواست بدون تأمین مالی پایان یافت و حد اعتباری شما آزاد شد.</Banner>}
               <Repayments requestId={a.id} />
               <Card title="جزئیات">
                 <KV rows={[
-                  ["خدمت و وثیقه", `${a.service_type === "facility" ? "تسهیلات" : "ضمانت‌نامه"} — ${({ cheque: "چک و سفته", mortgage_2: "وثیقه‌ی ملکی درجه ۲", mortgage_1: "وثیقه‌ی ملکی درجه ۱" } as Record<string, string>)[a.collateral ?? "cheque"]}`],
+                  ["وثیقه‌ی پیشنهادی", `${({ cheque: "چک و سفته", mortgage_2: "وثیقه‌ی ملکی درجه ۲", mortgage_1: "وثیقه‌ی ملکی درجه ۱" } as Record<string, string>)[a.collateral ?? "cheque"]}`],
                   ["مبلغ", toman(a.requested_amount)], ["مدت", `${fa(Math.round(a.proposed_duration_days / 30.4))} ماه`],
                   ["نرخ پیشنهادی", `${fa((Number(a.proposed_rate) * 100).toFixed(2).replace(/\.?0+$/, "").replace(".", "٫"))}٪ ${a.proposed_rate_basis === "monthly" ? "ماهانه" : "سالانه"}`],
                   ["قاعده‌ی عدم تکمیل", a.proposed_rule === "all_or_nothing" ? "همه یا هیچ" : "تأمین به میزان جذب‌شده"],

@@ -81,6 +81,8 @@ export type ApplicationStatus =
   | "terms_negotiation"
   | "terms_signed"
   | "handed_to_tokenisation"
+  | "offering_failed"
+  | "closed"
   | "withdrawn"
   | "expired";
 
@@ -95,11 +97,14 @@ export const APPLICATION: Machine<ApplicationStatus> = {
   credit_assessment: ["due_diligence", "rejected", "withdrawn"],
   due_diligence: ["committee", "rejected", "withdrawn"],
   committee: ["approved", "approved_with_conditions", "rejected"],
-  approved: ["terms_negotiation"],
-  approved_with_conditions: ["terms_negotiation"],
-  terms_negotiation: ["terms_signed", "withdrawn"],
-  terms_signed: ["handed_to_tokenisation"],
-  handed_to_tokenisation: [],
+  approved: ["terms_negotiation", "withdrawn", "closed"],
+  approved_with_conditions: ["terms_negotiation", "withdrawn", "closed"],
+  terms_negotiation: ["terms_signed", "withdrawn", "offering_failed"],
+  terms_signed: ["handed_to_tokenisation", "withdrawn", "offering_failed"],
+  handed_to_tokenisation: ["offering_failed"],
+  // doc 10 C28: the offering was cancelled or raised too little; the fund manager opens a new one or closes the application
+  offering_failed: ["approved", "withdrawn", "closed"],
+  closed: [],
   rejected: [],
   withdrawn: [],
   expired: [],

@@ -1122,3 +1122,76 @@ describe("support files both ways and notifications that ask for an action (doc 
     }
   });
 });
+
+describe("ending a request before the payment (doc 10 C27)", () => {
+  const gs = { decision: "approve", approved_amount: B(1), contract: { template: "gs", values: { "نرخ وجه التزام روزانه": "2" } } };
+  const used = async (a: any) => (await t.db.query(`select count(*)::int as n from limit_usages where org_id = $1 and active`, [a.orgId])).rows[0].n;
+  const tasks = async (id: string) => (await t.db.query(`select workflow_key as k, assignee_role as r from tasks where linked_id = $1 and status = 'open' order by 1`, [id])).rows;
+
+  it("the company declines until it signs, with OTP; the limit is free again and the contract is cancelled", async () => {
+    const a = await company(975), b = await company(976);
+    const id = await toCommittee(a, "guarantee", B(1), (doc) => guaranteeWs(doc));
+    const path = `${V}/service-requests/${id}/decline`, why = { reason: "کارفرما ضمانت‌نامه نمی‌خواهد" };
+    expect((await otp(a.admin, a.org, "POST", path, why)).body.error.code).toBe("WRONG_STATE"); // the fund is still reviewing
+    await sp(fm, id, "committee", { ...gs, meeting_on: tehran() }).expect(200);
+    expect(await used(a)).toBe(1);
+    expect((await otp(b.admin, b.org, "POST", path, why)).status).toBe(404);
+    expect((await t.http.post(path).set(a.prep.auth).set(a.org).set(idem()).send(why)).status).toBe(403);
+    expect((await otp(a.admin, a.org, "POST", path, why)).body.status).toBe("cancelled");
+    expect(await used(a)).toBe(0);
+    expect((await t.db.query(`select status from contracts where request_id = $1`, [id])).rows).toEqual([{ status: "cancelled" }]);
+    expect(await tasks(id)).toEqual([]);
+    expect((await signedLetter(t, a.admin, a.org, "guarantee", B(1))).status).toBe("worksheet"); // it can ask again
+  });
+
+  it("the fund proposes and another person approves; deposit, fee and collateral go back; the books balance", async () => {
+    const a = await company(977);
+    await deposit(a, a.acct.iban, 2n * B1);
+    const id = await toCommittee(a, "guarantee", B(1), (doc) => guaranteeWs(doc));
+    expect((await sp(an, id, "endings", { reason: "هنوز در کمیته است" })).body.error.code).toBe("WRONG_STATE");
+    await sp(fm, id, "committee", { ...gs, meeting_on: tehran() }).expect(200);
+    await throughSigning(a, id);
+    const before = (await balances(a)).available;
+    expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/guarantee/pay`)).body.status).toBe("paid");
+    expect(BigInt((await balances(a)).available)).toBeLessThan(BigInt(before));
+    expect((await otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/decline`, { reason: "پس از امضا" })).body.error.code).toBe("WRONG_STATE");
+    const e = (await sp(an, id, "endings", { reason: "قرارداد پایه لغو شده است" }).expect(201)).body;
+    expect((await sp(cm, id, "endings", { reason: "دوباره" })).body.error.code).toBe("ENDING_OPEN");
+    expect(await tasks(id)).toContainEqual({ k: "request.end", r: "credit_manager" });
+    const decide = (s: Session, body: object, eid = e.id) => t.http.post(`${V}/admin/request-endings/${eid}/decision`).set(s.auth).set(idem()).send(body);
+    expect((await decide(an, { decision: "approve" })).status).toBe(403);
+    expect((await decide(cm, { decision: "reject" })).body.error.code).toBe("NOTE_REQUIRED");
+    await decide(cm, { decision: "reject", note: "با شرکت دوباره صحبت شود" }).expect(200);
+    // the credit manager's own proposal goes to the fund manager
+    const e2 = (await sp(cm, id, "endings", { reason: "قرارداد پایه لغو شده است" }).expect(201)).body;
+    expect(await tasks(id)).toContainEqual({ k: "request.end", r: "fund_manager" });
+    expect((await decide(cm, { decision: "approve" }, e2.id)).body.error.code).toBe("SELF_APPROVAL");
+    expect((await decide(fm, { decision: "approve" }, e2.id).expect(200)).body.request_status).toBe("cancelled");
+    expect((await balances(a)).available).toBe(before);
+    expect(await used(a)).toBe(0);
+    expect(await tasks(id)).toEqual([{ k: "collateral.return", r: "analyst" }]);
+    const held = (await t.db.query(`select id from collateral_receipts where request_id = $1`, [id])).rows;
+    for (const k of held) await t.http.post(`${V}/admin/collateral/${k.id}/return`).set(an.auth).set(idem()).send({}).expect(200);
+    expect(await tasks(id)).toEqual([]);
+    expect((await t.http.get(`${V}/admin/ledger/trial-balance`).set(fin.auth).expect(200)).body.balanced).toBe(true);
+    const list = (await t.http.get(`${V}/admin/service-requests/${id}/endings`).set(an.auth).expect(200)).body;
+    expect(list).toMatchObject({ can: false, items: [{ status: "approved" }, { status: "rejected" }] });
+  });
+
+  it("not once a payout is under way; it can be after the payout is cancelled", async () => {
+    const a = await company(978);
+    const id = await toCommittee(a, "internal", B(2), internalWs);
+    const o = (await t.http.get(`${V}/admin/service-requests/${id}/contract-options`).set(fm.auth).expect(200)).body;
+    const ij = o.templates.find((x: any) => x.id === "ij");
+    const values = Object.fromEntries(ij.fields.map((f: string) => [f, /مبلغ/.test(f) ? B(2) : /نرخ/.test(f) ? "0.1" : "4"]));
+    await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { template: "ij", values, collateral: [{ kind: "cheque", amount: B(1) }] } }).expect(200);
+    expect((await throughSigning(a, id)).status).toBe("payout");
+    const p = (await sp(fin, id, "payouts", { bank_account_id: a.acct.id, amount: B(2) }).expect(201)).body;
+    expect((await sp(an, id, "endings", { reason: "انصراف شرکت" })).body.error.code).toBe("PAYOUT_OPEN");
+    await t.http.post(`${V}/admin/service-payouts/${p.id}/cancel`).set(fin.auth).set(idem()).send({ reason: "پایان درخواست" }).expect(200);
+    const e = (await sp(an, id, "endings", { reason: "انصراف شرکت" }).expect(201)).body;
+    await t.http.post(`${V}/admin/request-endings/${e.id}/decision`).set(cm.auth).set(idem()).send({ decision: "approve" }).expect(200);
+    expect(await status(id)).toBe("cancelled");
+    expect((await t.db.query(`select status from contracts where request_id = $1`, [id])).rows).toEqual([{ status: "cancelled" }]);
+  });
+});

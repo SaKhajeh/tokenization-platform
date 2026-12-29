@@ -204,6 +204,12 @@ describe("the service flow (doc 09)", () => {
     // the officer asks for more; the company answers
     await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(tok.auth).set(idem()).send({ decision: "more_docs", note: "جدول بازار هدف را بفرستید." }).expect(200);
     expect((await t.http.post(`${V}/investment-requests/${r.id}/resubmit`).set(a.admin.auth).set(a.org).set(idem()).send({ note: "جدول بازار هدف پیوست شد." }).expect(200)).body.status).toBe("submitted");
+    // the officer may recommend it; that gives the fund manager a task and decides nothing
+    const rec = (who: any, note = "بازار آماده و فروش جاری دارد") => t.http.post(`${V}/admin/investment-requests/${r.id}/recommend`).set(who.auth).set(idem()).send({ note });
+    expect((await rec(an)).status).toBe(403);
+    expect((await rec(tok).expect(200)).body).toMatchObject({ status: "submitted", recommend_note: "بازار آماده و فروش جاری دارد" });
+    expect((await t.db.query(`select assignee_role from tasks where linked_type = 'investment_request' and linked_id = $1 and status = 'open'`, [r.id])).rows.map((x: any) => x.assignee_role)).toContain("fund_manager");
+    expect((await t.http.get(`${V}/investment-requests`).set(a.admin.auth).set(a.org)).body[0]).not.toHaveProperty("recommend_note");
     // crowdfunding is the fund manager's
     expect((await t.http.post(`${V}/admin/investment-requests/${r.id}/decision`).set(tok.auth).set(idem()).send({ decision: "crowdfunding", note: "انتخاب برای تأمین مالی جمعی" })).body.error.code).toBe("FUND_MANAGER_ONLY");
     expect((await t.http.get(`${V}/case`).set(a.admin.auth).set(a.org)).status).toBe(404);

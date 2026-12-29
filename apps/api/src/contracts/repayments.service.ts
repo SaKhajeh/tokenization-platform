@@ -610,7 +610,7 @@ export class RepaymentsService {
       const open = k.request_id ? (await q.query(
         `select 1 from service_requests r where r.id = $1 and (r.status not in ('completed','rejected','cancelled')
            or (r.service not in ('guarantee','debt') and exists (select 1 from service_payouts p where p.request_id = r.id and p.status = 'completed') and not exists (select 1 from facility_loans l where l.request_id = r.id and l.status = 'settled'))
-           or exists (select 1 from guarantees g where g.request_id = r.id and g.status <> 'returned')
+           or exists (select 1 from guarantees g where g.request_id = r.id and g.status not in ('returned','cancelled'))
            or (r.service = 'debt' and exists (select 1 from debt_cheques d where d.request_id = r.id and d.status in ('ok','bounced'))))`, [k.request_id])).rows[0]
         : (await q.query( // its debt must be settled; before the debt starts, the offering must have been cancelled
           `select 1 from contracts c where c.id = $1 and (exists (select 1 from facility_loans l where l.request_id = c.application_id and l.status <> 'settled')

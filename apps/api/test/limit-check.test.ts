@@ -62,8 +62,8 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
     // a riskier view of the same project gives less room
     const c3 = await t.http.post(`${V}/admin/applications/${second}/limit-check`).set(an.auth).send({ ra: 0.5, re: 0.5, reason }).expect(200);
     expect(Number(c3.body.project_ceiling)).toBeLessThan(Number(c2.body.project_ceiling));
-    // an existing guarantee with the fund does use the limit
-    lim = (await t.http.post(`${V}/admin/orgs/${a.orgId}/limit-usages`).set(an.auth).send({ source_type: "existing_guarantee", description: "ضمانت‌نامه‌ی فعال", amount: "60000000000", ra: 0.8, re: 0.7 }).expect(201)).body;
+    // an existing facility does use the facilities ceiling
+    lim = (await t.http.post(`${V}/admin/orgs/${a.orgId}/limit-usages`).set(an.auth).send({ source_type: "existing_facility", description: "تسهیلات فعال", amount: "60000000000", ra: 0.8, re: 0.7 }).expect(201)).body;
     const c4 = await t.http.post(`${V}/admin/applications/${second}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200);
     expect(Number(c4.body.project_ceiling)).toBeCloseTo(140e9, -3);
     expect((await t.db.query(`select count(*)::int n, bool_and(usage_id is null) none from application_limit_checks where application_id = $1`, [second])).rows[0]).toEqual({ n: 3, none: true });
@@ -114,11 +114,12 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
     expect(Number(r1.project_ceiling)).toBeCloseTo(125_000_000_000, -4);
     const f2 = await screened(a, prep, appr, "130000000000", { service_type: "facility", collateral: "mortgage_1" });
     expect((await t.http.post(`${V}/admin/applications/${f2}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body.fits).toBe(false);
-    // guarantee with a first-degree mortgage: the norm scaled by 500/200 → 500 billion at Ra 0.8 × Re 0.7
-    const g1 = await screened(a, prep, appr, "450000000000", { service_type: "guarantee", collateral: "mortgage_1" });
-    const r3 = (await t.http.post(`${V}/admin/applications/${g1}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body;
-    expect(r3.fits).toBe(true);
-    expect(Number(r3.project_ceiling)).toBeCloseTo(500_000_000_000, -4);
+    // money already lent comes off the facilities ceiling, also when the request asks for a guarantee (doc 10 C26)
+    await t.http.post(`${V}/admin/orgs/${a.orgId}/limit-usages`).set(an.auth).send({ source_type: "existing_facility", description: "تسهیلات فعال", amount: "30000000000", ra: 0.8, re: 0.7 }).expect(201);
+    const f3 = await screened(a, prep, appr, "100000000000", { service_type: "guarantee", collateral: "mortgage_1" });
+    const r3 = (await t.http.post(`${V}/admin/applications/${f3}/limit-check`).set(an.auth).send({ ra: 0.8, re: 0.7, reason }).expect(200)).body;
+    expect(r3).toMatchObject({ fits: false, service_type: "facility" });
+    expect(Number(r3.project_ceiling)).toBeCloseTo(95_000_000_000, -4);
     // the company sees both kinds of ceiling per collateral
     const lr = await t.http.get(`${V}/case/limit`).set(a.admin.auth).set(a.org);
     const mine = lr.body.limit;

@@ -41,7 +41,7 @@ export class InvestmentsService {
     return {
       id: r.id, request_no: r.request_no, title: r.title, summary: r.summary, stage: r.stage, amount_rials: String(r.amount_rials), status: r.status,
       company_note: r.company_note, decision_note: r.decision_note, decided_at: r.decided_at, created_at: r.created_at, updated_at: r.updated_at,
-      ...(staff ? { org_id: r.org_id, legal_name: r.legal_name, decided_by: r.decided_by, created_by: r.created_by } : {}),
+      ...(staff ? { org_id: r.org_id, legal_name: r.legal_name, decided_by: r.decided_by, created_by: r.created_by, recommend_note: r.recommend_note, recommended_by: r.recommended_by, recommended_at: r.recommended_at } : {}),
     };
   }
 
@@ -83,7 +83,7 @@ export class InvestmentsService {
       const r = await this.lock(q, id, req.org!.id);
       if (r.status !== "more_docs") throw err.state();
       await this.move(q, r, "submitted", req.user!.id, note);
-      await q.query(`update investment_requests set status = 'submitted', company_note = $2, updated_at = now() where id = $1`, [id, note]);
+      await q.query(`update investment_requests set status = 'submitted', company_note = $2, recommend_note = null, recommended_by = null, recommended_at = null, updated_at = now() where id = $1`, [id, note]);
       await staffTask(q, { title: `پاسخ شرکت به درخواست مدارک — ${r.request_no}`, linkedType: "investment_request", linkedId: id, role: "tokenisation_officer", key: "investment.review", dueInHours: 72 });
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "investment_request.resubmitted", entityType: "investment_request", entityId: id });
       return this.view((await q.query(`select * from investment_requests where id = $1`, [id])).rows[0]);
@@ -117,6 +117,19 @@ export class InvestmentsService {
     if (!r) throw err.notFound();
     const events = (await this.db.query(`select from_status, to_status, note, actor_id, at from investment_request_events where request_id = $1 order by at`, [id])).rows;
     return { ...this.view(r, true), events };
+  }
+
+  /** The tokenisation officer finds the project fit for crowdfunding; the fund manager decides. */
+  async recommend(req: AppRequest, id: string, note: string) {
+    return this.db.tx(async (q) => {
+      const r = await this.lock(q, id, null);
+      if (!["submitted", "scoring"].includes(r.status) || r.recommended_at) throw err.state();
+      await q.query(`update investment_requests set recommend_note = $2, recommended_by = $3, recommended_at = now(), updated_at = now() where id = $1`, [id, note, req.user!.id]);
+      await closeWorkflowTasks(q, "investment_request", id, req.user!.id);
+      await staffTask(q, { title: `پیشنهاد تأمین مالی جمعی — ${r.request_no}`, description: note, linkedType: "investment_request", linkedId: id, role: "fund_manager", key: "investment.crowdfunding", dueInHours: 72 });
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "investment_request.recommended", entityType: "investment_request", entityId: id, after: { note } });
+      return this.view((await q.query(`select * from investment_requests where id = $1`, [id])).rows[0], true);
+    });
   }
 
   async decide(req: AppRequest, id: string, decision: InvestmentDecision, note: string) {

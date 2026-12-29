@@ -15,11 +15,23 @@ await ap.getByLabel("مرحله‌ی طرح").selectOption("sales");
 await ap.getByLabel("سرمایه‌ی مورد نیاز (تومان)").fill("2000000000");
 await ap.getByRole("button", { name: "ارسال" }).click();
 await ap.getByText("در دست بررسی").first().waitFor();
+// the tokenisation officer recommends it to the fund manager, who alone may open crowdfunding
+const tok0 = await page(b, { width: 1440, height: 900 });
+await login(tok0, ADMIN, "09350000005");
+await tok0.goto(`${ADMIN}/investments`);
+await tok0.locator("button.linklike").first().click();
+await tok0.getByLabel("تصمیم").selectOption("recommend");
+await tok0.getByLabel(/^دلیل پیشنهاد/).fill("فروش جاری به سه مشتری صنعتی و بازپرداخت از همان فروش.");
+await shot(tok0, "38-admin-recommend");
+await tok0.getByRole("button", { name: "ارسال پیشنهاد" }).click();
+await tok0.getByText(/منتظر تصمیم مدیر صندوق/).waitFor();
+await tok0.close();
 const fm0 = await page(b, { width: 1440, height: 900 });
 await login(fm0, ADMIN, "09350000002"); // fund manager
 await fm0.goto(`${ADMIN}/investments`);
 await fm0.locator("button.linklike").first().click();
-await fm0.getByLabel("تصمیم").selectOption("crowdfunding");
+await fm0.getByText(/کارشناس توکن‌سازی این طرح را/).waitFor();
+if ((await fm0.getByLabel("تصمیم").inputValue()) !== "crowdfunding") throw new Error("the recommendation is not the suggested decision");
 await fm0.getByLabel("پیام به شرکت").fill("طرح برای تأمین مالی جمعی انتخاب شد؛ درخواست را ثبت کنید.");
 await shot(fm0, "39-admin-investment-decision");
 await fm0.getByRole("button", { name: "ثبت تصمیم" }).click();
@@ -37,9 +49,8 @@ await ap.getByLabel("پیشرفت تاکنون").fill("۴۰٪ نصب تجهیز�
 await ap.locator("input[type=file]").first().setInputFiles({ name: "contract.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 contract") });
 await ap.locator(".chip", { hasText: "contract.pdf" }).waitFor();
 await ap.getByRole("button", { name: "بعدی" }).click();
-await ap.getByLabel("نوع خدمت").selectOption("guarantee");
 await ap.getByLabel("وثیقه‌ی پیشنهادی").selectOption("cheque");
-await ap.getByText("سقف شما برای این نوع خدمت و وثیقه").waitFor();
+await ap.getByText("سقف تسهیلات شما با این وثیقه").waitFor();
 await ap.getByLabel("نوع تأمین مالی").selectOption("equipment");
 await ap.getByLabel("مبلغ درخواستی (تومان)").fill("2000000000");
 await ap.getByLabel("نرخ پیشنهادی ماهانه (٪)").fill("5.6");

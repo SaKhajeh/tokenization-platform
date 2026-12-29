@@ -34,7 +34,7 @@ export const CAPABILITIES: Capability[] = [
   // services
   C("inq.view", "دیدن استعلام‌های غزال", "خدمات", ["GET admin/service-inquiries", "GET admin/service-inquiries/:id"]),
   C("inq.ghazal", "بررسی غزال و باز کردن خدمات", "خدمات", ["POST admin/service-inquiries/:id/ghazal", "POST admin/service-inquiries/:id/decision"]),
-  C("sr.view", "دیدن درخواست‌های خدمات و کاربرگ", "خدمات", ["GET admin/service-requests", "GET admin/service-requests/:id", "GET admin/service-requests/:id/files/:docId/:action"]),
+  C("sr.view", "دیدن درخواست‌های خدمات و کاربرگ", "خدمات", ["GET admin/service-requests", "GET admin/service-requests/:id", "GET admin/service-requests/:id/files/:docId/:action", "GET admin/service-requests/:id/endings"]),
   C("sr.review", "غربالگری، بررسی حد طرح و پیش‌دفاع", "خدمات", ["POST admin/service-requests/:id/screening", "POST admin/service-requests/:id/limit-check", "POST admin/service-requests/:id/predefense"]),
   C("sr.visit", "بازدید طرح و رد درخواست در بررسی", "خدمات", ["POST admin/service-requests/:id/visit", "POST admin/service-requests/:id/reject"]),
   C("sr.committee", "مصوبه‌ی کمیته‌ی درخواست خدمت", "خدمات", ["POST admin/service-requests/:id/committee"]),
@@ -46,6 +46,8 @@ export const CAPABILITIES: Capability[] = [
   C("contract.text", "تغییر بندهای قرارداد یک شرکت", "قرارداد و پرداخت", ["POST admin/contracts/:id/text/edits", "POST admin/contracts/:id/text/reset"]),
   C("contract.approve", "تأیید یا برگرداندن قرارداد", "قرارداد و پرداخت", ["POST admin/service-requests/:id/contracts/decision", "POST admin/applications/:id/contract/decision"]),
   C("contract.activate", "فعال‌سازی قرارداد دفعات، نرخ خرید دین و اعداد قرارداد تأمین مالی جمعی", "قرارداد و پرداخت", ["POST admin/frameworks/:id/activate", "POST admin/applications/:id/contract", "POST admin/service-requests/:id/debt-rate"]),
+  C("request.end", "پیشنهاد پایان درخواست پیش از پرداخت", "قرارداد و پرداخت", ["POST admin/service-requests/:id/endings"]),
+  C("request.endApprove", "تأیید پایان درخواست پیش از پرداخت", "قرارداد و پرداخت", ["POST admin/request-endings/:id/decision"]),
   C("contract.settings", "مشخصات صندوق و پیش‌فرض‌های قرارداد", "قرارداد و پرداخت", ["PUT admin/contract-settings"]),
   C("addendum.prepare", "تهیه‌ی الحاقیه، زمان و ثبت امضای حضوری آن", "قرارداد و پرداخت", ["POST admin/contracts/:id/addenda", "PUT admin/addenda/:id", "POST admin/addenda/:id/submit", "POST admin/addenda/:id/recall", "POST admin/addenda/:id/cancel", "POST admin/addenda/:id/slots", "POST admin/addenda/:id/in-person"]),
   C("addendum.approve", "تأیید الحاقیه", "قرارداد و پرداخت", ["POST admin/addenda/:id/decision"]),
@@ -77,8 +79,9 @@ export const CAPABILITIES: Capability[] = [
   // crowdfunding
   C("apps.view", "دیدن درخواست‌های تأمین مالی جمعی", "تأمین مالی جمعی", ["GET admin/applications", "GET admin/applications/:id"]),
   C("apps.review", "غربالگری و بررسی حد درخواست تأمین مالی", "تأمین مالی جمعی", ["POST admin/applications/:id/start-screening", "POST admin/applications/:id/screening", "POST admin/applications/:id/limit-check"]),
-  C("apps.committee", "کمیته‌ی تأمین مالی جمعی", "تأمین مالی جمعی", ["POST admin/applications/:id/committee"]),
+  C("apps.committee", "کمیته‌ی تأمین مالی جمعی", "تأمین مالی جمعی", ["POST admin/applications/:id/committee", "POST admin/applications/:id/after-offering"]),
   C("inv.view", "دیدن درخواست‌های سرمایه‌گذاری", "تأمین مالی جمعی", ["GET admin/investment-requests", "GET admin/investment-requests/:id"]),
+  C("inv.recommend", "پیشنهاد تأمین مالی جمعی به مدیر صندوق", "تأمین مالی جمعی", ["POST admin/investment-requests/:id/recommend"]),
   C("inv.decide", "تصمیم سرمایه‌گذاری", "تأمین مالی جمعی", ["POST admin/investment-requests/:id/decision"]),
   C("crowd.enable", "بستن تأمین مالی جمعی شرکت", "تأمین مالی جمعی", ["POST admin/orgs/:id/crowdfunding"]),
   C("series.view", "دیدن فرصت‌ها و سری‌ها", "تأمین مالی جمعی", ["GET admin/series", "GET admin/investor-debts", "GET admin/series/:id"]),
@@ -148,6 +151,7 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
   S("contract.approve", "قرارداد", "تأیید قرارداد", "credit_manager", 48, "contract.approve"),
   S("contract.slots", "قرارداد", "پیشنهاد زمان امضای حضوری", "analyst", 48, "contract.draft"),
   S("contract.in_person", "قرارداد", "امضای حضوری و دریافت وثایق", "analyst", 24, "contract.draft"),
+  S("request.end", "قرارداد", "تصمیم درباره‌ی پایان درخواست پیش از پرداخت", "credit_manager", 48, "request.endApprove"),
   S("framework.activate", "قرارداد", "فعال‌سازی قرارداد دفعات", "fund_manager", 72, "contract.activate"),
   S("stage.review", "پرداخت پس از قرارداد", "بررسی مرحله‌ی بعدی پرداخت", "analyst", 72, "stage.review"),
   S("stage.approve", "پرداخت پس از قرارداد", "تأیید مرحله‌ی پرداخت", "credit_manager", 48, "stage.approve"),
@@ -179,6 +183,8 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
   S("investment.review", "تصمیم سرمایه‌گذاری", "بررسی درخواست سرمایه‌گذاری", "tokenisation_officer", 120, "inv.decide"),
   S("application.screen", "تأمین مالی جمعی", "غربالگری درخواست", "analyst", 48, "apps.review"),
   S("application.credit", "تأمین مالی جمعی", "بررسی حد", "analyst", 72, "apps.review"),
+  S("investment.crowdfunding", "تصمیم سرمایه‌گذاری", "باز کردن تأمین مالی جمعی به پیشنهاد کارشناس", "fund_manager", 72, "inv.decide"),
+  S("application.reoffer", "تأمین مالی جمعی", "تصمیم پس از لغو فرصت", "fund_manager", 72, "apps.committee"),
   S("application.committee", "تأمین مالی جمعی", "ثبت تصمیم کمیته", "fund_manager", 120, "apps.committee"),
   S("contract.numbers", "تأمین مالی جمعی", "ثبت اعداد قرارداد شرکت", "fund_manager", 72, "contract.activate"),
   S("series.prepare", "تأمین مالی جمعی", "تهیه‌ی شرایط سری", "tokenisation_officer", 120, "series.prepare"),
@@ -199,15 +205,15 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
 export interface SodRule { key: string; fa: string; default: boolean; locked?: boolean; built: boolean }
 export const SOD_RULES: SodRule[] = [
   { key: "maker", fa: "آماده‌کننده‌ی هر کار نمی‌تواند همان کار را تأیید کند (کارمندان هرگز کار خود را تأیید نمی‌کنند)", default: true, locked: true, built: true },
-  { key: "one_role", fa: "در یک درخواست خدمت، هر کارمند فقط در یکی از بخش‌های بررسی، کمیته یا قرارداد اقدام می‌کند", default: true, built: true },
+  { key: "one_role", fa: "در یک درخواست خدمت، کسی که آن را بررسی کرده مصوبه‌ی کمیته را ثبت نمی‌کند و برعکس؛ همان کارشناس می‌تواند قرارداد را تهیه کند و فرد دیگری آن را تأیید می‌کند", default: true, built: true },
   { key: "meeting", fa: "تصمیم حد و مصوبه‌ی کمیته فقط با ثبت تاریخ جلسه", default: true, locked: true, built: true },
   { key: "param2", fa: "تغییر قواعد و نرخ خدمات با تأیید کارمند دوم (پیشنهاد، سپس تأیید)", default: false, built: true },
   { key: "coi", fa: "کارمندی که در شرکتی سهم یا سمت دارد، پرونده‌ی آن را نمی‌بیند (اعلام تعارض منافع)", default: false, built: false },
 ];
 
 /** Who may act on a service request in which part of its review (the "one_role" rule). */
-export const SR_PART: Record<string, "review" | "committee" | "contract"> = {
-  screening: "review", limitcheck: "review", visit: "review", predefense: "review", reject: "review", committee: "committee", innov: "contract", complete: "contract",
+export const SR_PART: Record<string, "review" | "committee"> = {
+  screening: "review", limitcheck: "review", visit: "review", predefense: "review", reject: "review", committee: "committee",
 };
 
 /** Parameters and the capability that owns them (the owner roles follow the matrix). */
@@ -226,13 +232,13 @@ export const expandRoles = (roles: readonly string[]): string[] => (roles.includ
 /** The page an action is done on: granting the action brings its reading with it. */
 const PAGE: [RegExp, string][] = [
   [/^kyb\./, "kyb.view"], [/^srpay\./, "srpay.view"], [/^money\.deposits$/, "money.depositsView"], [/^money\.withdraw/, "money.view"], [/^tickets$/, "tickets.view"], [/^chain\.ops$/, "chain.view"], [/^ctype\./, "ctype.view"],
-  [/^(contract|addendum|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
+  [/^request\./, "sr.view"], [/^(contract|addendum|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
 ];
 export const pageOf = (cap: string): string | null => { const v = PAGE.find(([re]) => re.test(cap))?.[1] ?? null; return v === cap ? null : v; };
 
 /** Work that one person prepares and another approves: two different active people are needed (maker–checker). */
 export const MAKER_CHECKER: [string, string][] = [
-  ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["ctype.prepare", "ctype.approve"], ["addendum.prepare", "addendum.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
+  ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["request.end", "request.endApprove"], ["ctype.prepare", "ctype.approve"], ["addendum.prepare", "addendum.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
   ["repay.outside", "repay.confirm"], ["loan.propose", "loan.decide"], ["loan.propose", "loan.waive"], ["payout.prepare", "payout.approve"], ["series.prepare", "series.publish"],
 ];
 export type AccessIssue =

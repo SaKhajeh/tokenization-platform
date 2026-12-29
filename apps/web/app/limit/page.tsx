@@ -41,7 +41,7 @@ export default function LimitPage() {
                       <td className="num" title={tomanWhole(l.ceilings.facility?.[k])}>{l.ceilings.facility?.[k] ? tomanShort(l.ceilings.facility[k]) : "—"}</td></tr>
                   ))}</tbody>
                 </table></div>
-                <p className="t-small t-muted" style={{ marginTop: 8 }}>در درخواست تأمین مالی، نوع خدمت (ضمانت‌نامه یا تسهیلات) و وثیقه را انتخاب می‌کنید؛ درخواست با همان سقف سنجیده می‌شود.</p>
+                <p className="t-small t-muted" style={{ marginTop: 8 }}>هر درخواست با سقف نوع خود و وثیقه‌ی انتخابی سنجیده می‌شود. تأمین مالی جمعی از نوع تسهیلات است.</p>
               </Card>
             </div>
             {q.data!.note && <Banner tone="info">یادداشت صندوق: {q.data!.note}</Banner>}

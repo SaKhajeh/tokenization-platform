@@ -72,7 +72,7 @@ export const TEMPLATES = {
     title: "زمان بازدید پیشنهاد شد", sms: true, link: () => "/case",
     body: (p) => `صندوق برای بازدید از شرکت (پرونده‌ی ${p.no}) تاریخ ${formatJalali(String(p.date))} ساعت ${fa(p.time)} را پیشنهاد داده است. لطفاً در برنامه تأیید کنید یا زمان دیگری بخواهید. ${VISIT_INSTRUCTIONS_FA}`,
   },
-  "case.visit_confirmed": { title: "بازدید تأیید شد", link: (p) => `/admin/cases/${p.case_id}`, body: (p) => `متقاضی بازدید پرونده‌ی ${p.no} در ${p.date} ساعت ${fa(p.time)} را تأیید کرد.` },
+  "case.visit_confirmed": { title: "بازدید تأیید شد", link: (p) => `/admin/cases/${p.case_id}`, body: (p) => `متقاضی بازدید پرونده‌ی ${p.no} در ${jalaliText(String(p.date))} ساعت ${fa(p.time)} را تأیید کرد.` },
   "case.visit_reminder": {
     title: "یادآوری بازدید فردا", sms: true, link: () => "/case",
     body: (p) => `بازدید پرونده‌ی ${p.no} فردا ساعت ${fa(p.time)} است. اصل اجازه‌نامه‌های استعلام و گواهی‌های امضا را آماده‌ی تحویل کنید.`,
@@ -119,6 +119,9 @@ export const TEMPLATES = {
   "application.committee_approved": { title: "تصویب در کمیته", sms: true, link: () => "/financing", body: (p) => `درخواست ${p.no} در کمیته‌ی صندوق تصویب شد؛ شرایط انتشار را کارشناس صندوق تهیه می‌کند.` },
   "application.committee_rejected": { title: "نتیجه‌ی کمیته", sms: true, link: () => "/financing", body: (p) => `درخواست ${p.no} در کمیته تصویب نشد. ${p.note}` },
   "offering.published": { title: "فرصت شما منتشر شد", sms: true, link: () => "/opportunities", body: (p) => `فرصت ${p.code} («${p.title}») برای پذیره‌نویسی منتشر شد.` },
+  "offering.cancelled": { title: "فرصت لغو شد", sms: true, link: (p) => `/applications/${p.id}`, body: (p) => `فرصت ${p.code} برای درخواست ${p.no} لغو شد: ${p.why}. صندوق درباره‌ی فرصت تازه یا پایان درخواست تصمیم می‌گیرد.` },
+  "application.closed": { title: "درخواست پایان یافت", sms: true, link: (p) => `/applications/${p.id}`, body: (p) => `درخواست ${p.no} بدون تأمین مالی پایان یافت: ${p.reason}. حد اعتباری شما آزاد شد؛ اگر وثیقه‌ای داده‌اید بازگردانده می‌شود.` },
+  "service.ended": { title: "درخواست پایان یافت", sms: true, link: (p) => `/services/requests/${p.id}`, body: (p) => `صندوق به درخواست ${p.no} پیش از پرداخت پایان داد: ${p.reason}. حد اعتباری شما آزاد شد؛ اگر وثیقه‌ای داده‌اید بازگردانده می‌شود.` },
   "offering.closed": { title: "پذیره‌نویسی بسته شد", sms: true, link: () => "/opportunities", body: (p) => `پذیره‌نویسی ${p.code} بسته شد؛ مبلغ جمع‌شده ${money(p.raised)} تومان.` },
   "subscription.approval_needed": { title: "پذیره‌نویسی منتظر تأیید", body: (p) => `پذیره‌نویسی ${money(p.amount)} تومانی در ${p.code} منتظر تأیید شماست.`, link: (p) => `/opportunities/${p.code}` },
   "subscription.released": { title: "مبلغ پذیره‌نویسی برگشت", sms: true, link: () => "/wallet", body: (p) => `فرصت ${p.code} منتشر نشد؛ ${money(p.amount)} تومان به موجودی شما برگشت.` },

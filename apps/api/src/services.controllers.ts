@@ -204,6 +204,12 @@ export class InvestmentsController {
   @StaffOnly("tokenisation_officer", "fund_manager", "credit_manager", "auditor")
   one(@Param() p: unknown) { return this.svc.staffOne(parse(zId, p).id); }
 
+  @Post("admin/investment-requests/:id/recommend")
+  @HttpCode(200)
+  @StaffOnly("tokenisation_officer")
+  @Idempotent()
+  recommend(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.recommend(req, parse(zId, p).id, parse(z.object({ note: zText(5, 2000) }), body).note); }
+
   /** more_docs / scoring / rejected: the tokenisation officer or the fund manager; crowdfunding: the fund manager only. */
   @Post("admin/investment-requests/:id/decision")
   @HttpCode(200)

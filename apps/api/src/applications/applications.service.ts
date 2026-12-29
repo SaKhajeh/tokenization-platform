@@ -54,7 +54,6 @@ export interface ApplicationInput {
   proposed_duration_days: number;
   proposed_rule: "all_or_nothing" | "keep_raised";
   /** D-C40: the service asked for and the collateral offered; the limit check uses that ceiling. */
-  service_type?: "guarantee" | "facility";
   collateral?: "cheque" | "mortgage_2" | "mortgage_1";
   use_of_funds: string;
   repayment_source: string;
@@ -110,7 +109,7 @@ export class ApplicationsService {
     ]);
     a.status = to;
     // an application that ends gives back any part of the credit limit deducted for it (deduction happens at approval)
-    if (["withdrawn", "rejected", "expired"].includes(to)) {
+    if (["withdrawn", "rejected", "expired", "closed"].includes(to)) {
       await q.query(
         `update limit_usages set active = false, released_by = $2, released_at = now(), release_reason = $3 where source_type = 'application' and source_id = $1 and active`,
         [a.id, actorId, `application ${to}`],
@@ -201,7 +200,7 @@ export class ApplicationsService {
            values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning *`,
           [id, no, input.initiative_id, orgId, input.investment_type, input.requested_amount, input.min_amount ?? null, input.proposed_rate,
             input.proposed_duration_days, input.proposed_rule, input.use_of_funds, input.repayment_source, JSON.stringify(input.proposed_guarantees),
-            input.document_ids, req.user!.id, input.proposed_rate_basis ?? "annual", input.service_type ?? "guarantee", input.collateral ?? "cheque"],
+            input.document_ids, req.user!.id, input.proposed_rate_basis ?? "annual", "facility", input.collateral ?? "cheque"],
         )
       ).rows[0];
       await q.query(`insert into application_events (application_id, from_status, to_status, actor_id) values ($1, null, 'draft', $2)`, [id, req.user!.id]);
@@ -227,7 +226,7 @@ export class ApplicationsService {
              last_activity_at=now(), updated_at=now() where id=$1 returning *`,
           [id, m.investment_type, String(m.requested_amount), m.min_amount === null || m.min_amount === undefined ? null : String(m.min_amount), String(m.proposed_rate),
             m.proposed_duration_days, m.proposed_rule, m.use_of_funds, m.repayment_source, JSON.stringify(m.proposed_guarantees), m.document_ids,
-            m.proposed_rate_basis ?? "annual", m.service_type ?? "guarantee", m.collateral ?? "cheque"],
+            m.proposed_rate_basis ?? "annual", "facility", m.collateral ?? "cheque"],
         )
       ).rows[0];
       await this.audit.append(q, { ...actor(req), orgId, action: "application.updated", entityType: "application", entityId: id });
@@ -295,11 +294,11 @@ export class ApplicationsService {
       const a = await this.load(q, id, orgId, true);
       // a contract both sides have signed is not ended by one of them; before that, its draft and the terms end with it
       if ((await q.query(`select 1 from contracts where application_id = $1 and status in ('signed','final')`, [id])).rows[0]) throw err.contractSigned();
-      const s = (await q.query(`select * from series where application_id = $1 and status = 'draft' for update`, [id])).rows[0];
+      const s = (await q.query(`select * from series where application_id = $1 and status in ('draft','terms_signed') for update`, [id])).rows[0];
       if (s) {
         transition("series", SERIES, s.status as SeriesStatus, "cancelled");
         await q.query(`update series set status = 'cancelled', cancel_reason = $2, updated_at = now() where id = $1`, [s.id, "انصراف شرکت"]);
-        await q.query(`insert into series_events (id, series_id, from_status, to_status, actor_id, note) values ($1,$2,'draft','cancelled',$3,'انصراف شرکت')`, [uuidv7(), s.id, req.user!.id]);
+        await q.query(`insert into series_events (id, series_id, from_status, to_status, actor_id, note) values ($1,$2,$4,'cancelled',$3,'انصراف شرکت')`, [uuidv7(), s.id, req.user!.id, s.status]);
       }
       for (const c of (await q.query(`select id, status from contracts where application_id = $1 and status <> 'cancelled' for update`, [id])).rows) {
         transition("contract", CONTRACT, c.status as ContractStatus, "cancelled");

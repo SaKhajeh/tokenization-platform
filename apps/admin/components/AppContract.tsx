@@ -10,7 +10,7 @@ import { ContractDecision, ContractEditor, InPerson, Slots, type SContract } fro
 import { useStaff } from "@/lib/me";
 
 /** A crowdfunding application's contract (doc 10 C1: the internal jo'ale): numbers, draft, approval, signature, in person. */
-export function AppContract({ id, amount }: { id: string; amount: string }) {
+export function AppContract({ id, amount, existingOnly }: { id: string; amount: string; /** after a cancelled offering: show the contract, do not start one */ existingOnly?: boolean }) {
   const api = useApi();
   const { me, can } = useStaff();
   const base = `/admin/applications/${id}/contract`;
@@ -30,6 +30,7 @@ export function AppContract({ id, amount }: { id: string; amount: string }) {
   const fields = (t?.fields ?? []).filter((l) => !planned || l === LOAN_FEE || (t!.printed.includes(l) && !FROM_PLAN.includes(l)));
   const val = Object.fromEntries(fields.map((l) => [l, v[l] ?? x.defaults?.[l] ?? (/^مبلغ (تأمین هزینه‌ها|تسهیلات)/.test(l) ? amount : "")]));
   const c = x.contract;
+  if (!c && existingOnly) return null;
   if (!c) return can("contract.activate") ? (
     <Card title="قرارداد با شرکت" highlight>
       <div className="stack">

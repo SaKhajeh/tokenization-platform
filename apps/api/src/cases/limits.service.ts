@@ -486,6 +486,12 @@ export class LimitsService {
   }
 
   /** Norm usage, in rials. The ledger runs in million rials (as the method does) and is converted back. */
+  /** The company's active facilities, crowdfunding included, in rials. */
+  private async facilityUsed(q: Queryable, orgId: string): Promise<string> {
+    return (await q.query(`select coalesce(sum(u.amount_rials), 0)::text as s from limit_usages u left join service_requests r on u.source_type = 'service_request' and r.id = u.source_id
+      where u.org_id = $1 and u.active and (u.source_type in ('existing_facility','application') or r.service <> 'guarantee')`, [orgId])).rows[0].s;
+  }
+
   async limitStatus(q: Queryable, orgId: string, staff: boolean) {
     const l = await this.activeLimit(q, orgId);
     if (!l) return null;
@@ -498,7 +504,7 @@ export class LimitsService {
     return {
       id: l.id, limit: String(l.limit_rials), valid_from: isoFromUtcDate(l.valid_from), valid_to: isoFromUtcDate(l.valid_to),
       used: used.toString(), available: toRials(available).toString(),
-      ceilings: l.ceilings, collateral: l.collateral ?? "cheque", adjusted: !!l.adjusted_from,
+      facility_used: await this.facilityUsed(q, orgId), ceilings: l.ceilings, collateral: l.collateral ?? "cheque", adjusted: !!l.adjusted_from,
       ...(staff ? {
         norm_ceiling: String(l.norm_ceiling_rials), remaining_norm: toRials(ledger.remaining).toString(), ra, re, adjustment: l.adjustment ?? null,
         usages: ledger.rows.map((r, i) => ({ ...publicUsage(usages[i]), deduction: toRials(r.deduction).toString(), remaining_after: toRials(r.remainingAfter).toString() })),
@@ -575,17 +581,18 @@ export class LimitsService {
       // The request states the service and the collateral (D-C40). Guarantee: the company's remaining guarantee norm,
       // scaled to the collateral offered, × the project's Ra × Re (D-C5/D-C6). Facility: the facility ceiling for that
       // collateral with the case's Ra × Re replaced by the project's (facility usage is tracked once financings are approved).
-      const service: "guarantee" | "facility" = a.service_type ?? "guarantee";
+      const service: "guarantee" | "facility" = a.service_type ?? "facility";
       const coll: string = a.collateral ?? "cheque";
       const g = l.ceilings?.guarantee ?? {}, f = l.ceilings?.facility ?? {};
       const usageRows = usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active }));
       const gFactor = Number(g.cheque) > 0 ? Number(g[coll] ?? g.cheque) / Number(g.cheque) : 1;
       const chk = service === "guarantee"
         ? limitCheck(m(l.norm_ceiling_rials) * gFactor, usageRows, { ra: ra, re: re, amount: m(amount) })
-        : (() => {
+        : await (async () => {
             const caseRaRe = Number(l.ra) * Number(l.re);
             const norm = caseRaRe > 0 ? m(String(f[coll] ?? 0)) / caseRaRe : 0;
-            const projectCeiling = norm * ra * re;
+            // money already lent (or approved) to the company comes off, as it did for the guarantee ceiling (doc 10 C26)
+            const projectCeiling = norm * ra * re - (a.application_no ? m(await this.facilityUsed(q, a.applicant_org_id)) : 0);
             const amt = m(amount);
             return { remainingNorm: norm, projectCeiling, fits: amt <= projectCeiling + 1e-9, shortfall: Math.max(amt - projectCeiling, 0) };
           })();

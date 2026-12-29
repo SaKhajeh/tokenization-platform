@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, KV, TextInput, fa, jdate, jdatetime, latin, toman, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, KV, TextInput, fa, jdate, jdatetime, latin, toman, tomanWhole, tomanShort } from "@tp/ui";
+import { Decline } from "@/components/Decline";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 import { Worksheet, WORKSHEET_STATUSES } from "@/components/Worksheet";
@@ -71,7 +72,7 @@ export default function RequestPage() {
               ["موضوع", d.subject], ["مبلغ درخواست", d.amount_rials ? toman(d.amount_rials) : "—"],
               ["وثایق قابل ارائه", d.collateral_offered.map((c) => COLLATERAL_FA[c] ?? c).join("، ")],
               ...(d.signed_at ? [["امضا", jdatetime(d.signed_at)] as [string, string]] : []),
-              ...(d.limit_capacity ? [["ظرفیت حد اعتباری برای این درخواست", toman(d.limit_capacity)] as [string, string]] : []),
+              ...(d.limit_capacity ? [["ظرفیت حد اعتباری برای این درخواست", tomanWhole(d.limit_capacity)] as [string, string]] : []),
             ]} />
           )}
 
@@ -109,7 +110,7 @@ export default function RequestPage() {
         )}
         {d.status === "limit_short" && (
           <Banner tone="danger">
-            حد اعتباری شما برای این درخواست {d.limit_capacity ? toman(d.limit_capacity) : "کافی نیست"}؛ کمتر از مبلغ درخواست ({d.amount_rials ? toman(d.amount_rials) : "—"}). یکی را انتخاب کنید:
+            حد اعتباری شما برای این درخواست {d.limit_capacity ? tomanWhole(d.limit_capacity) : "کافی نیست"}؛ کمتر از مبلغ درخواست ({d.amount_rials ? toman(d.amount_rials) : "—"}). یکی را انتخاب کنید:
             {canResolve ? (
               <div className="fix-options">
                 {d.limit_capacity && BigInt(d.limit_capacity) > 0n && <div className="fix-opt"><strong>مبلغ را به {toman(d.limit_capacity)} کاهش دهید</strong><Button size="sm" onClick={() => resolve.run("reduce")} busy={resolve.busy}>کاهش مبلغ و ادامه</Button></div>}
@@ -128,6 +129,8 @@ export default function RequestPage() {
         {d.service === "debt" && d.status === "rejected" && <Banner tone="danger">درخواست پذیرفته نشد؛ دلیل در اعلان‌ها آمده است.</Banner>}
         {d.service !== "debt" && WORKSHEET_STATUSES.includes(d.status) && <Worksheet key={d.status} id={d.id} />}
 
+        {d.status === "cancelled" && d.end_reason && <Banner tone="neutral">این درخواست پایان یافت: {d.end_reason}</Banner>}
+        <Decline id={d.id} status={d.status} onDone={() => { r.reload(); cat.reload(); }} />
         {d.events && d.events.length > 0 && (
           <Card title="سابقه">
             <ul className="list">{d.events.map((e, i) => <li key={i}><span>{REQUEST_FA[e.to_status]?.[0] ?? e.to_status}</span><span className="t-small t-muted">{jdatetime(e.at)}</span></li>)}</ul>

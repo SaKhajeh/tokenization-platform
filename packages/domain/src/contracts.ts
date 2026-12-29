@@ -392,7 +392,7 @@ export interface CollateralItem { kind: CollateralKind; amount?: string | null; 
 
 export type ContractStatus = "draft" | "review" | "published" | "signed" | "final" | "cancelled";
 /** doc 10 C7, C8: the expert drafts, the credit manager approves (or returns), the company signs digitally, then in person. */
-export const CONTRACT: Machine<ContractStatus> = { draft: ["review", "cancelled"], review: ["draft", "published", "cancelled"], published: ["signed", "cancelled"], signed: ["final"], final: [], cancelled: [] };
+export const CONTRACT: Machine<ContractStatus> = { draft: ["review", "cancelled"], review: ["draft", "published", "cancelled"], published: ["signed", "cancelled"], signed: ["final", "cancelled"], final: ["cancelled"], cancelled: [] };
 
 export type FrameworkStatus = "pending" | "signed" | "active" | "closed";
 /** doc 10 C6: a multiple-use contract is signed in person, then activated by the fund manager. */
@@ -415,11 +415,11 @@ export function firstPayment(approved: bigint, committee: Record<string, unknown
   return { max: approved, suggested: /^[1-9]\d?$/.test(n) ? approved / BigInt(n) : approved };
 }
 
-export type GuaranteeStatus = "pending_payment" | "paid" | "issued" | "returned";
-export const GUARANTEE: Machine<GuaranteeStatus> = { pending_payment: ["paid"], paid: ["issued"], issued: ["returned"], returned: [] };
+export type GuaranteeStatus = "pending_payment" | "paid" | "issued" | "returned" | "cancelled";
+export const GUARANTEE: Machine<GuaranteeStatus> = { pending_payment: ["paid", "cancelled"], paid: ["issued", "cancelled"], issued: ["returned"], returned: [], cancelled: [] };
 
 export type ChequeStatus = "draft" | "sent" | "ok" | "fix" | "out" | "collected" | "bounced";
-export const CHEQUE: Machine<ChequeStatus> = { draft: ["sent"], sent: ["ok", "fix", "out"], fix: ["sent", "out"], ok: ["collected", "bounced"], out: [], collected: [], bounced: ["collected"] };
+export const CHEQUE: Machine<ChequeStatus> = { draft: ["sent"], sent: ["ok", "fix", "out"], fix: ["sent", "out"], ok: ["collected", "bounced", "out"], out: [], collected: [], bounced: ["collected"] };
 
 /** A multiple-use contract's ceiling may not exceed the credit limit; a drawdown must fit both (doc 10 C6). */
 export function frameworkFits(input: { ceiling: bigint; used: bigint; limitAvailable: bigint; amount: bigint }): "ok" | "over_ceiling" | "over_limit" {

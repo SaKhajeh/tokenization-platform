@@ -91,6 +91,12 @@ export class OfferingsController {
   @Idempotent()
   create(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.create(req, parse(zId, p).id, parse(zSeries, body)); }
 
+  @Post("admin/applications/:id/after-offering")
+  @HttpCode(200)
+  @StaffOnly("fund_manager")
+  @Idempotent()
+  after(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.afterOffering(req, parse(zId, p).id, parse(z.object({ action: z.enum(["again", "close"]), reason: zText(5, 1000) }), body)); }
+
   @Patch("admin/series/:id")
   @StaffOnly("tokenisation_officer")
   update(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.update(req, parse(zId, p).id, parse(zSeries, body)); }

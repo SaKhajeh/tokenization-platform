@@ -168,7 +168,7 @@ export function Scoring({ c, reload, meId, isAnalyst, isFundManager, canAdjust, 
       )}
 
       {atCeo && (
-        <Card highlight title="تصمیم مدیر صندوق (مدیرعامل)">
+        <Card highlight title="تصمیم مدیر صندوق">
           <div className="stack">
             {resultView(atCeo)}
             {roundFacts(atCeo)}

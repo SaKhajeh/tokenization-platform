@@ -9,6 +9,7 @@ import { Shell } from "@/components/Shell";
 import { WorksheetView } from "@/components/WorksheetView";
 import { CommitteeContract, type CommitteeContractValue } from "@/components/CommitteeContract";
 import { ContractDesk } from "@/components/ContractDesk";
+import { EndRequest } from "@/components/EndRequest";
 import { DebtDesk } from "@/components/DebtDesk";
 import { useStaff } from "@/lib/me";
 import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type FacilityRoute, type ServiceKind } from "@/lib/services";
@@ -211,6 +212,7 @@ export default function ServiceRequest() {
         {d.service === "debt" && <DebtDesk id={d.id} status={d.status} onDone={(m) => { q.reload(); setToast(m); }} />}
         {action}
         {TAIL.includes(d.status) && !(d.status === "completed" && !rv.committee) && <ContractDesk id={d.id} status={d.status} service={d.service} onDone={(m) => { q.reload(); setToast(m); }} />}
+        <EndRequest id={d.id} status={d.status} onDone={(m) => { q.reload(); setToast(m); }} />
         {d.issues.length > 0 && (
           <Card title="موارد رفع نقص">
             <ul className="list">{d.issues.map((x, i) => <li key={i}><span className="grow">{x.key ? `${FIELD_FA[x.key as keyof Worksheet] ?? x.key.replace(/^doc\./, "مدرک: ")} — ` : ""}{x.msg}</span><Chip tone={x.done ? "success" : "warning"}>{x.done ? "رفع شد" : STAGE_FA[x.stage] ?? x.stage}</Chip></li>)}</ul>

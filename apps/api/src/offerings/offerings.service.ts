@@ -12,7 +12,7 @@
  */
 import { Inject, Injectable } from "@nestjs/common";
 import {
-  SERIES, SUBSCRIPTION, transition, checkSubscription, decideClose, termsHash, validateOfferingTerms, totalUnits, expectedReturnPerUnit,
+  CONTRACT, type ContractStatus, SERIES, SUBSCRIPTION, transition, checkSubscription, decideClose, termsHash, validateOfferingTerms, totalUnits, expectedReturnPerUnit,
   expectedMaturity, windowOpen, investorTerms, owedToInvestors, addDays, contractDebt, contractPrincipal, lateRule, scheduleFrom, jalaliYearOf, SUBSCRIPTION_ERROR_FA, type OfferingTerms, type SeriesStatus, type SubscriptionStatus,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -217,6 +217,7 @@ export class OfferingsService {
       }
       await this.moveSeries(q, s, "cancelled", by, "مبلغ لازم جمع نشد");
       await q.query(`update series set cancel_reason = $2 where id = $1`, [s.id, d.reason]);
+      await this.failed(q, s, by, "مبلغ لازم جمع نشد");
     } else {
       await staffTask(q, { title: `تأیید انتشار اوراق ${s.series_code}`, description: `${result.issued_units} واحد`, linkedType: "series", linkedId: s.id, role: "fund_manager", key: "series.issue", dueInHours: 72 });
     }
@@ -246,8 +247,42 @@ export class OfferingsService {
       await this.moveSeries(q, s, "cancelled", req.user!.id, reason);
       await q.query(`update series set cancel_reason = $2 where id = $1`, [id, reason]);
       await closeWorkflowTasks(q, "series", id, req.user!.id);
+      await this.failed(q, s, req.user!.id, reason);
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.cancelled", entityType: "series", entityId: id, after: { reason } });
       return this.staffOne(q, id);
+    });
+  }
+
+  /** Doc 10 C28: the offering ended without money. The application waits for the fund manager; its limit stays used until then. */
+  private async failed(q: Queryable, s: any, by: string | null, why: string) {
+    const a = await this.apps.load(q, s.application_id, undefined, true);
+    await this.apps.move(q, a, "offering_failed", by, `فرصت ${s.series_code} لغو شد: ${why}`, { series_id: s.id });
+    await staffTask(q, { title: `فرصت ${s.series_code} لغو شد؛ فرصت تازه یا پایان درخواست ${a.application_no}`, description: why, linkedType: "application", linkedId: a.id, role: "fund_manager", key: "application.reoffer", dueInHours: 72 });
+    await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "offering.cancelled", params: { code: s.series_code, no: a.application_no, id: a.id, why } });
+  }
+
+  /** The fund manager's choice after a cancelled offering, or before one was prepared: a new offering, or the end of the application. */
+  async afterOffering(req: AppRequest, applicationId: string, input: { action: "again" | "close"; reason: string }) {
+    return this.db.tx(async (q) => {
+      const a = await this.apps.load(q, applicationId, undefined, true);
+      if (input.action === "again" ? a.status !== "offering_failed" : !["offering_failed", "approved", "approved_with_conditions"].includes(a.status)) throw err.state("This decision", a.status);
+      await this.apps.move(q, a, input.action === "again" ? "approved" : "closed", req.user!.id, input.reason);
+      const no = a.application_no, to = { orgId: a.applicant_org_id, orgRoles: ["org_admin", "approver"] as any };
+      await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_type = 'application' and linked_id = $1 and source = 'workflow' and status in ('open','in_progress') and ($3 or workflow_key = 'application.reoffer')`, [a.id, req.user!.id, input.action === "close"]);
+      if (input.action === "again") {
+        await staffTask(q, { title: `تهیه‌ی شرایط فرصت تازه — ${no}`, description: input.reason, linkedType: "application", linkedId: a.id, role: "tokenisation_officer", key: "series.prepare", dueInHours: 72 });
+      } else {
+        // the company got no money, so by the contract's own condition it owes nothing; its collateral goes back
+        for (const c of (await q.query(`select id, status from contracts where application_id = $1 and status <> 'cancelled' for update`, [a.id])).rows) {
+          transition("contract", CONTRACT, c.status as ContractStatus, "cancelled");
+          await q.query(`update contracts set status = 'cancelled', updated_at = now() where id = $1`, [c.id]);
+          if ((await q.query(`select 1 from collateral_receipts where contract_id = $1 and status = 'held'`, [c.id])).rows[0])
+            await staffTask(q, { title: `بازگرداندن وثایق ${no}`, linkedType: "application", linkedId: a.id, role: "analyst", key: "collateral.return", dueInHours: 120 });
+        }
+        await this.notifications.notify(q, { to, event: "application.closed", params: { no, id: a.id, reason: input.reason } });
+      }
+      await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: `application.after_offering_${input.action}`, entityType: "application", entityId: a.id, after: { reason: input.reason } });
+      return { id: a.id, status: a.status };
     });
   }
 

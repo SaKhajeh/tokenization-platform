@@ -210,7 +210,7 @@ export async function verifiedAccount(t: TestApp, s: Session, orgId: string, nat
  * Test fixture: gives an org an approved credit case and an active credit limit without running the whole case
  * (that flow has its own tests in cases.test.ts / limits.test.ts). Amounts in rials.
  */
-export async function grantCreditLimit(t: TestApp, orgId: string, byUserId: string, limitRials = 200_000_000_000n, normRials = 357_142_857_143n, ra = 0.8, re = 0.7, ceilings: any = {}) {
+export async function grantCreditLimit(t: TestApp, orgId: string, byUserId: string, limitRials = 200_000_000_000n, normRials = 357_142_857_143n, ra = 0.8, re = 0.7, ceilings: any = { facility: { cheque: limitRials.toString() } }) {
   const { DEFAULT_SCORING_METHOD } = await import("@tp/domain");
   await t.db.query(`insert into scoring_methods (version, config, note) values (1, $1, 'built-in default') on conflict do nothing`, [JSON.stringify(DEFAULT_SCORING_METHOD)]);
   const id = () => crypto.randomUUID();

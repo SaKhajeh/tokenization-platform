@@ -44,7 +44,6 @@ const zApplicationFields = {
   proposed_rate_basis: z.enum(["annual", "monthly"]).optional(),
   proposed_duration_days: z.number().int().min(30).max(3650),
   proposed_rule: z.enum(["all_or_nothing", "keep_raised"]),
-  service_type: z.enum(["guarantee", "facility"]).optional(),
   collateral: z.enum(["cheque", "mortgage_2", "mortgage_1"]).optional(),
   use_of_funds: zText(10, 3000),
   repayment_source: zText(10, 3000),

@@ -36,7 +36,7 @@ await an.getByRole("button", { name: "ثبت", exact: true }).click();
 await an.waitForFunction(() => !document.querySelector('textarea[aria-label="پیام به شرکت"]')?.value);
 await an.getByText("لطفاً در تمدید حد").first().waitFor();
 await an.getByRole("button", { name: "یادداشت داخلی" }).click();
-await an.getByText("مدیر صندوق (مدیرعامل)").last().click();
+await an.getByText("مدیر صندوق", { exact: true }).last().click();
 await an.getByLabel("یادداشت داخلی").fill("امضای این فرم با نمونه‌ی امضای بانک تطبیق داده شد.");
 await an.getByRole("button", { name: "ثبت", exact: true }).click();
 await an.waitForFunction(() => !document.querySelector('textarea[aria-label="یادداشت داخلی"]')?.value);

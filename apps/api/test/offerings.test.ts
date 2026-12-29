@@ -202,6 +202,22 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     const y = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s2.series_code, units: "50", terms_hash: o2.terms_hash, accept_terms: true, accept_risk: true }).expect(201)).body;
     await approve(i3, y.id, 200);
     await t.http.post(`${V}/admin/series/${s2.id}/cancel`).set(fm.auth).set(idem()).send({ reason: "تغییر شرایط بازار" }).expect(200);
+    // doc 10 C28: the application waits for the fund manager; a new offering keeps the signed contract, closing frees the limit
+    const appOf = async (id: string) => (await t.http.get(`${V}/admin/applications/${id}`).set(fm.auth).expect(200)).body.status;
+    const after = (id: string, who: Session, body: object) => t.http.post(`${V}/admin/applications/${id}/after-offering`).set(who.auth).set(idem()).send(body);
+    const holds = async (id: string) => (await t.db.query(`select count(*)::int as n from limit_usages where source_id = $1 and active`, [id])).rows[0].n;
+    expect([await appOf(p.appId), await appOf(p2.appId)]).toEqual(["offering_failed", "offering_failed"]);
+    expect((await t.db.query(`select assignee_role as r from tasks where linked_id = $1 and workflow_key = 'application.reoffer' and status = 'open'`, [p2.appId])).rows).toEqual([{ r: "fund_manager" }]);
+    expect((await after(p2.appId, tok, { action: "again", reason: "بازار بهتر شد" })).status).toBe(403);
+    expect((await after(p2.appId, fm, { action: "again", reason: "بازار بهتر شد" }).expect(200)).body.status).toBe("approved");
+    expect(await holds(p2.appId)).toBe(1);
+    const s3 = (await t.http.post(`${V}/admin/applications/${p2.appId}/series`).set(tok.auth).set(idem()).send(seriesBody({ target_amount: String(5n * B) })).expect(201)).body;
+    expect(s3.series_code).not.toBe(s2.series_code);
+    await t.http.post(`${V}/admin/series/${s3.id}/submit`).set(tok.auth).set(idem()).send({}).expect(200);
+    await t.http.post(`${V}/admin/series/${s3.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200); // the same contract
+    expect((await after(p.appId, fm, { action: "close", reason: "سرمایه‌گذار کافی نبود" }).expect(200)).body.status).toBe("closed");
+    expect(await holds(p.appId)).toBe(0);
+    expect((await t.db.query(`select status from contracts where application_id = $1`, [p.appId])).rows).toEqual([{ status: "cancelled" }]);
     expect((await bal(i3)).available).toBe(String(2n * B));
   });
 

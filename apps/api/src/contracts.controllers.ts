@@ -13,6 +13,7 @@ import { DebtService } from "./contracts/debt.service.js";
 import { ContractTypesService } from "./contracts/types.service.js";
 import { AddendaService } from "./contracts/addenda.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
+import { EndingsService } from "./contracts/endings.service.js";
 import { RepaymentsService } from "./contracts/repayments.service.js";
 import { StagesService } from "./contracts/stages.service.js";
 import { GuaranteesService } from "./contracts/guarantees.service.js";
@@ -490,6 +491,34 @@ export class StagesController {
 }
 
 const zLoanDecision = z.object({ decision: z.enum(["approve", "reject"]), note: z.string().trim().max(1000).nullish() });
+
+/** Ending a request between the committee and the first payment (doc 10 C27). */
+@Controller()
+export class EndingsController {
+  constructor(private readonly svc: EndingsService) {}
+
+  @Post("service-requests/:id/decline")
+  @HttpCode(200)
+  @OrgRoute("org_admin", "approver")
+  @StepUp()
+  @Idempotent()
+  decline(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decline(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 1000) }), body).reason); }
+
+  @Get("admin/service-requests/:id/endings")
+  @StaffOnly("analyst", "credit_manager", "fund_manager")
+  list(@Param() p: unknown) { return this.svc.list(parse(zId, p).id); }
+
+  @Post("admin/service-requests/:id/endings")
+  @StaffOnly("analyst", "credit_manager")
+  @Idempotent()
+  propose(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.propose(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 1000) }), body).reason); }
+
+  @Post("admin/request-endings/:id/decision")
+  @HttpCode(200)
+  @StaffOnly("credit_manager", "fund_manager")
+  @Idempotent()
+  decide(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.svc.decide(req, parse(zId, p).id, parse(zLoanDecision, body)); }
+}
 
 /** Repayment of facilities, instalment cheques, purchased cheques' outcome and the return of collateral (doc 10 C15). */
 @Controller()

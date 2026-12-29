@@ -170,7 +170,7 @@ describe("payments after the first (doc 10 C14)", () => {
     expect(firstPayment(900n, {})).toEqual({ max: 900n, suggested: 900n });
   });
   it("a payment leads to the next stage or the end; an approved stage can only be paid", () => {
-    expect(SR.payout).toEqual(["stages", "completed"]);
+    expect(SR.payout).toEqual(["stages", "completed", "cancelled"]);
     expect(SR.stage_review).toEqual(["stage_approval", "stages", "completed"]);
     expect(SR.stage_approval).toEqual(["payout", "stage_review", "completed"]);
     expect(PAYMENT_STAGE.approved).toEqual(["paid"]);
