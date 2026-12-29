@@ -15,28 +15,14 @@ export interface OfferingTerms {
   min_amount: string | null; // keep_raised: the least that is issued; null = any amount
   under_subscription_rule: UnderSubscriptionRule;
   investor_rate: string; // annual, "0.23"
-  applicant_rate: string; // annual, ≥ investor_rate (D26: the spread is the fund's)
+   // annual, ≥ investor_rate (D26: the spread is the fund's)
   duration_days: number; // from issue to maturity
   subscription_open_on: IsoDate;
   subscription_close_on: IsoDate;
   close_on_target: boolean;
   min_units_per_org: number;
   max_units_per_org: number | null;
-  /** What the project company pays the fund for (doc 10 C26); shown to investors with the amount. */
-  fund_services?: FundService[];
-  /** Fixed by the server when the terms are saved. Offerings before C26 have none and follow the rate policy. */
-  repayment_order?: "investors_first";
 }
-
-/** The fund's services to the project company, paid by the difference of the two rates. */
-export const FUND_SERVICES = {
-  assessment: "ارزیابی اعتباری شرکت و بررسی طرح",
-  offering: "معرفی طرح، برگزاری پذیره‌نویسی و ثبت واحدها",
-  collateral: "دریافت، نگهداری و وصول تضامین",
-  monitoring: "نظارت بر اجرای طرح و مصرف وجوه",
-  payments: "مدیریت پرداخت به شرکت، بازپرداخت و تسویه",
-} as const;
-export type FundService = keyof typeof FUND_SERVICES;
 
 export const DEFAULT_FACE_VALUE = "10000000"; // 1,000,000 toman per unit
 export const MAX_WINDOW_DAYS = 90;
@@ -64,8 +50,6 @@ export function validateOfferingTerms(t: OfferingTerms, requestedAmount?: Rial, 
   }
   if (t.under_subscription_rule === "all_or_nothing" && t.min_amount !== null) add("min_amount", "در قاعده‌ی «همه یا هیچ» حداقل مبلغ معنا ندارد.");
   if (!rateOk(t.investor_rate)) add("investor_rate", "نرخ سود سرمایه‌گذار باید بین صفر و ۱۰۰٪ باشد.");
-  if (!rateOk(t.applicant_rate)) add("applicant_rate", "نرخ تأمین مالی شرکت باید بین صفر و ۱۰۰٪ باشد.");
-  if (rateOk(t.investor_rate) && rateOk(t.applicant_rate) && lt(t.applicant_rate, t.investor_rate)) add("applicant_rate", "نرخ شرکت نباید از نرخ سرمایه‌گذار کمتر باشد.");
   if (!Number.isInteger(t.duration_days) || t.duration_days < 30 || t.duration_days > 3650) add("duration_days", "مدت باید بین ۳۰ تا ۳۶۵۰ روز باشد.");
   let datesOk = true;
   try { parseIso(t.subscription_open_on); parseIso(t.subscription_close_on); } catch { datesOk = false; add("subscription_open_on", "تاریخ‌های پذیره‌نویسی معتبر نیست."); }
@@ -79,7 +63,6 @@ export function validateOfferingTerms(t: OfferingTerms, requestedAmount?: Rial, 
   if (!Number.isInteger(t.min_units_per_org) || t.min_units_per_org < 1) add("min_units_per_org", "حداقل خرید هر شرکت دست‌کم یک واحد است.");
   else if (units > 0n && BigInt(t.min_units_per_org) > units) add("min_units_per_org", "حداقل خرید از کل واحدها بیشتر است.");
   if (t.max_units_per_org !== null && (!Number.isInteger(t.max_units_per_org) || t.max_units_per_org < t.min_units_per_org)) add("max_units_per_org", "حداکثر خرید هر شرکت نباید از حداقل کمتر باشد.");
-  if (rateOk(t.investor_rate) && rateOk(t.applicant_rate) && lt(t.investor_rate, t.applicant_rate) && !t.fund_services?.length) add("fund_services", "خدماتی را که صندوق در برابر درآمد خود به شرکت می‌دهد مشخص کنید؛ به سرمایه‌گذاران نشان داده می‌شود.");
   return p;
 }
 
@@ -94,12 +77,8 @@ export function expectedReturnPerUnit(t: OfferingTerms): Rial {
   return returnPerUnit({ faceValuePerUnit: BigInt(t.face_value_per_unit), annualRate: t.investor_rate, issueDate: issue, maturityDate: addDays(issue, t.duration_days) });
 }
 
-/** The fund's income: what the company pays above the investors' principal and return, if the whole target is raised. */
-export function fundIncome(t: OfferingTerms): { per_unit: Rial; total: Rial; percent: string } {
-  const issue = addDays(t.subscription_close_on, 1), at = (annualRate: string) => returnPerUnit({ faceValuePerUnit: BigInt(t.face_value_per_unit), annualRate, issueDate: issue, maturityDate: addDays(issue, t.duration_days) });
-  const per = at(t.applicant_rate) - at(t.investor_rate), bp = (per * 100_000n) / BigInt(t.face_value_per_unit); // thousandths of a percent
-  return { per_unit: per, total: per * totalUnits(t), percent: (Number((bp + 5n) / 10n) / 100).toString() };
-}
+/** What the fund owes the investors at maturity for `amount` raised: principal and return. */
+export const owedToInvestors = (t: OfferingTerms, amount: Rial): Rial => amount + expectedReturnPerUnit(t) * (amount / BigInt(t.face_value_per_unit));
 
 export interface TermsBlock { p: string; bold?: boolean; center?: boolean }
 /**
@@ -107,36 +86,28 @@ export interface TermsBlock { p: string; bold?: boolean; center?: boolean }
  * the fixed sentences before real use. Published offerings keep the text they were published with.
  */
 export function investorTerms(x: { code: string; title: string; company: string; fund: string; terms: OfferingTerms }): TermsBlock[] {
-  const t = x.terms, i = fundIncome(t), n = (v: bigint | number) => toPersianDigits(v.toString().replace(/\B(?=(\d{3})+$)/g, "٬")), toman = (r: bigint) => `${n(r / 10n)} تومان`;
+  const t = x.terms, n = (v: bigint | number) => toPersianDigits(v.toString().replace(/\B(?=(\d{3})+$)/g, "٬")), toman = (r: bigint) => `${n(r / 10n)} تومان`;
   const pct = (d: string) => `${toPersianDigits(String(Math.round(Number(d) * 1e6) / 1e4)).replace(".", "٫")} درصد`, day = (d: string) => toPersianDigits(isoToJalali(d));
   const out: TermsBlock[] = [{ p: `شرایط پذیره‌نویسی فرصت ${x.code}`, bold: true, center: true }];
   let a = 0, b = 0;
   const head = (s: string) => { b = 0; out.push({ p: `${n(++a)}. ${s}`, bold: true }); }, say = (s: string) => out.push({ p: `${n(a)}-${n(++b)}. ${s}` });
   head("طرف‌ها و موضوع");
-  say(`این شرایط، توافق ${x.fund} («صندوق») با هر سرمایه‌گذاری است که در این فرصت واحد می‌خرد. موضوع آن تأمین مالی طرح «${x.title}» متعلق به ${x.company} («شرکت») است.`);
-  say("قرارداد تأمین مالی با شرکت را فقط صندوق امضا می‌کند. سرمایه‌گذار قرارداد جداگانه‌ای با شرکت ندارد.");
-  head("بازده و ریسک");
-  say(`قیمت هر واحد ${toman(BigInt(t.face_value_per_unit))}، مدت ${n(t.duration_days)} روز از تاریخ انتشار و سود پیش‌بینی‌شده سالانه ${pct(t.investor_rate)} است. سود به صورت ساده حساب و همراه اصل، یک‌جا در سررسید پرداخت می‌شود.`);
-  say("پرداخت اصل و سود به بازپرداخت شرکت و وصول تضامین آن بستگی دارد. صندوق پرداخت اصل یا سود را تضمین نمی‌کند و ممکن است تمام یا بخشی از مبلغ سرمایه‌گذاری دیر پرداخت شود یا از دست برود.");
-  head("نمایندگی صندوق");
-  say("سرمایه‌گذار به صندوق وکالت می‌دهد که قرارداد با شرکت را امضا و اجرا کند، بر آن نظارت کند، تضامین را بگیرد و نگه دارد، طلب را وصول کند و در صورت لزوم اقدام قانونی انجام دهد.");
-  say("صندوق در این نمایندگی منافع سرمایه‌گذاران را رعایت می‌کند و در برابر کوتاهی یا تخلف خود مسئول است.");
-  head("درآمد صندوق");
-  if (i.per_unit > 0n) {
-    say(`شرکت افزون بر سهم سرمایه‌گذاران، بابت خدمات صندوق مبلغی به صندوق می‌پردازد. اگر کل مبلغ هدف جمع شود، این مبلغ حدود ${toman(i.total)}، برابر ${toPersianDigits(i.percent).replace(".", "٫")} درصد مبلغ تأمین مالی برای کل مدت است و با مبلغ کمتر، به همان نسبت کم می‌شود.`);
-    say(`خدمات صندوق به شرکت: ${(t.fund_services ?? []).map((s) => FUND_SERVICES[s]).join("؛ ")}.`);
-    say("سود پیش‌بینی‌شده‌ی اعلام‌شده به سرمایه‌گذار، پس از در نظر گرفتن این درآمد است و مبلغ دیگری از آن کم نمی‌شود، مگر هزینه‌های وصول طلب طبق بند ۷-۲.");
-  } else say("صندوق از این فرصت درآمدی از محل تفاوت نرخ ندارد.");
+  say(`این شرایط، قرارداد ${x.fund} («صندوق») با هر سرمایه‌گذاری است که در این فرصت واحد می‌خرد. مبلغ جمع‌شده صرف تأمین مالی طرح «${x.title}» متعلق به ${x.company} («شرکت») می‌شود.`);
+  say("صندوق این مبلغ را با قراردادی جداگانه و به نام و حساب خود در اختیار شرکت می‌گذارد. سرمایه‌گذار طرف آن قرارداد نیست و مفاد آن، از جمله نرخ، اقساط و وثایق، محرمانه است.");
+  head("تعهد صندوق");
+  say(`قیمت هر واحد ${toman(BigInt(t.face_value_per_unit))} و سود سالانه‌ی آن ${pct(t.investor_rate)} است که به صورت ساده حساب می‌شود. صندوق متعهد است ${n(t.duration_days)} روز پس از تاریخ انتشار، اصل و سود را یک‌جا به سرمایه‌گذار بپردازد.`);
+  say("این تعهد بر عهده‌ی خود صندوق است؛ اگر شرکت بدهی خود را به صندوق دیر بپردازد یا نپردازد، تعهد صندوق به سرمایه‌گذار کم نمی‌شود و به تأخیر نمی‌افتد.");
+  say("بازپرداخت به توان مالی صندوق بستگی دارد. این سرمایه‌گذاری سپرده‌ی بانکی نیست و شخص دیگری آن را ضمانت نکرده است.");
+  head("استفاده از وجوه و درآمد صندوق");
+  say("شرکت ممکن است بدهی خود را پیش از سررسید سرمایه‌گذاران و به صورت قسطی بپردازد. این پول متعلق به صندوق است و صندوق می‌تواند تا سررسید از آن استفاده کند.");
+  say("مبلغی که شرکت به صندوق می‌پردازد بیش از مبلغی است که صندوق به سرمایه‌گذاران می‌پردازد. تفاوت این دو درآمد صندوق است.");
   head("پذیره‌نویسی");
   say(`پذیره‌نویسی از ${day(t.subscription_open_on)} تا ${day(t.subscription_close_on)} است. با تأیید خرید، مبلغ در کیف پول سرمایه‌گذار رزرو می‌شود و تا زمانی که پذیره‌نویسی باز است می‌توان آن را لغو کرد.`);
   say(t.under_subscription_rule === "all_or_nothing" ? "اگر کل مبلغ هدف جمع نشود، فرصت لغو می‌شود و همه‌ی مبلغ رزروشده به کیف پول سرمایه‌گذاران برمی‌گردد."
     : `اگر کل مبلغ هدف جمع نشود، تأمین مالی با مبلغ جمع‌شده انجام می‌شود${t.min_amount ? `، به شرط آنکه دست‌کم ${toman(BigInt(t.min_amount))} باشد؛ در غیر این صورت فرصت لغو و مبلغ رزروشده برگردانده می‌شود` : ""}.`);
-  head("بازپرداخت");
-  say("مبلغی که شرکت می‌پردازد، نخست صرف اصل و سود سرمایه‌گذاران می‌شود و درآمد صندوق پس از پرداخت کامل آن برداشت می‌شود.");
-  say("سهم هر سرمایه‌گذار به نسبت واحدهای او به کیف پولش واریز می‌شود.");
-  head("دیرکرد و نکول");
-  say("اگر شرکت در سررسید کامل نپردازد، صندوق به سرمایه‌گذاران اطلاع می‌دهد و برای وصول طلب و تضامین اقدام می‌کند.");
-  say("مبلغ وصول‌شده پس از کسر هزینه‌های مستند وصول، به نسبت واحدها میان سرمایه‌گذاران تقسیم می‌شود.");
+  head("پرداخت در سررسید");
+  say("اصل و سود در سررسید به کیف پول سرمایه‌گذار واریز می‌شود. پیش از سررسید پرداخت یا بازخریدی انجام نمی‌شود.");
+  say("اگر صندوق در سررسید مبلغ را کامل نپردازد، سرمایه‌گذار می‌تواند همه‌ی طلب خود را از صندوق مطالبه کند.");
   head("اطلاعات");
   say("صندوق نام و مبلغ سرمایه‌گذاری هر سرمایه‌گذار را می‌داند. شرکت فقط مجموع مبلغ جمع‌شده را می‌بیند. در ثبت واحدها روی بلاکچین، داده‌ی شخصی نوشته نمی‌شود.");
   say("متن این شرایط پس از انتشار فرصت تغییر نمی‌کند.");

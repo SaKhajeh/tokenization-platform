@@ -60,8 +60,8 @@ const bal = async (x: any) => (await t.http.get(`${V}/balances`).set(x.admin.aut
 
 const terms = (o: Partial<Record<string, unknown>> = {}) => ({
   face_value_per_unit: "10000000", target_amount: String(10n * B), min_amount: null, under_subscription_rule: "all_or_nothing",
-  investor_rate: "0.24", applicant_rate: "0.27", duration_days: 365, subscription_open_on: today(), subscription_close_on: plus(today(), 20),
-  close_on_target: true, min_units_per_org: 10, max_units_per_org: 800, fund_services: ["assessment", "collateral"], ...o,
+  investor_rate: "0.24", duration_days: 365, subscription_open_on: today(), subscription_close_on: plus(today(), 20),
+  close_on_target: true, min_units_per_org: 10, max_units_per_org: 800, ...o,
 });
 const seriesBody = (o = {}) => ({ title: "حسگرهای صنعتی — مرحله‌ی دوم", summary: "تأمین مالی خرید تجهیزات خط تولید حسگرهای صنعتی؛ بازپرداخت از قرارداد فروش با مشتری صنعتی.", terms: terms(o) });
 
@@ -83,9 +83,9 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     expect((await t.db.query(`select amount_rials::text as a from limit_usages where source_type = 'application' and source_id = $1 and active`, [p.appId])).rows[0].a).toBe(String(10n * B));
 
     // terms: the officer; problems are reported together
-    const wrong = await t.http.post(`${V}/admin/applications/${p.appId}/series`).set(tok.auth).set(idem()).send(seriesBody({ target_amount: String(11n * B), applicant_rate: "0.2" }));
+    const wrong = await t.http.post(`${V}/admin/applications/${p.appId}/series`).set(tok.auth).set(idem()).send(seriesBody({ target_amount: String(11n * B), investor_rate: ".000000" }));
     expect(wrong.status).toBe(422);
-    expect(wrong.body.error.details.problems.map((x: any) => x.field)).toEqual(expect.arrayContaining(["target_amount", "applicant_rate"]));
+    expect(wrong.body.error.details.problems.map((x: any) => x.field)).toEqual(expect.arrayContaining(["target_amount", "investor_rate"]));
     const s = (await t.http.post(`${V}/admin/applications/${p.appId}/series`).set(tokFm.auth).set(idem()).send(seriesBody()).expect(201)).body;
     expect(s.series_code).toMatch(/^TP14\d{2}-\d{3}$/);
     expect(s.application_status).toBe("terms_negotiation");
@@ -108,7 +108,6 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     const list = (await t.http.get(`${V}/opportunities`).set(i1.admin.auth).set(i1.org).expect(200)).body;
     const o = list.find((x: any) => x.series_code === s.series_code);
     expect(o).toMatchObject({ status: "subscription_open", window_open: true, investor_rate: "0.24", total_units: "1000", remaining_units: "1000", raised_amount: "0", own: false });
-    expect(o.applicant_rate).toBeUndefined(); // the spread is the fund's
     const own = (await t.http.get(`${V}/opportunities/${s.series_code}`).set(p.admin.auth).set(p.org).expect(200)).body;
     expect(own.own).toBe(true);
     const q0 = (await t.http.post(`${V}/subscriptions/quote`).set(p.admin.auth).set(p.org).send({ series_code: s.series_code, units: "10" }).expect(200)).body;
@@ -117,15 +116,15 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     // quote: rules and expected return
     const q1 = (await t.http.post(`${V}/subscriptions/quote`).set(i1.admin.auth).set(i1.org).send({ series_code: s.series_code, units: "1000" }).expect(200)).body;
     expect(q1.errors).toEqual(expect.arrayContaining(["ABOVE_MAX_UNITS", "INSUFFICIENT_BALANCE"]));
-    const sub = (body: any, who: any, as = who.admin) => t.http.post(`${V}/subscriptions`).set(as.auth).set(who.org).set(idem()).send({ series_code: s.series_code, terms_hash: o.terms_hash, accept_terms: true, accept_risk: true, accept_fund_income: true, ...body });
+    const sub = (body: any, who: any, as = who.admin) => t.http.post(`${V}/subscriptions`).set(as.auth).set(who.org).set(idem()).send({ series_code: s.series_code, terms_hash: o.terms_hash, accept_terms: true, accept_risk: true, ...body });
     expect((await sub({ units: "5" }, i1)).body.error.details.errors).toEqual(["BELOW_MIN_UNITS"]);
     expect((await sub({ units: "100", accept_risk: false }, i1)).body.error.code).toBe("CONSENTS_MISSING");
-    expect((await sub({ units: "100", accept_fund_income: false }, i1)).body.error.code).toBe("CONSENTS_MISSING");
-    // the fund's income and services are in what the investor reads and in the hash it accepts
-    expect(o).toMatchObject({ investors_first: true, fund_income: { services: ["ارزیابی اعتباری شرکت و بررسی طرح", "دریافت، نگهداری و وصول تضامین"] } });
-    expect(BigInt(o.fund_income.total)).toBe(BigInt(o.fund_income.per_unit) * BigInt(o.total_units));
-    expect(o.fund_income.per_unit).not.toBe("0");
-    expect(JSON.stringify(o.investor_text)).toContain("بابت خدمات صندوق");
+    // the investor reads that the fund owes it; nothing about the company's own contract is sent to it
+    const said = JSON.stringify(o);
+    expect(said).toContain("این تعهد بر عهده‌ی خود صندوق است");
+    expect(said).toContain("تفاوت این دو درآمد صندوق است");
+    for (const k of ["company_debt", "fund_income", "contract_no", "collateral", "plan", "CT-T-", String((10n * B * 127n) / 100n)]) expect(said).not.toContain(k);
+    expect((await t.http.get(`${V}/admin/series/${s.id}`).set(fm.auth).expect(200)).body.company_debt).toMatchObject({ company: String((10n * B * 127n) / 100n), after_maturity: false });
     expect((await sub({ units: "100", terms_hash: "0xabcdef0123" }, i1)).body.error.code).toBe("TERMS_CHANGED");
 
     // maker–checker: the preparer asks, the admin approves with step-up; money moves to reserved
@@ -179,7 +178,7 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     await t.http.post(`${V}/admin/series/${s.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200);
     const i3 = await investor(513, 2n * B);
     const o = (await t.http.get(`${V}/opportunities/${s.series_code}`).set(i3.admin.auth).set(i3.org).expect(200)).body;
-    const x = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s.series_code, units: "100", terms_hash: o.terms_hash, accept_terms: true, accept_risk: true, accept_fund_income: true }).expect(201)).body;
+    const x = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s.series_code, units: "100", terms_hash: o.terms_hash, accept_terms: true, accept_risk: true }).expect(201)).body;
     await approve(i3, x.id, 200);
     expect((await bal(i3)).available).toBe(String(1n * B));
     // the window ends: the worker closes it; 1 of 10 billion raised → cancelled, money back
@@ -200,7 +199,7 @@ describe("crowdfunding offerings (doc 09 S14–S16)", () => {
     await finalContract(t, s2.id);
     await t.http.post(`${V}/admin/series/${s2.id}/publish`).set(fm.auth).set(idem()).send({}).expect(200);
     const o2 = (await t.http.get(`${V}/opportunities/${s2.series_code}`).set(i3.admin.auth).set(i3.org).expect(200)).body;
-    const y = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s2.series_code, units: "50", terms_hash: o2.terms_hash, accept_terms: true, accept_risk: true, accept_fund_income: true }).expect(201)).body;
+    const y = (await t.http.post(`${V}/subscriptions`).set(i3.admin.auth).set(i3.org).set(idem()).send({ series_code: s2.series_code, units: "50", terms_hash: o2.terms_hash, accept_terms: true, accept_risk: true }).expect(201)).body;
     await approve(i3, y.id, 200);
     await t.http.post(`${V}/admin/series/${s2.id}/cancel`).set(fm.auth).set(idem()).send({ reason: "تغییر شرایط بازار" }).expect(200);
     expect((await bal(i3)).available).toBe(String(2n * B));

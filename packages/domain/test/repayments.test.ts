@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, builtinRules, textChanges, slotFor, slotAccepts, committeeFields, contractDebt, contractSchedule, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, builtinRules, textChanges, slotFor, slotAccepts, committeeFields, contractDebt, contractSchedule, scheduleFrom, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
 
 const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
 const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
@@ -150,5 +150,22 @@ describe("the contract library (doc 10 C22)", () => {
   it("the rule of the type decides whether instalments may differ", () => {
     const table = ["مبلغ قسط (عدد)", "روز", "فاصله اقساط (ماه)"], rows = [{ month: 1, amount: "5" }, { month: 5, amount: "7" }, { month: 6, amount: "1" }];
     expect((["equal", "regular", "free"] as const).map((m) => planProblem(table, rows, 13n, "2026-05-01", m))).toEqual(["template", "spacing", null]);
+  });
+});
+
+describe("a company financed by crowdfunding (doc 10 C26)", () => {
+  const c = { "مبلغ تأمین هزینه‌ها (عدد)": "10000", "مبلغ جعل (عدد)": "17000", "تعداد اقساط": "4", "فاصله اقساط (ماه)": "3", "دوره تنفس (ماه)": "0", "مدت عملیات (ماه)": "3" };
+  const plan = [3, 6, 9, 12].map((month, i) => ({ month, amount: i === 3 ? "11750" : "1750" }));
+  it("its instalments count from the issue date, as the contract's own table says", () => {
+    expect(scheduleFrom("2027-03-21", c, plan, 10_000n)).toEqual([{ due: "2027-06-22", amount: 1750n }, { due: "2027-09-23", amount: 1750n }, { due: "2027-12-22", amount: 1750n }, { due: "2028-03-20", amount: 11750n }]);
+  });
+  it("less was raised: every instalment in the same proportion, to the rial", () => {
+    const r = scheduleFrom("2027-03-21", c, plan, 3_333n);
+    expect(r.map((x) => x.amount)).toEqual([583n, 583n, 583n, 3917n]);
+    expect(r.reduce((a, x) => a + x.amount, 0n)).toBe((17_000n * 3_333n) / 10_000n);
+  });
+  it("without a table: equal instalments; without a count: none, and staff enter them", () => {
+    expect(scheduleFrom("2027-03-21", c, null, 10_000n).map((x) => x.amount)).toEqual([4250n, 4250n, 4250n, 4250n]);
+    expect(scheduleFrom("2027-03-21", { ...c, "تعداد اقساط": "" }, null, 10_000n)).toEqual([]);
   });
 });

@@ -3,7 +3,9 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, TextInput, fa, jdate, latin, toman } from "@tp/ui";
 import { isMoneyField, type CollateralItem } from "@tp/domain/contracts";
-import { CollateralInput, R, cleanCollateral } from "@/components/CommitteeContract";
+import { LOAN_FEE, contractDebt } from "@tp/domain/repayments";
+import { PlanEditor, type PlanValue } from "@/components/PlanEditor";
+import { CollateralInput, FROM_PLAN, R, cleanCollateral } from "@/components/CommitteeContract";
 import { ContractDecision, ContractEditor, InPerson, Slots, type SContract } from "@/components/ContractDesk";
 import { useStaff } from "@/lib/me";
 
@@ -12,25 +14,32 @@ export function AppContract({ id, amount }: { id: string; amount: string }) {
   const api = useApi();
   const { me, can } = useStaff();
   const base = `/admin/applications/${id}/contract`;
-  const q = useQuery(`appc:${id}`, () => api.get<{ contract: SContract | null; template?: { title: string; fields: string[] }; defaults?: Record<string, string> }>(base));
+  const q = useQuery(`appc:${id}`, () => api.get<{ contract: SContract | null; template?: { title: string; fields: string[]; own_plan: boolean; regular: boolean; printed: string[] }; defaults?: Record<string, string> }>(base));
   const [v, setV] = useState<Record<string, string>>({});
   const [coll, setColl] = useState<CollateralItem[]>([]);
-  const make = useAction(async (idem) => { await api.post(base, { values: val, collateral: cleanCollateral(coll) }, { idem }); q.reload(); });
+  const [own, setOwn] = useState(false);
+  const [plan, setPlan] = useState<PlanValue>({ error: null });
+  const make = useAction(async (idem) => { await api.post(base, { values: val, ...(planned && plan.rows ? { plan: plan.rows } : {}), collateral: cleanCollateral(coll) }, { idem }); q.reload(); });
   const submit = useAction(async (idem) => { await api.post(`${base}/submit`, {}, { idem }); q.reload(); });
   const x = q.data;
   if (!x) return <ErrorBanner error={q.error} />;
-  const val = Object.fromEntries((x.template?.fields ?? []).map((l) => [l, v[l] ?? x.defaults?.[l] ?? (/^مبلغ تأمین هزینه‌ها/.test(l) ? amount : "")]));
+  const planned = !!x.template?.own_plan && own;
+  // with its own table of instalments nobody types the count, the grace and the interval
+  const fields = (x.template?.fields ?? []).filter((l) => !planned || l === LOAN_FEE || (x.template!.printed.includes(l) && !FROM_PLAN.includes(l)));
+  const val = Object.fromEntries(fields.map((l) => [l, v[l] ?? x.defaults?.[l] ?? (/^مبلغ تأمین هزینه‌ها/.test(l) ? amount : "")]));
   const c = x.contract;
   if (!c) return can("contract.activate") ? (
     <Card title="قرارداد با شرکت" highlight>
       <div className="stack">
-        <p className="t-small t-muted">قالب «{x.template!.title}». این اعداد در قرارداد قفل می‌شود؛ سپس کارشناس آن را تنظیم می‌کند.</p>
-        <div className="fieldset-grid">{x.template!.fields.map((l) => isMoneyField(l)
+        <p className="t-small t-muted">قالب «{x.template!.title}». همه‌ی اعداد را شما تعیین می‌کنید و در قرارداد قفل می‌شود؛ سپس کارشناس آن را تنظیم می‌کند.</p>
+        <div className="fieldset-grid">{fields.map((l) => isMoneyField(l)
           ? <TextInput key={l} label={`${l.replace(" (عدد)", "")} (تومان)`} ltr digits value={val[l] ? (BigInt(val[l]) / 10n).toString() : ""} onValue={(t) => setV({ ...v, [l]: R(t) })} hint={val[l] ? toman(val[l]) : undefined} />
           : <TextInput key={l} label={l} value={val[l]} onValue={(t) => setV({ ...v, [l]: latin(t) })} />)}</div>
+        {x.template!.own_plan && <PlanEditor principal={BigInt(amount)} debt={contractDebt(val)} regular={x.template!.regular} fromPayment debtLabel="کل بدهی شرکت (مبلغ جعل)" onMode={setOwn} onValue={setPlan} />}
+        {contractDebt(val) > BigInt(amount) && <p className="t-small t-muted">شرکت در پایان {toman((contractDebt(val) - BigInt(amount)).toString())} بیش از اصل می‌پردازد. سرمایه‌گذاران این قرارداد را نمی‌بینند.</p>}
         <CollateralInput value={coll} onValue={setColl} />
         <ErrorBanner error={make.error} />
-        <div><Button busy={make.busy} disabled={Object.values(val).some((t) => !t)} onClick={() => make.run()}>ثبت اعداد و شروع قرارداد</Button></div>
+        <div><Button busy={make.busy} disabled={Object.values(val).some((t) => !t) || (planned && !!plan.error)} onClick={() => make.run()}>ثبت اعداد و شروع قرارداد</Button></div>
       </div>
     </Card>
   ) : <Card title="قرارداد با شرکت"><p className="t-muted">اعداد قرارداد را مدیر صندوق پس از مصوبه‌ی کمیته ثبت می‌کند.</p></Card>;

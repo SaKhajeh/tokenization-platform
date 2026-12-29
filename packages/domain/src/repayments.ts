@@ -6,7 +6,7 @@
  *  - the late penalty counts from the due date on the overdue amount, daily per thousand or yearly percent.
  */
 import { daysBetween, jalaliToIso, type IsoDate } from "./jalali.js";
-import { addJalaliMonthsClamped } from "./contracts.js";
+import { addJalaliMonthsClamped, type PlanRow } from "./contracts.js";
 import type { ContractRules } from "./contractTypes.js";
 import type { Machine } from "./stateMachines.js";
 
@@ -22,6 +22,21 @@ export const LOAN_FEE = "مبلغ کارمزد (عدد)";
 export function contractDebt(c: Record<string, unknown>): bigint {
   if (c["مبلغ فروش اقساطی (عدد)"] !== undefined) return whole(c["مبلغ فروش اقساطی (عدد)"]) - whole(c["مبلغ پیش‌پرداخت (عدد)"]);
   return c["مبلغ جعل (عدد)"] !== undefined ? whole(c["مبلغ جعل (عدد)"]) : whole(c["مبلغ تسهیلات (عدد)"]) + whole(c[LOAN_FEE]);
+}
+/** The money the company receives by the contract. */
+export const contractPrincipal = (c: Record<string, unknown>): bigint => whole(c["مبلغ تأمین هزینه‌ها (عدد)"] ?? c["مبلغ تسهیلات (عدد)"]);
+/**
+ * The instalments of a company financed by crowdfunding (doc 10 C26): the contract's plan counted from the day the units
+ * were issued, for what was really raised. The dates printed in the contract are an estimate, since the money comes later.
+ */
+export function scheduleFrom(start: IsoDate, c: Record<string, unknown>, plan: readonly PlanRow[] | null, raised: bigint): Instalment[] {
+  const n = (k: string) => Number(whole(c[k])), debt = contractDebt(c), principal = contractPrincipal(c) || raised;
+  const count = n("تعداد اقساط") || n("تعداد"), every = n("فاصله اقساط (ماه)") || 1, first = (n("مدت عملیات (ماه)") || n("مدت پرداخت (ماه)")) + n("دوره تنفس (ماه)") || every;
+  const months = plan?.length ? plan.map((r) => r.month ?? 0) : Array.from({ length: count }, (_, i) => first + i * every);
+  if (debt <= 0n || !months.length || months.some((m) => m < 1)) return [];
+  const full = plan?.length ? plan.map((r) => BigInt(r.amount)) : splitEqual(debt, count), total = (debt * raised) / principal;
+  let left = total;
+  return full.map((a, i) => { const amount = i === full.length - 1 ? left : (a * raised) / principal; left -= amount; return { due: addJalaliMonthsClamped(start, months[i]), amount }; }).filter((r) => r.amount > 0n);
 }
 /** Equal instalments; the last one takes the remainder. */
 export function splitEqual(total: bigint, count: number): bigint[] {

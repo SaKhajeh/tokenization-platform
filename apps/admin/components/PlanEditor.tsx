@@ -14,7 +14,7 @@ const todayIso = () => new Date(Date.now() + 3.5 * 3600_000).toISOString().slice
  * How the debt is paid back (doc 10 C18): equal instalments, the profit first and the principal at the end, or any dates
  * and amounts. The pattern only fills the table; every row can be changed as long as the rows add up to the debt.
  */
-export function PlanEditor({ principal, debt, regular, debtLabel, onMode, onValue }: { principal: bigint; debt: bigint; regular: boolean; debtLabel: string; onMode: (own: boolean) => void; onValue: (v: PlanValue) => void }) {
+export function PlanEditor({ principal, debt, regular, fromPayment = false, debtLabel, onMode, onValue }: { principal: bigint; debt: bigint; regular: boolean; fromPayment?: boolean; debtLabel: string; onMode: (own: boolean) => void; onValue: (v: PlanValue) => void }) {
   const [mode, setMode] = useState<Mode>("equal");
   const [every, setEvery] = useState("3");
   const [count, setCount] = useState("4");
@@ -49,7 +49,7 @@ export function PlanEditor({ principal, debt, regular, debtLabel, onMode, onValu
         <TextInput label="تعداد نوبت‌ها" ltr digits value={count} onValue={(v) => setCount(digits(v))} hint={n(every) && n(count) ? `اصل بدهی در ماه ${fa(n(every) * n(count))} پرداخت می‌شود` : undefined} />
       </div>}
       {mode !== "equal" && <>
-        {mode === "custom" && !regular && <Select label="زمان قسط‌ها" value={dates} onValue={(v) => setDates(v as "month" | "due")} options={[["month", "چند ماه پس از قرارداد"], ["due", "تاریخ مشخص"]]} />}
+        {mode === "custom" && !regular && !fromPayment && <Select label="زمان قسط‌ها" value={dates} onValue={(v) => setDates(v as "month" | "due")} options={[["month", "چند ماه پس از قرارداد"], ["due", "تاریخ مشخص"]]} />}
         {rows.map((r, i) => (
           <div key={i} className="slot-row">
             {dates === "month" ? <TextInput label={`قسط ${fa(i + 1)} — ماه`} ltr digits value={r.month} onValue={(v) => upd(i, { month: digits(v) })} /> : <JalaliDateInput label={`سررسید قسط ${fa(i + 1)}`} value={r.due} onValue={(v) => upd(i, { due: v })} />}
@@ -59,7 +59,7 @@ export function PlanEditor({ principal, debt, regular, debtLabel, onMode, onValu
         ))}
         <div><Button size="sm" variant="outline" onClick={() => setRows([...rows, { month: "", due: "", amount: "" }])}>افزودن قسط</Button></div>
         <KV rows={[[debtLabel, toman(debt)], ["جمع قسط‌ها", toman(sum + (gap > 0n && gap < 10n ? gap : 0n))]]} />
-        {dates === "month" && <p className="t-small t-muted">ماه‌ها از ۱۰ روز پس از تاریخ قرارداد شمرده می‌شود. همین جدول در متن قرارداد چاپ و مبنای یادآوری و وجه التزام می‌شود.</p>}
+        {dates === "month" && <p className="t-small t-muted">{fromPayment ? "ماه‌ها از روز انتشار واحدها شمرده می‌شود؛ تاریخ‌های چاپ‌شده در قرارداد تخمینی است و تاریخ‌های قطعی پس از پرداخت به شرکت اعلام می‌شود. " : "ماه‌ها از ۱۰ روز پس از تاریخ قرارداد شمرده می‌شود. "}همین جدول در متن قرارداد چاپ و مبنای یادآوری و وجه التزام می‌شود.</p>}
         {error && <p className="field-error">{error}</p>}
       </>}
     </section>

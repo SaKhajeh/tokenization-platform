@@ -25,7 +25,7 @@ export default function RepaymentsPage() {
         <Card>{rows.length ? <div className="table-wrap"><table className="table">
           <thead><tr><th>درخواست</th><th>شرکت</th><th>خدمت</th><th>کل</th><th>مانده</th><th>معوق</th><th>قسط بعدی</th><th>وضعیت</th></tr></thead>
           <tbody>{rows.map((r) => <tr key={r.request_id}>
-            <td><Link href={`/service-requests/${r.request_id}`}>{r.request_no}</Link></td><td>{r.org_name}</td><td>{SERVICE_FA[r.service as keyof typeof SERVICE_FA]}</td><td>{tomanShort(r.total)}</td><td>{tomanShort(r.remaining)}</td><td>{r.overdue === "0" ? "—" : tomanShort(r.overdue)}</td>
+            <td><Link href={r.service === "crowdfunding" ? `/applications/${r.request_id}` : `/service-requests/${r.request_id}`}>{r.request_no}</Link></td><td>{r.org_name}</td><td>{r.service === "crowdfunding" ? "تأمین مالی جمعی" : SERVICE_FA[r.service as keyof typeof SERVICE_FA]}</td><td>{tomanShort(r.total)}</td><td>{tomanShort(r.remaining)}</td><td>{r.overdue === "0" ? "—" : tomanShort(r.overdue)}</td>
             <td>{r.next ? <>{jdate(r.next.due)}<div className="t-small t-muted">{tomanShort(r.next.amount)}</div></> : "—"}</td>
             <td><Chip tone={r.status === "settled" ? "success" : !r.has_schedule ? "warning" : r.days_late || r.called ? "danger" : "info"}>{r.status === "settled" ? "تسویه شد" : !r.has_schedule ? "بدون جدول" : r.called ? "کل بدهی حال شده" : r.days_late ? `${fa(r.days_late)} روز تأخیر` : "در موعد"}</Chip></td>
           </tr>)}</tbody></table></div> : q.data ? <Empty title={tab === "overdue" ? "قسط معوقی نیست" : "موردی نیست"} /> : null}</Card>

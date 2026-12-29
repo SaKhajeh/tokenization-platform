@@ -10,7 +10,7 @@
  * multiple-use contract are freed and the collateral goes back.
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, contractSchedule, builtinRules, seriousMonths, type ContractRules, lateRule, loanState, numberWords, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
+import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, contractSchedule, daysBetween, scheduleFrom, builtinRules, seriousMonths, type ContractRules, lateRule, loanState, numberWords, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -59,6 +59,9 @@ const E = {
   reserved: () => new ApiError(409, "PAYOUT_SETTLES_THIS", "A payout under way settles this debt", "یک دستور پرداخت در جریان، بخشی از این بدهی را تسویه می‌کند؛ پس از انجام یا لغو آن ادامه دهید."),
   unpaid: () => new ApiError(409, "LOAN_NOT_SETTLED", "The facility is not settled", "تا بدهی تسویه نشده، وثیقه بازگردانده نمی‌شود."),
 };
+/** A loan belongs to a service request, or to an application financed by crowdfunding (doc 10 C26). */
+const kindOf = (r: any) => (r.service === "crowdfunding" ? "application" : "service_request") as "application" | "service_request";
+const pageOf = (r: any) => (r.service === "crowdfunding" ? `/applications/${r.id}` : `/services/requests/${r.id}`);
 export type LoanProposal = { reason: string } & (
   | { kind: "call"; ground: "late" | "breach"; pay_by: string }
   | { kind: "reschedule"; items: { due: string; amount: string }[]; guarantor_consent?: boolean }
@@ -89,17 +92,43 @@ export class RepaymentsService {
     const late = lateRule(c.committee ?? {});
     await q.query(`insert into facility_loans (request_id, org_id, contract_id, rows, late_kind, late_rate, pro_rata) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`,
       [r.id, r.org_id, c.id, JSON.stringify(rows.map((x) => ({ due: x.due, amount: x.amount.toString() }))), late.kind, late.rate, (await this.contracts.typeOf(q, c)).rules.late_payment === "pro_rata"]);
-    if (!rows.length) await staffTask(q, { title: `ثبت جدول بازپرداخت ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "credit_manager", key: "repay.schedule", dueInHours: 72 });
+    if (!rows.length) await staffTask(q, { title: `ثبت جدول بازپرداخت ${r.request_no ?? ""}`.trim(), linkedType: kindOf(r), linkedId: r.id, role: "credit_manager", key: "repay.schedule", dueInHours: 72 });
+  }
+
+  /**
+   * The company received the money raised for it: its debt to the fund starts, by its own contract and from the issue date.
+   * An instalment a day or two past the investors' maturity (a leap year) is due on that day.
+   */
+  async openSeries(q: Queryable, s: any) {
+    const c = (await q.query(`select c.*, a.application_no from contracts c join applications a on a.id = c.application_id where c.application_id = $1 and c.status = 'final' limit 1`, [s.application_id])).rows[0];
+    if (!c || (await q.query(`select 1 from facility_loans where request_id = $1`, [s.application_id])).rows[0]) return;
+    const end = iso(s.maturity_date), late = lateRule(c.committee ?? {});
+    const rows = scheduleFrom(iso(s.issue_date), c.committee ?? {}, c.plan, big(s.issued_amount)).map((x) => ({ due: x.due > end && daysBetween(end, x.due) <= 3 ? end : x.due, amount: x.amount.toString() }));
+    await q.query(`insert into facility_loans (request_id, application_id, org_id, contract_id, rows, source, late_kind, late_rate, pro_rata) values ($1,$1,$2,$3,$4,'series',$5,$6,$7)`,
+      [s.application_id, s.applicant_org_id, c.id, JSON.stringify(rows), late.kind, late.rate, (await this.contracts.typeOf(q, c)).rules.late_payment === "pro_rata"]);
+    if (rows.length) await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "loan.opened", params: { link: `/applications/${s.application_id}`, no: c.application_no, n: rows.length, amount: rows[0].amount, date: rows[0].due }, dedupeKey: `loan_opened:${s.application_id}` });
+    else await staffTask(q, { title: `ثبت جدول بازپرداخت ${c.application_no}`, linkedType: "application", linkedId: s.application_id, role: "credit_manager", key: "repay.schedule", dueInHours: 72 });
+  }
+  /** What the companies financed by crowdfunding still have to pay, not counting what is overdue. */
+  async expected(q: Queryable): Promise<Map<string, { due: string; amount: bigint }[]>> {
+    const out = new Map<string, { due: string; amount: bigint }[]>();
+    for (const { request_id } of (await q.query(`select request_id from facility_loans where application_id is not null and status = 'active'`)).rows)
+      out.set(request_id, (await this.load(q, request_id)).state.rows.filter((r) => r.state === "due").map((r) => ({ due: r.due, amount: r.amount - r.paid })));
+    return out;
   }
 
   private async load(q: Queryable, requestId: string, o: { orgId?: string; lock?: boolean } = {}): Promise<Loaded> {
     const loan = (await q.query(`select * from facility_loans where request_id = $1 ${o.orgId ? "and org_id = $2" : ""} ${o.lock ? "for update" : ""}`, o.orgId ? [requestId, o.orgId] : [requestId])).rows[0];
     if (!loan) throw Errors.notFound("Loan");
-    const request = (await q.query(`select r.*, o.legal_name from service_requests r join orgs o on o.id = r.org_id where r.id = $1`, [requestId])).rows[0];
+    const request = loan.application_id
+      ? (await q.query(`select a.id, a.applicant_org_id as org_id, a.application_no as request_no, 'crowdfunding' as service, 'completed' as status, a.requested_amount as approved_amount, o.legal_name from applications a join orgs o on o.id = a.applicant_org_id where a.id = $1`, [requestId])).rows[0]
+      : (await q.query(`select r.*, o.legal_name from service_requests r join orgs o on o.id = r.org_id where r.id = $1`, [requestId])).rows[0];
     const payments = (await q.query(`select p.*, o.way, o.reference, n.request_no as from_no, n.id as from_id from facility_repayments p left join outside_payments o on o.id = p.outside_id left join service_payouts s on s.id = p.payout_id left join service_requests n on n.id = s.request_id where p.request_id = $1 order by p.paid_on, p.created_at`, [requestId])).rows;
-    const paidOut = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [requestId])).rows[0].s);
+    const paidOut = big((await q.query(loan.application_id
+      ? `select coalesce(sum(d.amount), 0)::text as s from disbursements d join series s on s.id = d.series_id where s.application_id = $1 and d.status = 'completed'`
+      : `select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [requestId])).rows[0].s);
     const all: Instalment[] = loan.rows.map((x: any) => ({ due: x.due, amount: big(x.amount) }));
-    const rows = loan.source === "staff" ? all : owedInstalments(all, paidOut, big(request.approved_amount));
+    const rows = loan.source !== "contract" ? all : owedInstalments(all, paidOut, big(request.approved_amount));
     const actions = (await q.query(`select a.*, u.full_name as proposer, d.full_name as decider from loan_actions a left join users u on u.id = a.proposed_by left join users d on d.id = a.decided_by where a.request_id = $1 order by a.created_at`, [requestId])).rows;
     const events = actions.filter((a: any) => a.status === "done").map((a: any): LoanEvent => {
       const e = { on: iso(a.effective_on), at: new Date(a.effective_at).toISOString() }, y = a.payload;
@@ -177,14 +206,15 @@ export class RepaymentsService {
     await this.closeTasks(q, requestId, ["loan.decide", "loan.waive", "loan.notice"], by);
     await this.notifications.done(q, x.request.org_id, `loan_offer:${requestId}`);
     await this.free(q, x.request, "facility settled");
-    if (!(await this.framework(q, requestId))) await staffTask(q, { title: `بازگرداندن وثایق ${x.request.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: requestId, role: "analyst", key: "collateral.return", dueInHours: 120 });
-    await this.notifications.notify(q, { to: { orgId: x.request.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.settled", params: { no: x.request.request_no ?? "", id: requestId }, dedupeKey: `repay_settled:${requestId}` });
+    if (!(await this.framework(q, requestId))) await staffTask(q, { title: `بازگرداندن وثایق ${x.request.request_no ?? ""}`.trim(), linkedType: kindOf(x.request), linkedId: requestId, role: "analyst", key: "collateral.return", dueInHours: 120 });
+    await this.notifications.notify(q, { to: { orgId: x.request.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.settled", params: { link: pageOf(x.request), no: x.request.request_no ?? "", id: requestId }, dedupeKey: `repay_settled:${requestId}` });
     await this.audit.append(q, { actorType: "system", orgId: x.request.org_id, action: "loan.settled", entityType: "service_request", entityId: requestId });
     return this.load(q, requestId);
   }
   /** What the request held of the credit limit and of the multiple-use contract is free again. */
   private async free(q: Queryable, r: any, reason: string) {
     if (r.usage_id) await q.query(`update limit_usages set active = false, released_at = now(), release_reason = $2 where id = $1 and active`, [r.usage_id, reason]);
+    if (r.service === "crowdfunding") await q.query(`update limit_usages set active = false, released_at = now(), release_reason = $2 where source_type = 'application' and source_id = $1 and active`, [r.id, reason]);
     await q.query(`update framework_draws set released_at = now() where request_id = $1 and released_at is null`, [r.id]);
   }
 
@@ -239,7 +269,7 @@ export class RepaymentsService {
       if (input.outcome === "collected") this.fits(x, big(c.amount), on);
       await q.query(`update instalment_cheques set status = $2, reason = $3, outcome_on = $4, outcome_by = $5 where id = $1`, [chequeId, input.outcome, reason, on, req.user!.id]);
       if (input.outcome === "collected") await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, cheque_id, recorded_by) values ($1,$2,$3,$4,'cheque',$5,$6,$7)`, [uuidv7(), c.org_id, c.request_id, String(c.amount), on, chequeId, req.user!.id]);
-      if (input.outcome === "bounced") await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.cheque_bounced", params: { no: x.request.request_no ?? "", id: c.request_id, amount: String(c.amount), reason }, action: `repay:${c.request_id}`, dedupeKey: `repay_bounced:${chequeId}` });
+      if (input.outcome === "bounced") await this.notifications.notify(q, { to: { orgId: c.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.cheque_bounced", params: { link: pageOf(x.request), no: x.request.request_no ?? "", id: c.request_id, amount: String(c.amount), reason }, action: `repay:${c.request_id}`, dedupeKey: `repay_bounced:${chequeId}` });
       await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'repay.collect' and status in ('open','in_progress') and not exists (select 1 from instalment_cheques where request_id::text = $1 and status = 'held' and due_on <= $3)`, [c.request_id, req.user!.id, tehranToday()]);
       await this.audit.append(q, { ...actor(req), orgId: c.org_id, action: `loan.cheque_${input.outcome}`, entityType: "instalment_cheque", entityId: chequeId, after: { on, reason } });
       return this.view(q, await this.after(q, c.request_id, req.user!.id), true);
@@ -293,7 +323,7 @@ export class RepaymentsService {
       const id = uuidv7();
       await q.query(`insert into outside_payments (id, org_id, request_id, amount, paid_on, way, reference, reason, document_id, recorded_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
         [id, x.request.org_id, requestId, input.amount, input.paid_on, input.way, input.reference?.trim() || null, input.reason, input.document_id, req.user!.id]);
-      await staffTask(q, { title: `تأیید پرداخت خارج از کیف پول ${x.request.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: requestId, role: "finance_manager", key: "repay.outside", dueInHours: 24 });
+      await staffTask(q, { title: `تأیید پرداخت خارج از کیف پول ${x.request.request_no ?? ""}`.trim(), linkedType: kindOf(x.request), linkedId: requestId, role: "finance_manager", key: "repay.outside", dueInHours: 24 });
       await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: "loan.outside_recorded", entityType: "outside_payment", entityId: id, after: { amount: input.amount, paid_on: input.paid_on, way: input.way } });
       return this.view(q, x, true);
     });
@@ -332,7 +362,7 @@ export class RepaymentsService {
         this.outsideOk(x, { amount: a.amount, paid_on: iso(a.paid_on) });
         await this.moveOutside(q, req, a, "confirmed", note);
         await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, outside_id, recorded_by) values ($1,$2,$3,$4,'outside',$5,$6,$7)`, [uuidv7(), r.org_id, r.id, String(a.amount), iso(a.paid_on), id, a.recorded_by]);
-        await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.recorded", params: { no: r.request_no ?? "", id: r.id, amount: String(a.amount), date: iso(a.paid_on), way: a.way }, dedupeKey: `repay_outside:${id}` });
+        await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.recorded", params: { link: pageOf(r), no: r.request_no ?? "", id: r.id, amount: String(a.amount), date: iso(a.paid_on), way: a.way }, dedupeKey: `repay_outside:${id}` });
       }
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `loan.outside_${input.decision === "approve" ? "confirmed" : "rejected"}`, entityType: "outside_payment", entityId: id, after: { note } });
       return this.view(q, input.decision === "approve" ? await this.after(q, r.id, req.user!.id) : x, true);
@@ -368,7 +398,7 @@ export class RepaymentsService {
   async settleFrom(q: Queryable, p: any, fromNo: string | null) {
     const x = await this.load(q, p.settle_request_id, { lock: true }), r = x.request;
     await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, payout_id, recorded_by) values ($1,$2,$3,$4,'facility',$5,$6,$7)`, [uuidv7(), r.org_id, r.id, String(p.settle_amount), tehranToday(), p.id, p.prepared_by]);
-    await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.refinanced", params: { no: r.request_no ?? "", id: r.id, amount: String(p.settle_amount), from: fromNo ?? "" }, dedupeKey: `repay_refinanced:${p.id}` });
+    await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.refinanced", params: { link: pageOf(r), no: r.request_no ?? "", id: r.id, amount: String(p.settle_amount), from: fromNo ?? "" }, dedupeKey: `repay_refinanced:${p.id}` });
     await this.audit.append(q, { actorType: "system", orgId: r.org_id, action: "loan.refinanced", entityType: "service_request", entityId: r.id, after: { amount: String(p.settle_amount), from: p.request_id } });
     await this.after(q, r.id, p.approved_by);
   }
@@ -416,7 +446,7 @@ export class RepaymentsService {
       await q.query(`insert into loan_actions (id, org_id, request_id, kind, payload, reason, proposed_by) values ($1,$2,$3,$4,$5,$6,$7)`, [id, x.request.org_id, requestId, kind, JSON.stringify(payload), reason, req.user!.id]);
       const no = x.request.request_no ?? "";
       const title = kind === "call" ? `تصمیم: حال‌کردن کل بدهی ${no}` : kind === "waive" ? `تصمیم: بخشش وجه التزام ${no}` : `تصمیم: زمان‌بندی تازه‌ی اقساط ${no}`;
-      await staffTask(q, { title: title.trim(), description: reason, linkedType: "service_request", linkedId: requestId, role: kind === "waive" ? "fund_manager" : "credit_manager", key: kind === "waive" ? "loan.waive" : "loan.decide", dueInHours: 48 });
+      await staffTask(q, { title: title.trim(), description: reason, linkedType: kindOf(x.request), linkedId: requestId, role: kind === "waive" ? "fund_manager" : "credit_manager", key: kind === "waive" ? "loan.waive" : "loan.decide", dueInHours: 48 });
       await this.audit.append(q, { ...actor(req), orgId: x.request.org_id, action: `loan.${kind}_proposed`, entityType: "loan_action", entityId: id, after: { ...payload, reason } });
       return this.view(q, await this.load(q, requestId), true);
     });
@@ -453,10 +483,10 @@ export class RepaymentsService {
         const to = { orgId: r.org_id, orgRoles: ["org_admin", "approver"] as any };
         if (a.kind === "call") {
           const left = x.state.outstanding.toString();
-          await this.notifications.notify(q, { to, event: "loan.called", params: { no, id: r.id, amount: left, date: a.payload.pay_by, reason: a.reason }, action: `repay:${r.id}`, dedupeKey: `loan_called:${id}` });
-          await staffTask(q, { title: `ابلاغ کتبی حال‌شدن بدهی به شرکت و ضامنین ${no}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "loan.notice", priority: "p0", dueInHours: 24 });
-        } else if (a.kind === "waive") await this.notifications.notify(q, { to, event: "loan.waived", params: { no, id: r.id, amount: String(a.payload.amount) }, dedupeKey: `loan_waived:${id}` });
-        else await this.notifications.notify(q, { to, event: "loan.offer", params: { no, id: r.id, n: a.payload.items.length }, action: `loan_offer:${r.id}`, dedupeKey: `loan_offer:${id}` });
+          await this.notifications.notify(q, { to, event: "loan.called", params: { link: pageOf(r), no, id: r.id, amount: left, date: a.payload.pay_by, reason: a.reason }, action: `repay:${r.id}`, dedupeKey: `loan_called:${id}` });
+          await staffTask(q, { title: `ابلاغ کتبی حال‌شدن بدهی به شرکت و ضامنین ${no}`.trim(), linkedType: kindOf(r), linkedId: r.id, role: "analyst", key: "loan.notice", priority: "p0", dueInHours: 24 });
+        } else if (a.kind === "waive") await this.notifications.notify(q, { to, event: "loan.waived", params: { link: pageOf(r), no, id: r.id, amount: String(a.payload.amount) }, dedupeKey: `loan_waived:${id}` });
+        else await this.notifications.notify(q, { to, event: "loan.offer", params: { link: pageOf(r), no, id: r.id, n: a.payload.items.length }, action: `loan_offer:${r.id}`, dedupeKey: `loan_offer:${id}` });
       }
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `loan.${a.kind}_${input.decision === "approve" ? "approved" : "rejected"}`, entityType: "loan_action", entityId: id, after: { note } });
       return this.view(q, await this.after(q, r.id, req.user!.id), true); // forgiving the last of the penalty can settle the loan
@@ -497,7 +527,7 @@ export class RepaymentsService {
       await this.notifications.done(q, req.org!.id, `loan_offer:${requestId}`);
       const no = x.request.request_no ?? "";
       const cheques = (await q.query(`select 1 from instalment_cheques where request_id = $1 and status = 'held' limit 1`, [requestId])).rows[0];
-      if (!accept || cheques) await staffTask(q, { title: (accept ? `قسط‌های تازه پذیرفته شد؛ چک‌ها را عوض کنید ${no}` : `شرکت زمان‌بندی تازه را نپذیرفت ${no}`).trim(), linkedType: "service_request", linkedId: requestId, role: "analyst", key: "repay.overdue", dueInHours: 72 });
+      if (!accept || cheques) await staffTask(q, { title: (accept ? `قسط‌های تازه پذیرفته شد؛ چک‌ها را عوض کنید ${no}` : `شرکت زمان‌بندی تازه را نپذیرفت ${no}`).trim(), linkedType: kindOf(x.request), linkedId: requestId, role: "analyst", key: "repay.overdue", dueInHours: 72 });
       await this.audit.append(q, { ...actor(req), orgId: req.org!.id, action: `loan.reschedule_${accept ? "accepted" : "declined"}`, entityType: "loan_action", entityId: id });
       const y = await this.load(q, requestId);
       if (accept) await this.notifications.done(q, req.org!.id, `repay:${requestId}`);
@@ -536,7 +566,7 @@ export class RepaymentsService {
        values ($1,$2,$3,'reschedule',$4,$5,'done',$6,$7,$8,$9,$10,($10::timestamptz at time zone 'Asia/Tehran')::date,$10,$11)`,
       [uuidv7(), r.org_id, r.id, JSON.stringify({ items: a.items, addendum: a.seq, ...(a.guarantors_ok ? { guarantor_consent: true } : {}) }), `الحاقیه‌ی شماره‌ی ${a.seq}: ${a.title}`, a.prepared_by, a.approved_by, a.approved_at, a.signed_by, a.signed_at, a.id]);
     if ((await q.query(`select 1 from instalment_cheques where request_id = $1 and status = 'held' limit 1`, [r.id])).rows[0])
-      await staffTask(q, { title: `الحاقیه نافذ شد؛ چک‌های اقساط را عوض کنید ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "repay.overdue", dueInHours: 72 });
+      await staffTask(q, { title: `الحاقیه نافذ شد؛ چک‌های اقساط را عوض کنید ${r.request_no ?? ""}`.trim(), linkedType: kindOf(r), linkedId: r.id, role: "analyst", key: "repay.overdue", dueInHours: 72 });
     await this.after(q, r.id, by);
     return true;
   }
@@ -556,7 +586,7 @@ export class RepaymentsService {
       const open = (await q.query(`select count(*) filter (where status in ('ok','bounced'))::int as n, count(*) filter (where status = 'ok' and due_on <= $2)::int as due, count(*) filter (where status = 'bounced')::int as bounced from debt_cheques where request_id = $1`, [r.id, tehranToday()])).rows[0];
       if (input.outcome === "bounced") {
         await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "debt.cheque_bounced", params: { no: r.request_no ?? "", id: r.id, issuer: c.issuer, amount: String(c.amount), reason }, dedupeKey: `debt_bounced:${chequeId}` });
-        await staffTask(q, { title: `پیگیری چک برگشتی ${r.request_no ?? ""}`.trim(), description: `${c.issuer} — ${reason}`, linkedType: "service_request", linkedId: r.id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 });
+        await staffTask(q, { title: `پیگیری چک برگشتی ${r.request_no ?? ""}`.trim(), description: `${c.issuer} — ${reason}`, linkedType: kindOf(r), linkedId: r.id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 });
       }
       if (!open.due) await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'repay.collect' and status in ('open','in_progress')`, [r.id, req.user!.id]);
       if (!open.bounced) await this.closeTasks(q, r.id, ["repay.serious"], req.user!.id);
@@ -582,7 +612,9 @@ export class RepaymentsService {
            or (r.service not in ('guarantee','debt') and exists (select 1 from service_payouts p where p.request_id = r.id and p.status = 'completed') and not exists (select 1 from facility_loans l where l.request_id = r.id and l.status = 'settled'))
            or exists (select 1 from guarantees g where g.request_id = r.id and g.status <> 'returned')
            or (r.service = 'debt' and exists (select 1 from debt_cheques d where d.request_id = r.id and d.status in ('ok','bounced'))))`, [k.request_id])).rows[0]
-        : (await q.query(`select 1 from contracts c join series s on s.application_id = c.application_id where c.id = $1 and s.status not in ('closed','cancelled','redeemed','paid_out')`, [k.contract_id])).rows[0];
+        : (await q.query( // its debt must be settled; before the debt starts, the offering must have been cancelled
+          `select 1 from contracts c where c.id = $1 and (exists (select 1 from facility_loans l where l.request_id = c.application_id and l.status <> 'settled')
+             or (exists (select 1 from series s where s.application_id = c.application_id and s.status <> 'cancelled') and not exists (select 1 from facility_loans l where l.request_id = c.application_id)))`, [k.contract_id])).rows[0];
       if (open) throw E.unpaid();
       await q.query(`update collateral_receipts set status = 'returned', returned_by = $2, returned_at = now() where id = $1`, [id, req.user!.id]);
       if (k.request_id && !(await q.query(`select 1 from collateral_receipts where request_id = $1 and status = 'held'`, [k.request_id])).rows[0])
@@ -618,11 +650,11 @@ export class RepaymentsService {
                 const late = n.startsWith("late"), mark = `${n}:${row.due}`;
                 if (!marks.has(mark)) {
                   marks.add(mark); out.notices++;
-                  await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: late ? "repayment.overdue" : "repayment.due", params: { no: r.request_no ?? "", id, what: row.what, amount: row.left.toString(), date: row.due, days: row.days_late }, action: `repay:${id}`, dedupeKey: `repay:${id}:${mark}` });
+                  await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: late ? "repayment.overdue" : "repayment.due", params: { link: pageOf(r), no: r.request_no ?? "", id, what: row.what, amount: row.left.toString(), date: row.due, days: row.days_late }, action: `repay:${id}`, dedupeKey: `repay:${id}:${mark}` });
                 }
               }
-              if (row.state === "overdue" && !marks.has(`task:${row.due}`)) { marks.add(`task:${row.due}`); out.tasks++; await staffTask(q, { title: `پیگیری قسط معوق ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "analyst", key: "repay.overdue", dueInHours: 72 }); }
-              if (seriouslyLate(row.due, today, x.rules) && !marks.has(`serious:${row.due}`)) { marks.add(`serious:${row.due}`); out.tasks++; await staffTask(q, { title: `بیش از ${numberWords(seriousMonths(x.rules))} ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
+              if (row.state === "overdue" && !marks.has(`task:${row.due}`)) { marks.add(`task:${row.due}`); out.tasks++; await staffTask(q, { title: `پیگیری قسط معوق ${r.request_no ?? ""}`.trim(), linkedType: kindOf(r), linkedId: id, role: "analyst", key: "repay.overdue", dueInHours: 72 }); }
+              if (seriouslyLate(row.due, today, x.rules) && !marks.has(`serious:${row.due}`)) { marks.add(`serious:${row.due}`); out.tasks++; await staffTask(q, { title: `بیش از ${numberWords(seriousMonths(x.rules))} ماه تأخیر: اطلاع به ضامنین و تصمیم ${r.request_no ?? ""}`.trim(), linkedType: kindOf(r), linkedId: id, role: "credit_manager", key: "repay.serious", priority: "p0", dueInHours: 48 }); }
             }
             await q.query(`update facility_loans set marks = $2 where request_id = $1`, [id, [...marks]]);
             if ((await this.after(q, id, null)).loan.status === "settled") out.settled++;
@@ -631,10 +663,13 @@ export class RepaymentsService {
       }
       // one task per request for the cheques to take to the bank
       for (const table of ["instalment_cheques", "debt_cheques"] as const) {
-        const ready = table === "debt_cheques" ? `c.status = 'ok' and r.status = 'completed'` : `c.status = 'held'`;
+        const from = table === "debt_cheques" ? `service_requests r where r.id = c.request_id and c.status = 'ok' and r.status = 'completed'` : `facility_loans r where r.request_id = c.request_id and c.status = 'held'`;
         await this.db.tx(async (q) => {
-          const rows = (await q.query(`update ${table} c set tasked = true from service_requests r where r.id = c.request_id and ${ready} and c.due_on <= $1 and not c.tasked returning c.request_id, r.request_no`, [today])).rows;
-          for (const [rid, no] of new Map(rows.map((y: any) => [y.request_id, y.request_no]))) { out.tasks++; await staffTask(q, { title: `وصول چک سررسیدشده ${no ?? ""}`.trim(), linkedType: "service_request", linkedId: rid as string, role: "finance_officer", key: "repay.collect", dueInHours: 24 }); }
+          const rows = (await q.query(`update ${table} c set tasked = true from ${from} and c.due_on <= $1 and not c.tasked returning c.request_id`, [today])).rows;
+          for (const rid of new Set<string>(rows.map((y: any) => y.request_id))) {
+            const r = (await q.query(`select request_no as no, 'service' as service from service_requests where id = $1 union all select application_no, 'crowdfunding' from applications where id = $1`, [rid])).rows[0];
+            out.tasks++; await staffTask(q, { title: `وصول چک سررسیدشده ${r?.no ?? ""}`.trim(), linkedType: kindOf(r), linkedId: rid, role: "finance_officer", key: "repay.collect", dueInHours: 24 });
+          }
         });
       }
       return out;

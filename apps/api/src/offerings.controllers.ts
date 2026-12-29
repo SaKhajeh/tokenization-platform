@@ -1,7 +1,6 @@
 /** Crowdfunding offerings and subscriptions (doc 09 S14–S16). */
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from "@nestjs/common";
 import { z } from "zod";
-import { FUND_SERVICES, type FundService } from "@tp/domain";
 import { OrgRoute, Req, StaffOnly } from "./common/guards.js";
 import { StepUp } from "./common/stepup.js";
 import { Idempotent } from "./common/idempotency.js";
@@ -19,10 +18,8 @@ const zText = (min: number, max: number) => z.string().trim().min(min).max(max);
 const zUnits = z.string().regex(/^[1-9]\d{0,12}$/);
 const zTerms = z.object({
   face_value_per_unit: zRial, target_amount: zRial, min_amount: zRial.nullable(), under_subscription_rule: z.enum(["all_or_nothing", "keep_raised"]),
-  investor_rate: zRate, applicant_rate: zRate, duration_days: z.number().int(), subscription_open_on: zDate, subscription_close_on: zDate,
+  investor_rate: zRate, duration_days: z.number().int(), subscription_open_on: zDate, subscription_close_on: zDate,
   close_on_target: z.boolean(), min_units_per_org: z.number().int(), max_units_per_org: z.number().int().nullable(),
-  fund_services: z.array(z.enum(Object.keys(FUND_SERVICES) as [FundService, ...FundService[]])).max(5).refine((a) => new Set(a).size === a.length).optional(),
-  repayment_order: z.literal("investors_first").optional(), // sent back as read; the server sets it
 }).strict();
 const zSeries = z.object({ title: zText(3, 200), summary: zText(30, 4000), terms: zTerms });
 
@@ -51,7 +48,7 @@ export class OfferingsController {
   @OrgRoute("org_admin", "preparer", "approver")
   @Idempotent()
   subscribe(@Req() req: AppRequest, @Body() body: unknown) {
-    const b = parse(z.object({ series_code: zCode.shape.code, units: zUnits, terms_hash: z.string().min(10).max(100), accept_terms: z.boolean(), accept_risk: z.boolean(), accept_fund_income: z.boolean().default(false) }), body);
+    const b = parse(z.object({ series_code: zCode.shape.code, units: zUnits, terms_hash: z.string().min(10).max(100), accept_terms: z.boolean(), accept_risk: z.boolean() }), body);
     return this.svc.subscribe(req, { ...b, units: BigInt(b.units) });
   }
 
@@ -76,6 +73,11 @@ export class OfferingsController {
   @Get("admin/series")
   @StaffOnly("tokenisation_officer", "fund_manager", "compliance_officer", "finance_officer", "auditor")
   staffList(@Query() qs: unknown) { return this.svc.staffList(parse(z.object({ status: z.string().max(40).optional() }), qs).status); }
+
+  /** What the fund owes investors, what the companies still have to pay, and how much of the wallet must stay (doc 10 C26). */
+  @Get("admin/investor-debts")
+  @StaffOnly("fund_manager", "finance_officer", "auditor")
+  debts() { return this.iss.investorDebts(); }
 
   @Get("admin/series/:id")
   @StaffOnly("tokenisation_officer", "fund_manager", "compliance_officer", "finance_officer", "auditor")
@@ -156,7 +158,7 @@ export class OfferingsController {
   @Post("admin/series/:id/payout-runs")
   @StaffOnly("finance_officer")
   @Idempotent()
-  preparePayout(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.iss.preparePayout(req, parse(zId, p).id, parse(z.object({ final: z.boolean().optional() }), body ?? {}).final ?? false); }
+  preparePayout(@Req() req: AppRequest, @Param() p: unknown) { return this.iss.preparePayout(req, parse(zId, p).id); }
 
   @Post("admin/payout-runs/:id/approve")
   @HttpCode(200)
@@ -169,23 +171,6 @@ export class OfferingsController {
   @StaffOnly("finance_officer", "fund_manager")
   @Idempotent()
   cancelPayout(@Req() req: AppRequest, @Param() p: unknown) { return this.iss.cancelPayout(req, parse(zId, p).id); }
-
-  @Post("admin/series/:id/default")
-  @HttpCode(200)
-  @StaffOnly("fund_manager")
-  @Idempotent()
-  declareDefault(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.iss.declareDefault(req, parse(zId, p).id, parse(z.object({ reason: zText(5, 2000) }), body).reason); }
-
-  @Get("obligations")
-  @OrgRoute()
-  obligations(@Req() req: AppRequest) { return this.iss.obligations(req); }
-
-  @Post("obligations/:code/repay")
-  @HttpCode(200)
-  @OrgRoute("org_admin", "approver")
-  @StepUp()
-  @Idempotent()
-  repay(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) { return this.iss.repay(req, parse(zCode, p).code, BigInt(parse(z.object({ amount: zRial }), body).amount)); }
 
   @Get("portfolio")
   @OrgRoute()

@@ -1,5 +1,8 @@
 /**
- * Issuance, disbursement, repayment and payouts (doc 09 S17–S20; PRD FR-CLS-3..5, FR-PAY-1..5). See @tp/domain/issuance.
+ * Issuance, disbursement and the investors' payout (doc 09 S17–S20, doc 10 C26). See @tp/domain/issuance.
+ *
+ * Two debts that do not depend on each other: the company owes the fund by its own contract (a facility loan, opened
+ * when the money reaches it: RepaymentsService.openSeries), and the fund owes the investors principal and return.
  *
  * Every money move is a ledger posting in the same transaction as the status change; every chain action goes through
  * the outbox (create_series, mint_batch, burn_batch) and the database follows the chain when it confirms
@@ -9,8 +12,8 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { keccak256, toUtf8Bytes } from "ethers";
 import {
-  DISBURSEMENT, PAYOUT_RUN, SERIES, SUBSCRIPTION, REPAYMENT_NOTICE_DAYS, addDays, buildSpreadSchedule, daysBetween, planPayout, transition,
-  type DisbursementStatus, type OfferingTerms, type PayoutRunStatus, type SeriesStatus, type SubscriptionStatus, type WaterfallOrder,
+  DISBURSEMENT, PAYOUT_RUN, SERIES, SUBSCRIPTION, REPAYMENT_NOTICE_DAYS, addDays, cashPlan, daysBetween, formatMoney, jalaliText, payoutLines, returnPerUnit, transition,
+  type DisbursementStatus, type OfferingTerms, type PayoutRunStatus, type SeriesStatus, type SubscriptionStatus,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { CONFIG } from "../common/tokens.js";
@@ -18,7 +21,7 @@ import type { AppConfig } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
-import { PricingService } from "../pricing/pricing.service.js";
+import { RepaymentsService } from "../contracts/repayments.service.js";
 import { COBANK, type CobankProvider, type SettlementStatus, type TransferType } from "../integrations/cobank.js";
 import { tehranToday } from "../applications/applications.service.js";
 import { ApiError, Errors } from "../common/errors.js";
@@ -35,9 +38,8 @@ const err = {
   account: () => new ApiError(422, "ACCOUNT_NOT_ELIGIBLE", "Choose a verified bank account of the project company", "یکی از حساب‌های تأییدشده‌ی شرکت طرح را انتخاب کنید."),
   nothing: () => new ApiError(409, "NOTHING_TO_DISBURSE", "Nothing is left to disburse", "مبلغی برای پرداخت به شرکت باقی نمانده است."),
   limit: (d: bigint, m: bigint) => new ApiError(409, "TRANSFER_LIMIT", "Over the collection account's remaining transfer limit", "مبلغ از سقف باقی‌مانده‌ی انتقال حساب جمع‌آوری بیشتر است.", { daily_remaining: d.toString(), monthly_remaining: m.toString() }),
-  partial: (collected: bigint, due: bigint) => new ApiError(409, "PARTIAL_COLLECTION", "Less than the amount due has been collected", "مبلغ وصول‌شده کمتر از بدهی سررسید است؛ صبر کنید یا نکول را اعلام کنید.", { collected: collected.toString(), due: due.toString() }),
-  overpay: (remaining: bigint) => new ApiError(422, "AMOUNT_ABOVE_DUE", "More than what is still due", "مبلغ از باقی‌مانده‌ی بدهی بیشتر است.", { remaining: remaining.toString() }),
-  balance: () => new ApiError(409, "INSUFFICIENT_BALANCE", "Not enough available balance", "موجودی کیف پول کافی نیست."),
+  balance: (missing: bigint) => new ApiError(409, "FUND_BALANCE", "The fund's wallet does not cover what the investors are owed", `موجودی کیف پول صندوق برای پرداخت به سرمایه‌گذاران ${formatMoney(missing, { unit: "toman" })} کم است.`, { missing: missing.toString() }),
+  noFund: () => new ApiError(409, "NO_FUND_ORG", "The fund's own organisation is not set", "سازمان صندوق در سامانه مشخص نشده است."),
   notMatured: () => new ApiError(409, "NOT_MATURED", "The series has not matured yet", "سررسید این اوراق نرسیده است."),
   holdings: () => new ApiError(409, "UNITS_NOT_CONFIRMED", "The minted units are not confirmed on-chain yet", "صدور واحدها هنوز روی زنجیره تأیید نشده است."),
 };
@@ -60,7 +62,7 @@ export class IssuanceService {
     private readonly ledger: LedgerService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
-    private readonly pricing: PricingService,
+    private readonly repayments: RepaymentsService,
   ) {}
 
   // ------------------------------------------------------------------ helpers
@@ -84,16 +86,18 @@ export class IssuanceService {
     return (r.rows[0]?.id ?? (await q.query(`select id from chain_txs where idempotency_key = $1`, [key])).rows[0].id) as string;
   }
   private async escrow(q: Queryable, seriesId: string) { return this.ledger.account(q, "series_escrow", seriesId, seriesId); }
-  private async repayAcct(q: Queryable, seriesId: string) { return this.ledger.account(q, "series_repayment", seriesId, seriesId); }
-  private due(s: any) { return BigInt(s.applicant_total_per_unit) * BigInt(s.issued_units); }
-  private async repaid(q: Queryable, seriesId: string) {
-    return BigInt((await q.query(`select coalesce(sum(amount),0) as a from repayments where series_id = $1`, [seriesId])).rows[0].a);
+  /** What the fund owes the investors of a series: principal and return of every unit. */
+  private owed(s: any) { return BigInt(s.investor_total_per_unit) * BigInt(s.issued_units); }
+  private async fundWallet(q: Queryable) {
+    const f = (await q.query(`select id from orgs where org_kind = 'fund' limit 1`)).rows[0];
+    if (!f) throw err.noFund();
+    return this.ledger.account(q, "org_available", f.id);
   }
 
   // ------------------------------------------------------------------ issuance (FR-CLS-3)
   /**
    * The fund manager confirms issuance after a successful close: every reservation becomes an allocation
-   * (org_reserved → series_escrow), the issue and maturity dates and both per-unit amounts are fixed, and the token
+   * (org_reserved → series_escrow), the issue and maturity dates and what each unit is owed are fixed, and the token
    * deployment and the mint are queued. The series becomes active when the mint is confirmed.
    */
   async issue(req: AppRequest, id: string) {
@@ -108,17 +112,14 @@ export class IssuanceService {
       if (missing.length) throw err.wallets([...new Set<string>(missing)]);
       const issueDate = tehranToday();
       const maturity = addDays(issueDate, t.duration_days);
-      const row = buildSpreadSchedule({ faceValuePerUnit: BigInt(t.face_value_per_unit), applicantRate: t.applicant_rate, investorRate: t.investor_rate, rateBasis: "annual", issueDate, maturityDate: maturity })[0];
-      const policy = await this.pricing.policy(q);
-      const order: WaterfallOrder = t.repayment_order ?? policy?.waterfall_order ?? "fund_first"; // what the investors accepted
+      const perUnit = BigInt(t.face_value_per_unit) + returnPerUnit({ faceValuePerUnit: BigInt(t.face_value_per_unit), annualRate: t.investor_rate, issueDate, maturityDate: maturity });
       const units = subs.reduce((a: bigint, x: any) => a + BigInt(x.units), 0n);
       const amount = subs.reduce((a: bigint, x: any) => a + BigInt(x.amount), 0n);
       const hash = keccak256(toUtf8Bytes(`tp-series:${s.series_code}`));
       const symbol = s.series_code.replace(/-/g, "");
       await q.query(
-        `update series set issue_date = $2, maturity_date = $3, issued_units = $4, issued_amount = $5, investor_total_per_unit = $6, applicant_total_per_unit = $7,
-           spread_per_unit = $8, waterfall_order = $9, series_id_hash = $10, token_symbol = $11, issued_by = $12, issued_at = now() where id = $1`,
-        [id, issueDate, maturity, units.toString(), amount.toString(), row.investorTotalPerUnit.toString(), row.applicantTotalPerUnit.toString(), row.spreadPerUnit.toString(), order, hash, symbol, req.user!.id],
+        `update series set issue_date = $2, maturity_date = $3, issued_units = $4, issued_amount = $5, investor_total_per_unit = $6, series_id_hash = $7, token_symbol = $8, issued_by = $9, issued_at = now() where id = $1`,
+        [id, issueDate, maturity, units.toString(), amount.toString(), perUnit.toString(), hash, symbol, req.user!.id],
       );
       const escrow = await this.escrow(q, id);
       for (const x of subs) {
@@ -248,6 +249,7 @@ export class IssuanceService {
         description: `پرداخت به شرکت طرح …${d.destination_iban.slice(-4)}`, lines: [{ account: await this.escrow(q, d.series_id), amount }, { account: await this.ledger.account(q, "collection_bank"), amount: -amount }],
       });
       await this.moveDisb(q, d, "completed", ", completed_at = now(), final_entry_id = $3", [entryId]);
+      await this.repayments.openSeries(q, (await q.query(`select * from series where id = $1`, [d.series_id])).rows[0]);
       await this.notifications.notify(q, { to: { orgId: d.org_id, orgRoles: ["org_admin", "approver"] }, event: "disbursement.completed", params: { amount: amount.toString() }, dedupeKey: `disbursement:${d.id}` });
       await this.audit.append(q, { actorType: "system", orgId: d.org_id, action: "disbursement.completed", entityType: "disbursement", entityId: d.id, after: { bank_reference: st.bankReferenceNumber } });
     } else if (["FAILED", "FAILED_WRONG", "CANCELLED"].includes(st.state)) {
@@ -274,105 +276,70 @@ export class IssuanceService {
     });
   }
 
-  // ------------------------------------------------------------------ repayment (FR-PAY-1, FR-PAY-2)
-  /** The project company pays from its wallet: org_available → series_repayment (doc 09 S19). */
-  async repay(req: AppRequest, code: string, amount: bigint) {
-    const orgId = req.org!.id;
-    return this.db.tx(async (q) => {
-      const s = (await q.query(`select * from series where series_code = $1 and applicant_org_id = $2 for update`, [code, orgId])).rows[0];
-      if (!s) throw Errors.notFound("Obligation");
-      if (!["issued", "active", "matured", "defaulted"].includes(s.status)) throw err.state("Repayment", s.status);
-      const remaining = this.due(s) - (await this.repaid(q, s.id));
-      if (amount > remaining) throw err.overpay(remaining);
-      const avail = await this.ledger.account(q, "org_available", orgId);
-      if ((await this.ledger.balance(q, avail)) < amount) throw err.balance();
-      const id = uuidv7();
-      const { entryId } = await this.ledger.post(q, {
-        entryType: "repayment", refType: "repayment", refId: id, postedBy: req.user!.id, idempotencyKey: `repayment:${id}`,
-        description: `بازپرداخت ${s.series_code}`, lines: [{ account: avail, amount }, { account: await this.repayAcct(q, s.id), amount: -amount }],
-      });
-      await q.query(`insert into repayments (id, series_id, org_id, amount, journal_entry_id, paid_by) values ($1,$2,$3,$4,$5,$6)`, [id, s.id, orgId, amount.toString(), entryId, req.user!.id]);
-      if (amount === remaining && s.status === "matured") await staffTask(q, { title: `تهیه‌ی پرداخت سررسید ${s.series_code}`, linkedType: "series", linkedId: s.id, role: "finance_officer", key: "series.payout", dueInHours: 24 });
-      await this.audit.append(q, { ...actor(req), orgId, action: "series.repaid", entityType: "series", entityId: s.id, after: { amount: amount.toString() } });
-      return this.obligation(q, orgId, s.id);
-    });
-  }
-
-  private async obligation(q: Queryable, orgId: string, seriesId: string) {
-    const s = (await q.query(`select * from series where id = $1 and applicant_org_id = $2`, [seriesId, orgId])).rows[0];
-    const repaid = await this.repaid(q, seriesId);
-    const due = this.due(s);
-    const disb = (await q.query(`select status, amount, completed_at from disbursements where series_id = $1 order by created_at desc limit 1`, [seriesId])).rows[0] ?? null;
+  // ------------------------------------------------------------------ what the fund owes the investors
+  /**
+   * Every open debt to investors, the instalments the companies still have to pay, and how much of the fund's wallet
+   * must stay for them (doc 10 C26).
+   */
+  async investorDebts(q: Queryable = this.db) {
+    const rows = (await q.query(`select s.*, o.legal_name from series s join orgs o on o.id = s.applicant_org_id where s.issued_at is not null and s.status in ('issued','active','matured') order by s.maturity_date, s.series_code`)).rows;
+    const fund = (await q.query(`select id from orgs where org_kind = 'fund' limit 1`)).rows[0];
+    const wallet = fund ? await this.ledger.balance(q, await this.ledger.account(q, "org_available", fund.id)) : 0n;
+    const expected = await this.repayments.expected(q), income = [...expected.values()].flat();
+    const plan = cashPlan(wallet, rows.map((s: any) => ({ due: isoOf(s.maturity_date), amount: this.owed(s) })), income);
     return {
-      series_code: s.series_code, title: s.title, status: s.status, issue_date: s.issue_date ? String(s.issue_date).slice(0, 10) : null, maturity_date: s.maturity_date ? isoOf(s.maturity_date) : null,
-      issued_amount: String(s.issued_amount), due: due.toString(), repaid: repaid.toString(), remaining: (due - repaid).toString(), applicant_rate: s.terms.applicant_rate, fund_income: (BigInt(s.spread_per_unit ?? 0) * BigInt(s.issued_units ?? 0)).toString(),
-      disbursement: disb ? { status: disb.status, amount: String(disb.amount), completed_at: disb.completed_at } : null,
+      wallet: wallet.toString(), keep: plan.keep.toString(), free: plan.free.toString(), short: plan.short.toString(),
+      owed: rows.reduce((a: bigint, s: any) => a + this.owed(s), 0n).toString(), expected: income.reduce((a, r) => a + r.amount, 0n).toString(),
+      items: rows.map((s: any) => ({ id: s.id, series_code: s.series_code, title: s.title, legal_name: s.legal_name, status: s.status, maturity_date: isoOf(s.maturity_date), owed: this.owed(s).toString(),
+        expected: (expected.get(s.application_id) ?? []).filter((r) => r.due <= isoOf(s.maturity_date)).reduce((a, r) => a + r.amount, 0n).toString() })),
     };
   }
 
-  async obligations(req: AppRequest) {
-    const rows = (await this.db.query(`select id from series where applicant_org_id = $1 and issued_at is not null order by issued_at desc`, [req.org!.id])).rows;
-    const out = [];
-    for (const r of rows) out.push(await this.obligation(this.db, req.org!.id, r.id));
-    return out;
-  }
-
-  /** Worker (daily): repayment notices at T-30/T-7/T-1 and maturity (active → matured). */
+  /** Worker (daily): warns finance 30, 7 and 1 days ahead when the wallet will not cover a payout, and matures the series. */
   async maturityJob() {
     return withLease(this.db, "series.maturity", 600, async () => {
       const today = tehranToday();
       const out = { notices: 0, matured: 0 };
-      for (const r of (await this.db.query(`select id from series where status = 'active'`)).rows) {
+      for (const r of (await this.db.query(`select id from series where status = 'active' order by maturity_date`)).rows) {
         await this.db.tx(async (q) => {
           const s = await this.lockSeries(q, r.id);
           if (s.status !== "active") return;
-          const maturity = isoOf(s.maturity_date);
-          const left = daysBetween(today, maturity);
-          const remaining = this.due(s) - (await this.repaid(q, s.id));
-          for (const d of REPAYMENT_NOTICE_DAYS) {
-            if (left <= d && left > 0 && !s.notices_sent.includes(d) && remaining > 0n) {
-              await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "series.repayment_due", params: { code: s.series_code, days: String(left), remaining: remaining.toString(), maturity }, dedupeKey: `repay-notice:${s.id}:${d}` });
-              await q.query(`update series set notices_sent = array_append(notices_sent, $2) where id = $1`, [s.id, d]);
-              s.notices_sent.push(d);
-              out.notices++;
-            }
-          }
+          const maturity = isoOf(s.maturity_date), left = daysBetween(today, maturity);
+          if (left > REPAYMENT_NOTICE_DAYS[0]) return;
+          const money = (x: string) => formatMoney(BigInt(x), { unit: "toman" });
+          const { short, wallet, keep } = await this.investorDebts(q);
+          const late = short !== "0" ? `برای پرداخت به سرمایه‌گذاران باید ${money(keep)} در کیف پول صندوق بماند؛ موجودی ${money(wallet)} است و ${money(short)} کم است.` : undefined;
           if (left <= 0) {
             await this.moveSeries(q, s, "matured", null, "maturity date reached");
-            await staffTask(q, { title: remaining > 0n ? `سررسید ${s.series_code}: بدهی شرکت کامل وصول نشده` : `تهیه‌ی پرداخت سررسید ${s.series_code}`, linkedType: "series", linkedId: s.id, role: "finance_officer", key: "series.payout", dueInHours: 24, priority: remaining > 0n ? "p0" : undefined });
+            await staffTask(q, { title: `پرداخت سررسید ${s.series_code} به سرمایه‌گذاران`, description: late, linkedType: "series", linkedId: s.id, role: "finance_officer", key: "series.payout", dueInHours: 24, priority: late ? "p0" : undefined });
             out.matured++;
+            return;
           }
+          const day = REPAYMENT_NOTICE_DAYS.filter((d) => left <= d).at(-1)!; // the nearest one; a missed run does not send several
+          if (!late || s.notices_sent.includes(day)) return;
+          await q.query(`update series set notices_sent = array_append(notices_sent, $2) where id = $1`, [s.id, day]);
+          await staffTask(q, { title: `تأمین موجودی برای سررسید ${s.series_code} (${jalaliText(maturity)})`, description: late, linkedType: "series", linkedId: s.id, role: "finance_officer", key: "series.fund", dueInHours: Math.max(24, (left - 1) * 24), priority: left <= 7 ? "p0" : undefined });
+          out.notices++;
         });
       }
       return out;
     });
   }
 
-  // ------------------------------------------------------------------ payouts (FR-PAY-3..5)
-  async preparePayout(req: AppRequest, seriesId: string, final: boolean) {
+  // ------------------------------------------------------------------ the payout at maturity (FR-PAY-3)
+  async preparePayout(req: AppRequest, seriesId: string) {
     return this.db.tx(async (q) => {
       const s = await this.lockSeries(q, seriesId);
-      if (s.status !== "matured" && s.status !== "defaulted") throw s.status === "active" ? err.notMatured() : err.state("A payout run", s.status);
-      const kind = s.status === "matured" ? "maturity" : "default_distribution";
-      const collected = await this.repaid(q, seriesId);
-      if (kind === "maturity" && collected < this.due(s)) throw err.partial(collected, this.due(s));
+      if (s.status !== "matured") throw s.status === "active" ? err.notMatured() : err.state("A payout run", s.status);
       const holdings = (await q.query(`select org_id, units from holdings where series_id = $1 and units > 0 order by org_id`, [seriesId])).rows;
-      const minted = holdings.reduce((a: bigint, h: any) => a + BigInt(h.units), 0n);
-      if (minted !== BigInt(s.issued_units)) throw err.holdings();
-      const prev = (await q.query(`select coalesce(sum(to_fund),0) as f, coalesce(sum(to_investors),0) as i from payout_runs where series_id = $1 and status = 'approved'`, [seriesId])).rows[0];
-      const plan = planPayout({
-        holdings: holdings.map((h: any) => ({ orgId: h.org_id, units: BigInt(h.units) })), investorTotalPerUnit: BigInt(s.investor_total_per_unit), spreadPerUnit: BigInt(s.spread_per_unit),
-        collectedTotal: collected, paid: { fund: BigInt(prev.f), investors: BigInt(prev.i) }, order: s.waterfall_order,
-      });
-      const id = uuidv7();
-      await q.query(
-        `insert into payout_runs (id, series_id, kind, final, collected_total, to_fund, to_investors, per_unit, prepared_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-        [id, seriesId, kind, kind === "maturity" || final || plan.fullyRepaid, collected.toString(), plan.toFund.toString(), plan.toInvestors.toString(), plan.perUnit.toString(), req.user!.id],
-      );
-      for (const l of plan.lines) await q.query(`insert into payout_lines (id, run_id, org_id, units, amount) values ($1,$2,$3,$4,$5)`, [uuidv7(), id, l.orgId, l.units.toString(), l.amount.toString()]);
+      const lines = payoutLines(holdings.map((h: any) => ({ orgId: h.org_id, units: BigInt(h.units) })), BigInt(s.investor_total_per_unit));
+      if (lines.reduce((a, l) => a + l.units, 0n) !== BigInt(s.issued_units)) throw err.holdings();
+      const id = uuidv7(), total = this.owed(s).toString();
+      await q.query(`insert into payout_runs (id, series_id, kind, final, collected_total, to_fund, to_investors, per_unit, prepared_by) values ($1,$2,'maturity',true,$3,0,$3,$4,$5)`, [id, seriesId, total, String(s.investor_total_per_unit), req.user!.id]);
+      for (const l of lines) await q.query(`insert into payout_lines (id, run_id, org_id, units, amount) values ($1,$2,$3,$4,$5)`, [uuidv7(), id, l.orgId, l.units.toString(), l.amount.toString()]);
       await closeWorkflowTasks(q, "series", seriesId, req.user!.id);
-      await staffTask(q, { title: `تأیید پرداخت ${kind === "maturity" ? "سررسید" : "وصولی نکول"} ${s.series_code}`, linkedType: "payout_run", linkedId: id, role: "fund_manager", key: "payout.approve", dueInHours: 24 });
-      await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "payout.prepared", entityType: "payout_run", entityId: id, after: { kind, to_fund: plan.toFund.toString(), to_investors: plan.toInvestors.toString(), per_unit: plan.perUnit.toString() } });
+      await staffTask(q, { title: `تأیید پرداخت سررسید ${s.series_code}`, linkedType: "payout_run", linkedId: id, role: "fund_manager", key: "payout.approve", dueInHours: 24 });
+      await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "payout.prepared", entityType: "payout_run", entityId: id, after: { to_investors: total } });
       return this.runView(q, id);
     });
   }
@@ -380,10 +347,10 @@ export class IssuanceService {
   private async runView(q: Queryable, id: string) {
     const r = (await q.query(`select * from payout_runs where id = $1`, [id])).rows[0];
     const lines = (await q.query(`select l.org_id, o.legal_name, l.units, l.amount from payout_lines l join orgs o on o.id = l.org_id where l.run_id = $1 order by o.legal_name`, [id])).rows;
-    return { ...r, collected_total: String(r.collected_total), to_fund: String(r.to_fund), to_investors: String(r.to_investors), per_unit: String(r.per_unit), lines: lines.map((l: any) => ({ ...l, units: String(l.units), amount: String(l.amount) })) };
+    return { ...r, to_investors: String(r.to_investors), per_unit: String(r.per_unit), lines: lines.map((l: any) => ({ ...l, units: String(l.units), amount: String(l.amount) })) };
   }
 
-  /** The fund manager approves: the spread to the fund, each holder credited, and (maturity or final) tokens burned. */
+  /** The fund manager approves: the fund's wallet pays every holder, whatever the company has paid; the tokens are burned. */
   async approvePayout(req: AppRequest, runId: string) {
     return this.db.tx(async (q) => {
       const r = (await q.query(`select * from payout_runs where id = $1 for update`, [runId])).rows[0];
@@ -391,40 +358,24 @@ export class IssuanceService {
       if (r.prepared_by === req.user!.id) throw err.makerChecker();
       transition("payout_run", PAYOUT_RUN, r.status as PayoutRunStatus, "approved");
       const s = await this.lockSeries(q, r.series_id);
-      if ((s.status === "matured" ? "maturity" : "default_distribution") !== r.kind) throw err.state("Approving this run", s.status);
-      // the collection must still match what the run was prepared on
-      if ((await this.repaid(q, s.id)) !== BigInt(r.collected_total)) throw new ApiError(409, "COLLECTION_CHANGED", "More was collected since the run was prepared", "از زمان تهیه، مبلغ وصولی تغییر کرده است؛ پرداخت را دوباره تهیه کنید.");
-      const pool = await this.repayAcct(q, s.id);
-      let spreadEntry: string | null = null;
-      if (BigInt(r.to_fund) > 0n) {
-        const amt = BigInt(r.to_fund);
-        spreadEntry = (await this.ledger.post(q, {
-          entryType: "fund_spread", refType: "payout_run", refId: r.id, postedBy: req.user!.id, idempotencyKey: `spread:${r.id}`,
-          description: `سهم صندوق ${s.series_code}`, lines: [{ account: pool, amount: amt }, { account: await this.ledger.account(q, "fund_revenue_spread"), amount: -amt }],
-        })).entryId;
-      }
-      const lines = (await q.query(`select * from payout_lines where run_id = $1 for update`, [r.id])).rows;
-      for (const l of lines) {
+      if (s.status !== "matured") throw err.state("Approving this run", s.status);
+      const wallet = await this.fundWallet(q), has = await this.ledger.balance(q, wallet), total = BigInt(r.to_investors);
+      if (has < total) throw err.balance(total - has);
+      for (const l of (await q.query(`select * from payout_lines where run_id = $1 for update`, [r.id])).rows) {
         const amt = BigInt(l.amount);
-        if (amt <= 0n) continue;
         const { entryId } = await this.ledger.post(q, {
           entryType: "payout", refType: "payout_line", refId: l.id, postedBy: req.user!.id, idempotencyKey: `payout:${l.id}`,
-          description: `${r.kind === "maturity" ? "سررسید" : "پرداخت وصولی"} ${s.series_code}`, lines: [{ account: pool, amount: amt }, { account: await this.ledger.account(q, "org_available", l.org_id), amount: -amt }],
+          description: `سررسید ${s.series_code}`, lines: [{ account: wallet, amount: amt }, { account: await this.ledger.account(q, "org_available", l.org_id), amount: -amt }],
         });
         await q.query(`update payout_lines set journal_entry_id = $2 where id = $1`, [l.id, entryId]);
         await this.notifications.notify(q, { to: { orgId: l.org_id, orgRoles: ["org_admin", "approver"] }, event: "payout.credited", params: { code: s.series_code, amount: amt.toString() }, dedupeKey: `payout:${l.id}` });
       }
-      await q.query(`update payout_runs set status = 'approved', approved_by = $2, approved_at = now(), spread_entry_id = $3 where id = $1`, [r.id, req.user!.id, spreadEntry]);
-      if (r.final) {
-        if (s.status === "matured") await this.moveSeries(q, s, "paid_out", req.user!.id, "maturity payout approved");
-        await this.queueBurn(q, s);
-        // the repaid financing gives its part of the credit limit back (FR-PAY-3)
-        if (r.kind === "maturity") {
-          await q.query(`update limit_usages set active = false, released_by = $2, released_at = now(), release_reason = 'series repaid' where source_type = 'application' and source_id = $1 and active`, [s.application_id, req.user!.id]);
-        }
-      }
+      await q.query(`update payout_runs set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [r.id, req.user!.id]);
+      await this.moveSeries(q, s, "paid_out", req.user!.id, "maturity payout approved");
+      await this.queueBurn(q, s);
       await closeWorkflowTasks(q, "payout_run", r.id, req.user!.id);
-      await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "payout.approved", entityType: "payout_run", entityId: r.id, after: { final: r.final } });
+      await closeWorkflowTasks(q, "series", s.id, req.user!.id);
+      await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "payout.approved", entityType: "payout_run", entityId: r.id, after: { to_investors: total.toString() } });
       return this.runView(q, r.id);
     });
   }
@@ -452,23 +403,6 @@ export class IssuanceService {
     });
   }
 
-  /** FR-PAY-4/5: after maturity with a shortfall, the fund manager declares default; recoveries are paid in runs. */
-  async declareDefault(req: AppRequest, seriesId: string, reason: string) {
-    return this.db.tx(async (q) => {
-      const s = await this.lockSeries(q, seriesId);
-      if (s.status !== "matured") throw err.state("Declaring default", s.status);
-      if ((await this.repaid(q, seriesId)) >= this.due(s)) throw new ApiError(409, "FULLY_REPAID", "The company has repaid in full", "بدهی شرکت کامل پرداخت شده است.");
-      await q.query(`update series set defaulted_by = $2, defaulted_at = now(), default_reason = $3 where id = $1`, [seriesId, req.user!.id, reason]);
-      await this.moveSeries(q, s, "defaulted", req.user!.id, reason);
-      await staffTask(q, { title: `نکول ${s.series_code}: پیگیری تضامین شرکت طرح`, description: reason, linkedType: "series", linkedId: seriesId, role: "compliance_officer", key: "series.default", priority: "p0" });
-      const holders = (await q.query(`select org_id from holdings where series_id = $1 and units > 0`, [seriesId])).rows;
-      for (const h of holders) await this.notifications.notify(q, { to: { orgId: h.org_id, orgRoles: ["org_admin", "approver"] }, event: "series.defaulted", params: { code: s.series_code }, dedupeKey: `default:${seriesId}:${h.org_id}` });
-      await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "series.defaulted_company", params: { code: s.series_code } });
-      await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.defaulted", entityType: "series", entityId: seriesId, after: { reason } });
-      return { id: seriesId, status: s.status };
-    });
-  }
-
   // ------------------------------------------------------------------ views
   async staffDetail(id: string) {
     const s = (await this.db.query(`select * from series where id = $1`, [id])).rows[0];
@@ -483,15 +417,13 @@ export class IssuanceService {
     const chain = (await q.query(`select id, purpose, status, tx_hash, attempts, last_error from chain_txs where ref_type = 'series' and ref_id = $1 order by created_at`, [s.id])).rows;
     const holders = (await q.query(`select h.org_id, o.legal_name, h.units from holdings h join orgs o on o.id = h.org_id where h.series_id = $1 and h.units > 0 order by o.legal_name`, [s.id])).rows;
     const escrow = s.issued_at ? (await this.ledger.balance(q, await this.escrow(q, s.id))).toString() : "0";
-    const pool = s.issued_at ? (await this.ledger.balance(q, await this.repayAcct(q, s.id))).toString() : "0";
     const out: any[] = [];
     for (const r of runs) out.push(await this.runView(q, r.id));
     return {
       issue_date: s.issue_date ? isoOf(s.issue_date) : null, maturity_date: s.maturity_date ? isoOf(s.maturity_date) : null, issued_units: s.issued_units ? String(s.issued_units) : null,
       issued_amount: s.issued_amount ? String(s.issued_amount) : null, investor_total_per_unit: s.investor_total_per_unit ? String(s.investor_total_per_unit) : null,
-      applicant_total_per_unit: s.applicant_total_per_unit ? String(s.applicant_total_per_unit) : null, spread_per_unit: s.spread_per_unit ? String(s.spread_per_unit) : null,
-      waterfall_order: s.waterfall_order, token_address: s.token_address, token_symbol: s.token_symbol, default_reason: s.default_reason,
-      due: s.issued_at ? this.due(s).toString() : null, repaid: (await this.repaid(q, s.id)).toString(), escrow_balance: escrow, repayment_balance: pool,
+      token_address: s.token_address, token_symbol: s.token_symbol,
+      owed: s.issued_at ? this.owed(s).toString() : null, escrow_balance: escrow, cash: s.issued_at && ["issued", "active", "matured"].includes(s.status) ? await this.investorDebts(q) : null,
       disbursements: disb.map((d: any) => ({ id: d.id, amount: String(d.amount), destination_iban: d.destination_iban, status: d.status, prepared_by: d.prepared_by, approved_by: d.approved_by, jibit_state: d.jibit_state, bank_reference: d.bank_reference, closed_reason: d.closed_reason, created_at: d.created_at })),
       payout_runs: out, applicant_accounts: accounts, chain_txs: chain, holders: holders.map((h: any) => ({ ...h, units: String(h.units) })),
     };

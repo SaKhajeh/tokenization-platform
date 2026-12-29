@@ -13,7 +13,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   SERIES, SUBSCRIPTION, transition, checkSubscription, decideClose, termsHash, validateOfferingTerms, totalUnits, expectedReturnPerUnit,
-  expectedMaturity, windowOpen, fundIncome, investorTerms, FUND_SERVICES, jalaliYearOf, SUBSCRIPTION_ERROR_FA, type OfferingTerms, type SeriesStatus, type SubscriptionStatus,
+  expectedMaturity, windowOpen, investorTerms, owedToInvestors, addDays, contractDebt, contractPrincipal, lateRule, scheduleFrom, jalaliYearOf, SUBSCRIPTION_ERROR_FA, type OfferingTerms, type SeriesStatus, type SubscriptionStatus,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -48,8 +48,7 @@ const pub = (s: any, raised: bigint) => {
     close_on_target: t.close_on_target, min_units_per_org: t.min_units_per_org, max_units_per_org: t.max_units_per_org,
     total_units: units.toString(), remaining_units: (units - sold).toString(), raised_amount: raised.toString(),
     expected_return_per_unit: expectedReturnPerUnit(t).toString(), expected_maturity: expectedMaturity(t), terms_hash: s.terms_hash,
-    fund_income: { ...Object.fromEntries(Object.entries(fundIncome(t)).map(([k, v]) => [k, String(v)])), services: (t.fund_services ?? []).map((k) => FUND_SERVICES[k]) },
-    investors_first: t.repayment_order === "investors_first", investor_text: s.investor_text,
+    investor_text: s.investor_text,
     window_open: s.status === "subscription_open" && windowOpen(t, tehranToday()), published_at: s.published_at, closed_at: s.closed_at,
   };
 };
@@ -123,7 +122,6 @@ export class OfferingsService {
     return this.db.tx(async (q) => {
       const a = await this.apps.load(q, applicationId, undefined, true);
       if (a.status !== "approved" && a.status !== "approved_with_conditions") throw err.state("Preparing the offering", a.status);
-      input.terms = { ...input.terms, repayment_order: "investors_first" };
       this.termsOrThrow(input.terms, BigInt(a.requested_amount));
       const id = uuidv7();
       const n = Number((await q.query(`select nextval('series_code_seq') as n`)).rows[0].n);
@@ -144,7 +142,6 @@ export class OfferingsService {
       const s = await this.lockSeries(q, id);
       if (s.status !== "draft") throw err.state("Editing the terms", s.status);
       const a = await this.apps.load(q, s.application_id);
-      input.terms = { ...input.terms, repayment_order: "investors_first" };
       this.termsOrThrow(input.terms, BigInt(a.requested_amount));
       await q.query(`update series set title = $2, summary = $3, terms = $4, prepared_by = $5, updated_at = now() where id = $1`, [id, input.title, input.summary, JSON.stringify(input.terms), req.user!.id]);
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.updated", entityType: "series", entityId: id, after: { terms: input.terms } });
@@ -285,13 +282,33 @@ export class OfferingsService {
     return {
       id: s.id, series_code: s.series_code, application_id: s.application_id, application_no: s.application_no, application_status: s.application_status, requested_amount: String(s.requested_amount),
       applicant_org_id: s.applicant_org_id, legal_name: s.legal_name, status: s.status, title: s.title, summary: s.summary, terms: s.terms, terms_hash: s.terms_hash, investor_text: s.investor_text,
-      fund_income: Object.fromEntries(Object.entries(fundIncome(s.terms)).map(([k, v]) => [k, String(v)])),
+      company_debt: await this.companyDebt(q, s, raised),
       prepared_by: s.prepared_by, submitted_by: s.submitted_by, published_by: s.published_by, published_at: s.published_at, closed_at: s.closed_at, close_result: s.close_result, cancel_reason: s.cancel_reason,
-      raised_amount: raised.toString(), applicant_rate: s.terms.applicant_rate,
+      raised_amount: raised.toString(),
       subscriptions: subs.map((x: any) => ({ id: x.id, org_id: x.org_id, legal_name: x.legal_name, units: String(x.units), amount: String(x.amount), status: x.status, reserved_at: x.reserved_at })),
       events,
     };
   }
+  /**
+   * For the fund only (never the investors): what the company will pay by its own contract next to what the fund owes the
+   * investors, for the amount raised so far or, before that, the target.
+   */
+  private async companyDebt(q: Queryable, s: any, raised: bigint) {
+    const c = (await q.query(`select committee, plan, status, contract_no from contracts where application_id = $1 and status <> 'cancelled' limit 1`, [s.application_id])).rows[0];
+    const t = s.terms as OfferingTerms;
+    const base = s.issued_amount ? BigInt(s.issued_amount) : ["draft", "terms_signed", "subscription_open"].includes(s.status) ? BigInt(t.target_amount) : raised;
+    const investors = s.issued_units ? BigInt(s.investor_total_per_unit) * BigInt(s.issued_units) : owedToInvestors(t, base);
+    if (!c?.committee || !contractDebt(c.committee)) return { contract_no: c?.contract_no ?? null, investors: investors.toString(), company: null, income: null, rows: [], after_maturity: false };
+    const day = (d: any) => (d instanceof Date ? d.toISOString() : String(d)).slice(0, 10);
+    const start = s.issue_date ? day(s.issue_date) : addDays(t.subscription_close_on, 1), end = s.maturity_date ? day(s.maturity_date) : expectedMaturity(t);
+    const rows = scheduleFrom(start, c.committee, c.plan, base), principal = contractPrincipal(c.committee);
+    const company = rows.length ? rows.reduce((a, r) => a + r.amount, 0n) : principal ? (contractDebt(c.committee) * base) / principal : contractDebt(c.committee);
+    return {
+      contract_no: c.contract_no, investors: investors.toString(), company: company.toString(), income: (company - investors).toString(), late: lateRule(c.committee),
+      rows: rows.map((r) => ({ due: r.due, amount: r.amount.toString() })), after_maturity: rows.some((r) => r.due > addDays(end, 3)),
+    };
+  }
+
   async staffGet(id: string) { return this.staffOne(this.db, id); }
 
   // ------------------------------------------------------------------ company side: opportunities
@@ -346,8 +363,8 @@ export class OfferingsService {
   }
 
   /** A preparer asks; nothing is reserved until an approver confirms. */
-  async subscribe(req: AppRequest, input: { series_code: string; units: bigint; terms_hash: string; accept_terms: boolean; accept_risk: boolean; accept_fund_income: boolean }) {
-    if (!input.accept_terms || !input.accept_risk || !input.accept_fund_income) throw err.consents();
+  async subscribe(req: AppRequest, input: { series_code: string; units: bigint; terms_hash: string; accept_terms: boolean; accept_risk: boolean }) {
+    if (!input.accept_terms || !input.accept_risk) throw err.consents();
     return this.db.tx(async (q) => {
       const s = await this.seriesByCode(q, input.series_code, true);
       if (s.terms_hash !== input.terms_hash) throw err.termsChanged();

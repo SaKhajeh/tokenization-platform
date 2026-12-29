@@ -8,7 +8,7 @@ import { PlanEditor, type PlanValue } from "@/components/PlanEditor";
 import type { ServiceKind } from "@/lib/services";
 
 interface Tpl { id: string; base: string; title: string; fields: string[]; own_plan?: boolean; regular?: boolean; printed?: string[] }
-const FROM_PLAN = ["تعداد", "تعداد اقساط", "فاصله اقساط (ماه)", "دوره تنفس (ماه)"];
+export const FROM_PLAN = ["تعداد", "تعداد اقساط", "فاصله اقساط (ماه)", "دوره تنفس (ماه)"];
 interface Options { default_template: string; templates: Tpl[]; frameworks: { services: Tpl; guarantee: Tpl }; defaults: Record<string, string>; active_services: { id: string; left: string; ceiling: string; valid_to: string } | null; limit: { limit: string; available: string } | null }
 export interface CommitteeContractValue { contract?: object; framework?: object; use_framework?: boolean; collateral: string[]; error: string | null }
 

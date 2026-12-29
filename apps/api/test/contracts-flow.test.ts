@@ -1028,9 +1028,19 @@ describe("a single guarantee and a crowdfunding contract", () => {
     expect((await ap(fm, "", { values })).status).toBe(409); // not approved by the committee yet
     await t.db.query(`update applications set status = 'approved' where id = $1`, [app]);
     expect((await ap(an, "", { values })).status).toBe(403);
-    const made = (await ap(fm, "", { values }).expect(201)).body;
+    // the manager's own table (doc 10 C26): every three months the profit, the principal with the last one — months only,
+    // since the days count from the issue date
+    expect(o.template.own_plan).toBe(true);
+    values["مبلغ جعل (عدد)"] = B(3);
+    const row = (month: number, amount: string) => ({ month, amount }), quarter = (BigInt(B(1)) / 4n).toString(), last = (BigInt(B(2)) + BigInt(quarter)).toString();
+    const plan = [row(3, quarter), row(6, quarter), row(9, quarter), row(12, last)];
+    expect((await ap(fm, "", { values, plan: plan.slice(0, 3) })).body.error.code).toBe("PLAN_INVALID");
+    expect((await ap(fm, "", { values, plan: [{ due: "2030-01-01", amount: B(3) }] })).body.error.code).toBe("PLAN_INVALID");
+    const made = (await ap(fm, "", { values, plan }).expect(201)).body;
     expect((await ap(fm, "", { values })).body.error.code).toBe("CONTRACT_EXISTS");
     const c = (await t.http.get(`${V}/admin/applications/${app}/contract`).set(an.auth).expect(200)).body.contract;
+    expect(c.fields.find((x: any) => x.label === "مبلغ قسط (عدد)").value.map((x: string) => x.replace(/[٬,]/g, "").replace(/[۰-۹]/g, (d: string) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))))).toEqual(plan.map((r) => r.amount));
+    expect(JSON.stringify(c.text_changes)).toContain("روز انتشار واحدها"); // the approver sees the added condition
     const fill = Object.fromEntries(c.fields.filter((x: any) => x.missing && x.editable).map((x: any) => [x.label, "—"]));
     await t.http.put(`${V}/admin/contracts/${made.id}`).set(an.auth).send({ values: fill }).expect(200);
     await t.http.post(`${V}/admin/contracts/${made.id}/versions`).set(an.auth).set(idem()).send({}).expect(201);

@@ -81,7 +81,6 @@ export default function Config() {
             {p.data?.rate_basis && <KV rows={[
               ["مبنای نرخ", p.data.rate_basis === "monthly" ? "ماهانه" : "سالانه"], ["نرخ متقاضی", pct(Number(p.data.default_applicant_rate), 2)],
               ["نرخ سرمایه‌گذار", pct(Number(p.data.default_investor_rate), 2)], ["حداقل فاصله‌ی نرخ", p.data.min_spread ? pct(Number(p.data.min_spread), 2) : "—"],
-              ["ترتیب بازپرداخت (فرصت‌های پیش از این قاعده)", ({ fund_first: "ابتدا سهم صندوق", investors_first: "ابتدا سرمایه‌گذاران", pro_rata: "نسبی" } as Record<string, string>)[p.data.waterfall_order]],
               ["مالیات بر ارزش افزوده", pct(p.data.vat_bps / 10000, 0)],
             ]} />}
           </Card>

@@ -13,6 +13,11 @@ const fm = await staffPage(b, FM), an = await staffPage(b, AN), cm = await staff
 await fm.goto(appUrl);
 await fm.getByRole("button", { name: "ثبت اعداد و شروع قرارداد" }).waitFor();
 const card = fm.locator(".card").filter({ has: fm.getByRole("button", { name: "ثبت اعداد و شروع قرارداد" }) });
+// the manager's own numbers: 1.7 times the principal, the profit every three months and the principal at the end
+const principal = BigInt((await card.getByLabel(/^مبلغ تأمین هزینه‌ها/).inputValue()).replace(/[۰-۹]/g, (d) => "۰۱۲۳۴۵۶۷۸۹".indexOf(d)).replace(/\D/g, ""));
+await card.getByLabel(/^مبلغ جعل/).fill(((principal * 17n) / 10n).toString());
+await card.getByLabel("شیوه‌ی بازپرداخت").selectOption("profit");
+await card.getByLabel("قسط ۴ — ماه").waitFor();
 const f = card.locator(".fieldset-grid .field");
 for (let i = 0; i < await f.count(); i++) {
   const inp = f.nth(i).locator("input");

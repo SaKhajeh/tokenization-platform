@@ -6,6 +6,7 @@ import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/
 import { Banner, Button, Card, KV, Status, TextArea, Tracker, fa, jdate, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { ContractRows, Meeting, SlotPick, type Contract } from "@/components/ContractSteps";
+import { Repayments } from "@/components/Repayments";
 import { useMe } from "@/lib/me";
 
 interface App { id: string; application_no: string | null; status: string; investment_type: string; service_type?: string; collateral?: string; requested_amount: string; proposed_rate: string; proposed_rate_basis: string; proposed_duration_days: number; proposed_rule: string; use_of_funds: string; repayment_source: string; proposed_guarantees: { type: string; description: string }[]; prepared_by: string | null; submitted_at: string | null; created_at: string; assessment_invoice_id: string | null }
@@ -41,6 +42,7 @@ export default function ApplicationPage() {
           <div className="grid-2" style={{ alignItems: "start" }}>
             <Card><Tracker steps={STAGES} current={stage(a.status)} /></Card>
             <div className="stack">
+              <Repayments requestId={a.id} />
               <Card title="جزئیات">
                 <KV rows={[
                   ["خدمت و وثیقه", `${a.service_type === "facility" ? "تسهیلات" : "ضمانت‌نامه"} — ${({ cheque: "چک و سفته", mortgage_2: "وثیقه‌ی ملکی درجه ۲", mortgage_1: "وثیقه‌ی ملکی درجه ۱" } as Record<string, string>)[a.collateral ?? "cheque"]}`],

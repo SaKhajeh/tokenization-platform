@@ -2,6 +2,7 @@
 
 _Version 1.0 draft · 2026-11-04 · Companion to plan/02-prd-v1.md (FR IDs referenced) · All PRD §16 assumptions confirmed as v1 defaults._
 
+_Updated 2026-12-29 (doc 10 C26): migration 039, crowdfunding as two separate debts._
 _Updated 2026-12-28 (doc 10 C25): migration 037, the time of an addendum's signing in person; migration 036, `contract_addenda` and its endpoints._
 _Updated 2026-12-27 (doc 10 C23–C24): migration 035, one company's contract text, split capabilities and the access check._
 
@@ -159,13 +160,11 @@ Posting map (Dr → Cr, signed so that the lines of each entry sum to 0):
 | Assessment / application fee (invoice paid; built) | org_available (applicant) | fund_revenue_services / platform_revenue_services (split) + vat_payable |
 | ~~Arrangement fee~~ | — | removed (D-C21) |
 | Disbursement to the project company (sent) | series_escrow | collection_bank |
-| Project-company repayment received (applicant rate) | collection_bank | series_repayment[series] |
-| Fund spread at payout (waterfall, D27) | series_repayment[series] | fund_revenue_spread |
-| Payout to holder (investor rate) | series_repayment[series] | org_available |
+| Project-company instalment (doc 10 C26) | org_available (company) | org_available (fund) |
+| Payout to holder (investor rate) | org_available (fund) | org_available (holder) |
 | Withdrawal requested | org_available | org_withdrawal_hold |
 | Withdrawal sent | org_withdrawal_hold | collection_bank |
 | Withdrawal failed | org_withdrawal_hold | org_available |
-| Default recovery received | collection_bank | series_repayment[series] |
 
 Invariant (checked daily): balance of collection_bank == the bank statement closing balance.
 
@@ -717,7 +716,7 @@ Endpoints (all POSTs that move state are idempotent; OTP marked †):
   `POST admin/tickets/:id/upload-url|upload-complete` and `attachment_doc_ids` on `POST admin/tickets/:id/messages`. The committee
   (`POST admin/service-requests/:id/committee`) takes `contract {template, values, collateral}` and `framework {kind, ceiling, valid_to, values, collateral}`.
 - Since 028: `contracts.terms` (frozen values) and `contracts.application_id` (one contract per crowdfunding application, same organisation). Since 038 its times: `contracts.slots`, `slot_chosen`, `slot_at` (only while `signed`); `POST admin/applications/:id/contract/slots`, `POST applications/:id/contract/slot` `{index | none, note}`.
-- Since 039 (doc 10 C26): `series.investor_text`; `terms.fund_services[]` (required when the two rates differ) and `terms.repayment_order` (`investors_first`, set by the server). `GET opportunities/:code` adds `fund_income {per_unit, total, percent, services[]}`, `investors_first`, `investor_text`; `POST subscriptions` needs `accept_fund_income: true` (else `CONSENTS_MISSING`); an obligation shows `fund_income`.
+- Since 039 (doc 10 C26): `series.investor_text`. The terms have no `applicant_rate`. `facility_loans.request_id` is the service request or, with `application_id` set, the application; `source = 'series'` means the instalments count from the issue date for the amount raised. `instalment_cheques`, `facility_repayments`, `outside_payments` and `service_payouts.settle_request_id` now point to the loan. The endpoints under `service-requests/:id/repayments` and `…/loan-actions` take the application's id. `POST admin/applications/:id/contract` takes `plan` (months only). `GET admin/investor-debts` → `{wallet, keep, free, short, owed, expected, items[]}`; `GET admin/series/:id` carries `company_debt` (staff only) and `issuance.owed`, `issuance.cash`. `POST subscriptions` needs `accept_terms` and `accept_risk`. A payout is refused with `FUND_BALANCE` when the wallet is short. Removed: `GET obligations`, `POST obligations/:code/repay`, `POST admin/series/:id/default`; the table `repayments`, the accounts `series_repayment` and `fund_revenue_spread` and the default columns are no longer written. Job `series.maturity` creates the task `series.fund` when the wallet will not cover a payout.
   `GET admin/service-requests/:id/contract-options` (templates with the committee's fields, defaults, active services contract, limit);
   `GET|POST admin/applications/:id/contract`, `POST admin/applications/:id/contract/submit|decision|in-person`, `POST† applications/:id/contract/sign`.
   Previews are blocks of paragraphs and tables; a table carries each cell's column and row span. `GET balances` adds `guarantee_deposit`.
@@ -757,7 +756,7 @@ note and decider) with a partial unique index (one open request per company) and
 `POST admin/investment-requests/:id/decision` — all POSTs idempotent. Service request numbers use the Jalali year.
 
 Offerings (doc 09 S14–S16, migration 019): `series` and `subscriptions` as built are a subset of §1.10–1.11 — the terms are
-one jsonb (`face_value_per_unit, target_amount, min_amount, under_subscription_rule, investor_rate, applicant_rate,
+one jsonb (`face_value_per_unit, target_amount, min_amount, under_subscription_rule, investor_rate,
 duration_days, subscription_open_on, subscription_close_on, close_on_target, min_units_per_org, max_units_per_org`;
 issue and maturity dates are set at issuance), the terms hash covers the code and the terms, `series_terms_versions`,
 `consents`, `allocations`, `holdings` and the chain fields come with issuance. Postings used: **Subscribe (reserve)**
@@ -794,10 +793,8 @@ review keeps each stage's record in `review` jsonb; the committee's deduction is
 Issuance and payouts as built (doc 09 S17–S20, migration 020): `holdings` and `unit_movements` as §1.7 (movements pending
 until the chain confirms; burns are negative); allocations are the subscriptions themselves (`allocated` with
 `allocation_entry_id`) — no separate `allocations` table; `disbursements`, `repayments` (from the wallet), `payout_runs` +
-`payout_lines` as §1.11 with `final`, `to_fund`, `to_investors`, `per_unit`; `issuer_obligations` is not a table — the obligation
-is computed from the series (units × company total per unit) and `repayments`. Postings used: **Issue (allocation)**
-`org_reserved[series] → series_escrow` (`allocation`), **Disbursement sent** `series_escrow → collection_bank` (`disbursement`,
-on Jibit TRANSFERRED), **Repayment** `org_available (company) → series_repayment` (`repayment`; replaces "repayment received"
-from the bank directly), **Fund spread** `series_repayment → fund_revenue_spread` (`fund_spread`), **Payout to holder**
-`series_repayment → org_available` (`payout`). Chain purposes: `create_series`, `mint_batch`, `burn_batch` (pre-send check: the
+`payout_lines` as §1.11. Postings used: **Issue (allocation)** `org_reserved[series] → series_escrow` (`allocation`),
+**Disbursement sent** `series_escrow → collection_bank` (`disbursement`, on Jibit TRANSFERRED); since 2026-12-29 (doc 10 C26)
+**Instalment** `org_available (company) → org_available (fund)` (`facility_repayment`) and **Payout to holder**
+`org_available (fund) → org_available (holder)` (`payout`). Chain purposes: `create_series`, `mint_batch`, `burn_batch` (pre-send check: the
 factory's token for the series hash; the token's total supply against the expected supply after the call).

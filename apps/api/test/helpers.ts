@@ -248,6 +248,12 @@ export async function contractInput(t: TestApp, s: Session, requestId: string, a
 }
 
 /** The application's contract, signed in person — a series is published only after it (tests of the contract itself: contracts-flow). */
-export async function finalContract(t: TestApp, seriesId: string) {
-  await t.db.query(`insert into contracts (id, org_id, application_id, contract_no, template, status) select gen_random_uuid(), a.applicant_org_id, a.id, 'CT-T-' || a.id, 'ij', 'final' from series s join applications a on a.id = s.application_id where s.id = $1`, [seriesId]);
+export async function finalContract(t: TestApp, seriesId: string, x: { principal?: bigint; debt?: bigint; plan?: { month: number; amount: string }[]; daily?: string } = {}) {
+  const target = BigInt((await t.db.query(`select terms->>'target_amount' as a from series where id = $1`, [seriesId])).rows[0].a);
+  const principal = x.principal ?? target, debt = x.debt ?? (target * 127n) / 100n;
+  const committee = { "مبلغ تأمین هزینه‌ها (عدد)": principal.toString(), "مبلغ جعل (عدد)": debt.toString(), "تعداد اقساط": String(x.plan?.length ?? 4), "فاصله اقساط (ماه)": "3", "دوره تنفس (ماه)": "0", "مدت عملیات (ماه)": "3", "نرخ وجه التزام روزانه": x.daily ?? "1" };
+  await t.db.query(`insert into contracts (id, org_id, application_id, contract_no, template, status, committee, plan) select gen_random_uuid(), a.applicant_org_id, a.id, 'CT-T-' || a.id, 'ij', 'final', $2, $3 from series s join applications a on a.id = s.application_id where s.id = $1`,
+    [seriesId, JSON.stringify(committee), x.plan ? JSON.stringify(x.plan) : null]);
 }
+/** The fund's own organisation: its wallet receives the companies' instalments and pays the investors. */
+export async function makeFund(t: TestApp, orgId: string) { await t.db.query(`update orgs set org_kind = 'fund' where id = $1`, [orgId]); }

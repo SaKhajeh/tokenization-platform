@@ -25,7 +25,6 @@ export default function OpportunityPage() {
   const [quote, setQuote] = useState<Quote | null>(null);
   const [okTerms, setOkTerms] = useState(false);
   const [okRisk, setOkRisk] = useState(false);
-  const [okFund, setOkFund] = useState(false);
   const u = latin(units).replace(/[^\d]/g, "");
   useEffect(() => {
     if (!u || u === "0") { setQuote(null); return; }
@@ -33,8 +32,8 @@ export default function OpportunityPage() {
     return () => clearTimeout(h);
   }, [u, code]);
   const subscribe = useAction(async (idem) => {
-    await api.post("/subscriptions", { series_code: code, units: u, terms_hash: d!.terms_hash, accept_terms: okTerms, accept_risk: okRisk, accept_fund_income: okFund }, { idem });
-    setUnits(""); setOkTerms(false); setOkRisk(false); setOkFund(false); o.reload();
+    await api.post("/subscriptions", { series_code: code, units: u, terms_hash: d!.terms_hash, accept_terms: okTerms, accept_risk: okRisk }, { idem });
+    setUnits(""); setOkTerms(false); setOkRisk(false); o.reload();
   });
   const approve = useAction(async (idem, id: string, amount: string) => {
     await stepUp("POST", `/subscriptions/${id}/approve`, {}, { idem, title: "تأیید پذیره‌نویسی", summary: <span>{d!.title} — {toman(amount)}</span> });
@@ -68,22 +67,20 @@ export default function OpportunityPage() {
             ["سود سالانه‌ی سرمایه‌گذار", ratePct(d.investor_rate)],
             ["مدت", `${fa(d.duration_days)} روز — سررسید تقریبی ${jdate(d.expected_maturity)}`],
             ["قیمت هر واحد", toman(d.face_value_per_unit)],
-            ["سود پیش‌بینی‌شده‌ی هر واحد تا سررسید", toman(d.expected_return_per_unit)],
+            ["سود هر واحد تا سررسید", toman(d.expected_return_per_unit)],
             ["پذیره‌نویسی", `${jdate(d.subscription_open_on)} تا ${jdate(d.subscription_close_on)}${d.close_on_target ? " (با رسیدن به هدف زودتر بسته می‌شود)" : ""}`],
             ["خرید هر شرکت", `از ${fa(d.min_units_per_org)}${d.max_units_per_org ? ` تا ${fa(d.max_units_per_org)}` : ""} واحد`],
             ["اگر هدف کامل نشود", d.under_subscription_rule === "keep_raised" ? `${RULE_FA.keep_raised}${d.min_amount ? `، اگر دست‌کم ${tomanShort(d.min_amount)} جمع شود` : ""}` : RULE_FA.all_or_nothing],
           ]} />
-          <p className="t-small t-muted">سود و اصل در سررسید یک‌جا پرداخت می‌شود. سرمایه‌گذاری ریسک دارد؛ بازپرداخت به عملکرد طرح بستگی دارد.</p>
         </Card>
 
-        {d.fund_income.per_unit !== "0" && (
-          <Card title="درآمد صندوق">
-            <p>شرکت افزون بر سهم سرمایه‌گذاران، بابت خدمات زیر به صندوق پرداخت می‌کند:</p>
-            {d.fund_income.services.length > 0 && <ul style={{ listStyle: "disc", paddingInlineStart: 20 }}>{d.fund_income.services.map((s) => <li key={s}>{s}</li>)}</ul>}
-            <KV rows={[["با جمع‌شدن کل هدف", `${toman(d.fund_income.total)} (${fa(d.fund_income.percent).replace(".", "٫")}٪ مبلغ، برای کل مدت)`]]} />
-            <p className="t-small t-muted">سود اعلام‌شده به شما پس از در نظر گرفتن این مبلغ است.{d.investors_first && " بازپرداخت شرکت اول به سرمایه‌گذاران می‌رسد و سپس به صندوق."}</p>
-          </Card>
-        )}
+        <Card title="بازپرداخت با صندوق است">
+          <ul style={{ listStyle: "disc", paddingInlineStart: 20 }}>
+            <li>صندوق خودش متعهد است اصل و سود را در سررسید یک‌جا به کیف پول شما بپردازد. دیرکرد شرکت این تعهد را کم نمی‌کند و به تأخیر نمی‌اندازد.</li>
+            <li>قرارداد صندوق با شرکت جداست و مفاد آن محرمانه است. صندوق از تفاوت مبلغی که می‌گیرد و می‌پردازد درآمد دارد و پول شرکت را تا سررسید شما به کار می‌گیرد.</li>
+            <li>بازپرداخت به توان مالی صندوق بستگی دارد. این سرمایه‌گذاری سپرده‌ی بانکی نیست.</li>
+          </ul>
+        </Card>
 
         {d.investor_text && <details className="faq card" style={{ padding: 16 }}><summary>متن کامل شرایط پذیره‌نویسی</summary><ContractText blocks={d.investor_text.map((b) => ({ ...b, p: [{ text: b.p }] }))} /></details>}
 
@@ -111,13 +108,12 @@ export default function OpportunityPage() {
               <div className="stack">
                 <TextInput label="تعداد واحد" digits value={units} onValue={setUnits} hint={`هر واحد ${toman(d.face_value_per_unit)}`} />
                 {quote && (
-                  <KV rows={[["مبلغ", toman(quote.amount)], ["سود پیش‌بینی‌شده تا سررسید", toman(quote.expected_return)], ["موجودی قابل استفاده", toman(quote.available)]]} />
+                  <KV rows={[["مبلغ", toman(quote.amount)], ["سود تا سررسید", toman(quote.expected_return)], ["موجودی قابل استفاده", toman(quote.available)]]} />
                 )}
                 {quote && quote.reasons.length > 0 && <Banner tone={blocking.length ? "danger" : "warning"}>{quote.reasons.join(" ")}{!blocking.length && <> می‌توانید ثبت کنید و پیش از تأیید <Link href="/wallet">کیف پول را شارژ کنید</Link>.</>}</Banner>}
-                <Check checked={okTerms} onValue={setOkTerms}>شرایط این فرصت و متن کامل شرایط پذیره‌نویسی را خواندم و می‌پذیرم و به صندوق وکالت می‌دهم از طرف من عمل کند.</Check>
-                <Check checked={okRisk} onValue={setOkRisk}>می‌دانم سرمایه‌گذاری ریسک دارد و بازپرداخت به عملکرد طرح بستگی دارد.</Check>
-                <Check checked={okFund} onValue={setOkFund}>از درآمد صندوق در این طرح آگاهم و آن را می‌پذیرم.</Check>
-                <div><Button onClick={() => subscribe.run()} busy={subscribe.busy} disabled={!quote || blocking.length > 0 || !okTerms || !okRisk || !okFund}>ثبت پذیره‌نویسی</Button></div>
+                <Check checked={okTerms} onValue={setOkTerms}>شرایط این فرصت و متن کامل شرایط پذیره‌نویسی را خواندم و می‌پذیرم.</Check>
+                <Check checked={okRisk} onValue={setOkRisk}>می‌دانم سرمایه‌گذاری ریسک دارد، بازپرداخت به توان مالی صندوق بستگی دارد و پیش از سررسید پولم برنمی‌گردد.</Check>
+                <div><Button onClick={() => subscribe.run()} busy={subscribe.busy} disabled={!quote || blocking.length > 0 || !okTerms || !okRisk}>ثبت پذیره‌نویسی</Button></div>
               </div>
             )}
           </Card>

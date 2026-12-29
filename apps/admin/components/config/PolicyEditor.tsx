@@ -35,7 +35,7 @@ export function PolicyEditor({ policy, onSaved }: { policy: Policy | null; onSav
         <TextArea label="یادداشت (اختیاری)" value={f.note} onValue={(v) => setF({ ...f, note: v })} rows={2} />
         <ErrorBanner error={save.error} />
         <div><Button busy={save.busy} disabled={!f.app || !f.inv} onClick={() => save.run()}>ثبت با رمز یکبارمصرف</Button></div>
-        <p className="t-small t-muted">در فرصت‌های جدید، بازپرداخت شرکت اول به سرمایه‌گذاران می‌رسد و سپس به صندوق. نسخه‌های قبلی حفظ می‌شوند؛ هر سری می‌تواند هنگام تعیین شرایط، پیش‌فرض‌ها را تغییر دهد.</p>
+        <p className="t-small t-muted">نسخه‌های قبلی حفظ می‌شوند. این نرخ‌ها فقط پیش‌فرض‌اند؛ مدیر اعداد هر قرارداد و هر فرصت را جداگانه تعیین می‌کند.</p>
       </div>
     </Card>
   );

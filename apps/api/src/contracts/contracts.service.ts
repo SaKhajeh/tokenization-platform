@@ -72,6 +72,9 @@ const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof 
 export interface ContractInput { plan?: PlanRow[]; /** a contract type's id */ template?: string; values?: Record<string, string>; collateral?: CollateralItem[] }
 export interface FrameworkInput { kind: "services" | "guarantee"; ceiling: string; valid_to: string; values?: Record<string, string>; collateral?: CollateralItem[] }
 
+/** The fund's lawyer must approve this sentence before real use. */
+export const CROWD_CLAUSE = "شرط پرداخت پس از تأمین مالی جمعی: وجه این قرارداد از محل تأمین مالی جمعی فراهم و پس از پایان پذیره‌نویسی یک‌جا به جاعل پرداخت می‌شود. موعد اقساط بر حسب ماه از روز انتشار واحدها حساب می‌شود و تاریخ‌های جدول بالا تخمینی است. صندوق پس از پرداخت، تاریخ قطعی اقساط را از طریق سامانه به جاعل اعلام می‌کند. اگر مبلغ جمع‌شده کمتر از مبلغ این قرارداد باشد، جعل صندوق و همه‌ی اقساط به همان نسبت کم می‌شود. اگر پذیره‌نویسی به نتیجه نرسد و مبلغی پرداخت نشود، جاعل بابت اصل و جعل بدهی ندارد. در موارد این شرط، مفاد دیگر قرارداد درباره‌ی زمان پرداخت و کاهش اقساط اجرا نمی‌شود.";
+
 @Injectable()
 export class ContractsService {
   constructor(
@@ -329,11 +332,24 @@ export class ContractsService {
     });
     return this.text(contractId);
   }
+  /**
+   * A company financed by crowdfunding gets its money after the offering, not on the contract's day (doc 10 C26). Its
+   * contract says from when the instalments count and what happens when less is raised. The approver sees it as a change
+   * from the standard text, and staff may reword it.
+   */
+  private async crowdClause(q: Queryable, id: string, file: Uint8Array) {
+    const ps = docxParagraphs(file), cell = ps.reduce((a, p, i) => (p.table && p.text.includes("«مبلغ قسط (عدد)»") ? i : a), -1);
+    const after = cell >= 0 ? ps.findIndex((p, i) => i > cell && p.editable && p.text.trim()) : ps.findIndex((p) => p.editable && p.text.includes("«مبلغ جعل (عدد)»"));
+    if (after < 0) return;
+    await q.query(`insert into contract_texts (contract_id, file) values ($1,$2)`, [id, Buffer.from(editDocx(file, { op: "add", after, text: CROWD_CLAUSE }))]);
+    await q.query(`update contracts set text_revision = text_revision + 1 where id = $1`, [id]);
+  }
   /** Back to the standard text. */
   async resetText(req: AppRequest, contractId: string, revision: number) {
     await this.db.tx(async (q) => {
       const { c, r } = await this.lockText(q, contractId, revision);
       await q.query(`delete from contract_texts where contract_id = $1`, [c.id]);
+      if (c.application_id) await this.crowdClause(q, c.id, (await this.typeOf(q, c)).file);
       await q.query(`update contracts set text_revision = text_revision + 1, updated_at = now() where id = $1`, [c.id]);
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: "contract.text_reset", entityType: "contract", entityId: c.id });
     });
@@ -805,7 +821,7 @@ export class ContractsService {
     const q = this.db;
     const c = (await q.query(`select * from contracts where application_id = $1 and status <> 'cancelled'`, [applicationId])).rows[0];
     const type = await this.types.byDefault(this.db, "crowd");
-    if (!c) return { contract: null, template: { id: type.id, title: type.title, fields: committeeFields(type.fields) }, defaults: await this.defaults(q) };
+    if (!c) return { contract: null, template: { id: type.id, title: type.title, fields: committeeFields(type.fields), own_plan: type.rules.instalments !== "equal" && planAllowed(type.fields), regular: type.rules.instalments === "regular", printed: type.fields.filter((l) => committeeFields([l]).includes(l)) }, defaults: await this.defaults(q) };
     const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
     return { contract: this.contractView(c, { fields: (await this.current(q, c)).fields, versions, framework: null, text_changes: await this.textDiff(q, c), text_editors: (await this.textOf(q, c)).editors }) };
   }
@@ -816,10 +832,12 @@ export class ContractsService {
       if (!["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status)) throw err.state("Making the contract", a.status);
       if ((await q.query(`select 1 from contracts where application_id = $1 and status <> 'cancelled'`, [a.id])).rows[0]) throw new ApiError(409, "CONTRACT_EXISTS", "The application already has a contract", "قرارداد این درخواست پیش‌تر ساخته شده است.");
       const template = await this.types.byDefault(q, "crowd");
-      const values = this.committeeValues(template, big(a.requested_amount), { ...(await this.defaults(q)), ...(input.values ?? {}) });
+      const values = this.committeeValues(template, big(a.requested_amount), { ...(await this.defaults(q)), ...(input.values ?? {}) }, input.plan);
+      if (input.plan?.some((r) => r.due)) throw err.plan("dates"); // counted from the issue date, which is not known yet
       const id = uuidv7();
-      await q.query(`insert into contracts (id, org_id, application_id, contract_no, template, template_version, title, role, committee, collateral) values ($1,$2,$3,$4,$5,$6,$7,'main',$8,$9)`,
-        [id, a.applicant_org_id, a.id, await this.nextNo(q), template.id, template.version, template.title, JSON.stringify(values), JSON.stringify(input.collateral ?? [])]);
+      await q.query(`insert into contracts (id, org_id, application_id, contract_no, template, template_version, title, role, committee, collateral, plan) values ($1,$2,$3,$4,$5,$6,$7,'main',$8,$9,$10)`,
+        [id, a.applicant_org_id, a.id, await this.nextNo(q), template.id, template.version, template.title, JSON.stringify(values), JSON.stringify(input.collateral ?? []), input.plan ? JSON.stringify(input.plan) : null]);
+      await this.crowdClause(q, id, template.file);
       await staffTask(q, { title: `تنظیم قرارداد ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "analyst", key: "contract.draft", dueInHours: 72 });
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: "contract.created", entityType: "contract", entityId: id, after: { template: template.id, template_version: template.version, application_id: a.id } });
       return { id, status: "draft" };

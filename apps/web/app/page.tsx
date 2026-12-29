@@ -9,7 +9,7 @@ import { IconChevron, IconConsult, IconFacility, IconGuarantee, IconInvest } fro
 import { useMe } from "@/lib/me";
 import type { Case } from "@/lib/case";
 import { COMPANY_TURN, FACILITIES, REQUEST_FA, SERVICE_FA, type Catalog, type ServiceRequest } from "@/lib/services";
-import type { Obligation, Opportunity, Subscription } from "@/lib/opportunities";
+import type { Opportunity, Subscription } from "@/lib/opportunities";
 
 type Tone = "danger" | "warning" | "success" | "info" | "calm";
 interface Next { tone: Tone; kicker: string; title: string; sub?: string; label: string; href: string }
@@ -26,7 +26,6 @@ export default function Home() {
   const reqs = useQuery(k && `sreqs:${k}`, () => api.get<ServiceRequest[]>("/service-requests"));
   const opps = useQuery(k && `opps:${k}`, () => api.get<Opportunity[]>("/opportunities"));
   const subs = useQuery(k && `subs:${k}`, () => api.get<Subscription[]>("/subscriptions"));
-  const obl = useQuery(k && `obligations:${k}`, () => api.get<Obligation[]>("/obligations"));
   const loans = useQuery(k && `loans:${k}`, () => api.get<{ request_id: string; request_no: string; service: string; status: string; overdue: string; penalty: string; days_late: number; called: { pay_by: string } | null; outstanding: string; offer: boolean; next: { due: string; amount: string } | null }[]>("/repayments"));
   const vp = useQuery(k && `vp:${k}`, () => api.get<{ id: string; letter_no: string; status: string; can_start: boolean; improver_required: boolean; improver_status: string; improver_deadline: string | null; mode: string; short_approved_at: string | null }[]>("/vp-letters"));
   const cs = useQuery(k && `case:${k}`, () => api.get<Case>("/case").catch((e: ApiError) => (e.code === "NO_CASE" ? null : Promise.reject(e))));
@@ -44,12 +43,9 @@ export default function Home() {
   for (const r of rs.filter((x) => x.status === "commitments")) add({ tone: "success", kicker: "مصوبه‌ی کمیته", title: "تعهدات را امضا کنید", sub: SERVICE_FA[r.service], label: "مشاهده و امضا", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "worksheet")) add({ tone: "success", kicker: "حد اعتباری با درخواست شما می‌خواند", title: "کاربرگ را کامل کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
   for (const r of rs.filter((x) => x.status === "letter")) add({ tone: "info", kicker: "ناتمام", title: "نامه‌ی درخواست را کامل و امضا کنید", sub: SERVICE_FA[r.service], label: "ادامه", href: `/services/requests/${r.id}` });
-  for (const o of (obl.data ?? []).filter((o) => BigInt(o.remaining) > 0n && o.maturity_date && (o.status === "matured" || o.status === "defaulted" || Date.parse(o.maturity_date) - Date.now() < 30 * 86400_000))) {
-    add({ tone: o.status === "active" ? "warning" : "danger", kicker: o.status === "active" ? "بازپرداخت نزدیک است" : "سررسید گذشته است", title: `مانده‌ی بدهی ${o.title}: ${tomanShort(o.remaining)}`, sub: `سررسید ${jdate(o.maturity_date)}`, label: "پرداخت از کیف پول", href: "/financing" });
-  }
   // instalments (doc 10 C15): overdue ones come before everything else, the next one in its last two weeks
   for (const l of (loans.data ?? []).filter((x) => x.status === "active")) {
-    const href = `/services/requests/${l.request_id}`;
+    const href = l.service === "crowdfunding" ? `/applications/${l.request_id}` : `/services/requests/${l.request_id}`;
     if (l.offer) add({ tone: "warning", kicker: "نوبت شماست", title: "پیشنهاد زمان‌بندی تازه‌ی اقساط", sub: l.request_no, label: "دیدن و پاسخ", href });
     if (l.called) nexts.unshift({ tone: "danger", kicker: "کل بدهی حال شده است", title: `پرداخت ${tomanShort(l.outstanding)}`, sub: `مهلت ${jdate(l.called.pay_by)} · ${l.request_no}`, label: "پرداخت از کیف پول", href });
     else if (l.overdue !== "0" || l.penalty !== "0") nexts.unshift({ tone: "danger", kicker: "سررسید گذشته است", title: `قسط معوق: ${tomanShort((BigInt(l.overdue) + BigInt(l.penalty)).toString())}`, sub: `${l.request_no}${l.days_late ? ` · ${fa(l.days_late)} روز تأخیر` : ""}`, label: "پرداخت از کیف پول", href });

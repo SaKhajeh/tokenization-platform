@@ -19,11 +19,9 @@ await login(tok, ADMIN, "09350000005"); // tokenisation officer
 await tok.goto(appUrl);
 await tok.getByText("تهیه‌ی شرایط انتشار").waitFor();
 await tok.getByLabel("سود سالانه‌ی سرمایه‌گذار (٪)").fill("24");
-await tok.getByLabel("نرخ سالانه‌ی شرکت (٪)").fill("27");
 await tok.getByLabel("حداکثر خرید هر شرکت (واحد، اختیاری)").fill("1000");
 await tok.getByLabel("اگر هدف کامل نشود").selectOption("keep_raised"); // t11 closes it early and issues what was raised
-for (const s of ["ارزیابی اعتباری شرکت", "برگزاری پذیره‌نویسی", "دریافت، نگهداری"]) await tok.locator(".check", { hasText: s }).locator("input").check();
-await tok.getByText(/درآمد صندوق با جمع‌شدن کل هدف/).waitFor();
+await tok.getByText(/به سرمایه‌گذاران بدهکار است/).waitFor();
 await shot(tok, "44-admin-terms");
 await tok.getByRole("button", { name: "ثبت پیش‌نویس شرایط" }).click();
 await tok.waitForURL(/\/series\/[0-9a-f-]{36}$/);
@@ -36,6 +34,8 @@ await fm.getByRole("button", { name: "انتشار برای پذیره‌نوی�
 await fm.getByText(/پیش از انتشار، قرارداد شرکت/).first().waitFor();
 await import("./crowd-contract.mjs");
 await fm.goto(seriesUrl);
+await fm.getByText("شرکت به صندوق می‌پردازد", { exact: true }).waitFor(); // the two debts side by side, for the fund only
+await shot(fm, "44b-admin-two-debts");
 await fm.getByRole("button", { name: "انتشار برای پذیره‌نویسی" }).click();
 await fm.locator(".chip", { hasText: "پذیره‌نویسی باز" }).first().waitFor();
 await shot(fm, "45-admin-published");
