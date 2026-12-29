@@ -15,6 +15,7 @@ import { ConsultationsService } from "./services/consultations.service.js";
 import { VpService } from "./services/vp.service.js";
 import { AccessService } from "./access/access.service.js";
 import { AccessAdminService } from "./access/access-admin.service.js";
+import { GuideController } from "./guide/guide.controller.js";
 import { AccessController } from "./access/access.controller.js";
 import { OfferingsController } from "./offerings.controllers.js";
 import { OfferingsService } from "./offerings/offerings.service.js";
@@ -93,7 +94,7 @@ export class AppModule {
         HealthController, AuthController, OrgsController, TasksController, DocumentsController, AuditController,
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
-        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController, AccessController,
+        PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController, AccessController, GuideController,
         ContractTypesController, AddendaController, ContractsController, DebtController, PayoutsController, StagesController, RepaymentsController, EndingsController, GuaranteesController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),

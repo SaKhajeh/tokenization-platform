@@ -14,6 +14,7 @@ export class ApiError extends Error {
 }
 
 export interface Tokens { access: string; refresh: string }
+export type Net = (url: string, init?: RequestInit) => Promise<Response>;
 export type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export interface ReqOpts { body?: unknown; idem?: string; stepUpToken?: string; noAuth?: boolean; noOrg?: boolean }
 
@@ -26,8 +27,13 @@ export class Api {
   orgId: string | null = null;
   readonly base = "/api/v1";
 
-  constructor(private readonly storageKey: string) {
-    if (typeof window !== "undefined") {
+  /**
+   * `practice` answers every request instead of the network (doc 11: the guide's practice mode). The session then lives in
+   * memory only, so the person's real session is neither used nor changed.
+   */
+  constructor(private readonly storageKey: string, readonly practice: Net | null = null) {
+    if (practice) this.tokens = { access: "practice", refresh: "practice" };
+    else if (typeof window !== "undefined") {
       try {
         const raw = localStorage.getItem(storageKey);
         if (raw) this.tokens = JSON.parse(raw);
@@ -36,17 +42,22 @@ export class Api {
     }
   }
 
+  /** The only way out to the network, uploads included. */
+  net: Net = (url, init) => (this.practice ? this.practice(url, init) : fetch(url, init));
+
   get signedIn() { return !!this.tokens; }
   onChange(fn: () => void) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   private emit() { this.listeners.forEach((f) => f()); }
 
   setTokens(t: Tokens | null) {
     this.tokens = t;
+    if (this.practice) { this.emit(); return; }
     try { t ? localStorage.setItem(this.storageKey, JSON.stringify(t)) : localStorage.removeItem(this.storageKey); } catch { /* ignore */ }
     this.emit();
   }
   setOrg(id: string | null) {
     this.orgId = id;
+    if (this.practice) { this.emit(); return; }
     try { id ? localStorage.setItem(`${this.storageKey}:org`, id) : localStorage.removeItem(`${this.storageKey}:org`); } catch { /* ignore */ }
     this.emit();
   }
@@ -70,7 +81,7 @@ export class Api {
     if (o.stepUpToken) headers["x-step-up-token"] = o.stepUpToken;
     let res: Response;
     try {
-      res = await fetch(`${this.base}${path}`, { method, headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined });
+      res = await this.net(`${this.base}${path}`, { method, headers, body: o.body !== undefined ? JSON.stringify(o.body) : undefined });
     } catch {
       throw new ApiError(0, "NETWORK", "ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.");
     }
@@ -147,7 +158,7 @@ export class Api {
     if (file.size > 20 * 1024 * 1024) throw new ApiError(422, "FILE_TOO_LARGE", "حجم فایل باید کمتر از ۲۰ مگابایت باشد.");
     const up = await this.post<{ document_id: string; upload_url: string; headers: Record<string, string> }>(
       "/documents/upload-url", { category, filename: file.name.slice(0, 200), mime: file.type, size: file.size }, { idem: newKey() });
-    const put = await fetch(up.upload_url, { method: "PUT", headers: up.headers, body: file });
+    const put = await this.net(up.upload_url, { method: "PUT", headers: up.headers, body: file });
     if (!put.ok) throw new ApiError(put.status, "UPLOAD_FAILED", "بارگذاری فایل انجام نشد. دوباره تلاش کنید.");
     const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
     const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");

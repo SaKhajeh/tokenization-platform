@@ -190,6 +190,17 @@ a:hover { text-decoration: underline; }
 .contract-text td { border: 1px solid var(--neutral-300); padding: 4px 8px; text-align: center; }
 .contract-text .cf { background: var(--primary-50, #eef4ff); border-radius: 4px; padding: 0 3px; font-weight: 600; }
 .contract-text .cf-missing { background: var(--warning-100); color: var(--warning-700); border-radius: 4px; padding: 0 3px; }
+/* ---------------------------------------------------------------- the guide's tour (doc 11) */
+.tour { position: fixed; inset: 0; z-index: 90; }
+.tour-dim { position: absolute; inset: 0; background: rgba(10, 23, 51, .62); }
+.tour-hole { position: absolute; border-radius: 12px; box-shadow: 0 0 0 9999px rgba(10, 23, 51, .62), 0 0 0 3px var(--primary-500); transition: top .2s, left .2s, width .2s, height .2s; }
+.tour-card { position: absolute; width: min(360px, calc(100vw - 24px)); background: var(--surface); border-radius: 16px; padding: var(--s4); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 18px 50px rgba(10, 23, 51, .35); transition: opacity .15s; }
+.tour-card:focus { outline: none; }
+.tour-text { font-size: 14px; line-height: 1.9; }
+.tour-x { font: inherit; font-size: 12px; color: var(--neutral-600); background: none; border: 0; cursor: pointer; padding: 4px; }
+.tour-bar { height: 4px; border-radius: 4px; background: var(--neutral-100); overflow: hidden; }
+.tour-bar i { display: block; height: 100%; background: var(--primary-500); }
+
 @media print {
   @page { size: A4; margin: 18mm 16mm; }
   body { background: #fff !important; }

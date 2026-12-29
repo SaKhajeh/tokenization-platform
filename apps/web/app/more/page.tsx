@@ -4,6 +4,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Button, Card, ORG_ROLE_FA, Select, Status, TextInput, jdatetime, latin } from "@tp/ui";
+import { useGuide } from "@tp/client/guide";
+import { tourKey } from "@tp/domain/guide";
+import { companyTour } from "@/guide/tours";
 import { Shell } from "@/components/Shell";
 import { useMe } from "@/lib/me";
 
@@ -34,6 +37,7 @@ export default function MorePage() {
     members.reload();
   });
   const isAdmin = org?.my_role === "org_admin";
+  const { start } = useGuide();
   return (
     <Shell title="حساب">
       <div className="stack">
@@ -47,8 +51,9 @@ export default function MorePage() {
               <li><Link href="/contracts">قراردادها و سقف‌های دفعات</Link></li>
               <li><Link href="/services/faq">پرسش‌های پرتکرار</Link></li>
               <li><Link href="/notifications">اعلان‌ها</Link></li>
-              <li><Link href="/tickets">پشتیبانی (تیکت‌ها)</Link></li>
-              <li><Link href="/onboarding">ثبت یا افزودن سازمان دیگر</Link></li>
+              <li data-tour="guide"><button type="button" className="linklike" onClick={() => org && start(companyTour(org.my_role), [tourKey(org.my_role)])}>راهنما: تور نقش شما</button></li>
+              <li data-tour="support"><Link href="/tickets">پشتیبانی (تیکت‌ها)</Link></li>
+              <li><Link href="/onboarding?new=1">افزودن سازمان دیگر یا ورود با کد دعوت</Link></li>
             </ul>
           </Card>
           <Card title="حساب کاربری">
@@ -70,7 +75,7 @@ export default function MorePage() {
           ))}</ul>
           <p className="t-small t-muted">اگر دستگاهی را نمی‌شناسید، از آن خارج شوید؛ ورود دوباره با رمز یکبارمصرف لازم می‌شود.</p>
         </Card>
-        <Card title="اعضای سازمان">
+        <div data-tour="members"><Card title="اعضای سازمان">
           <ErrorBanner error={members.error} />
           <ErrorBanner error={change.error} />
           <ul className="list">{members.data?.filter((m) => m.status !== "removed").map((m) => {
@@ -105,7 +110,7 @@ export default function MorePage() {
               <Button type="submit" busy={invite.busy} disabled={dest.trim().length < 5}>ارسال دعوت</Button>
             </form>
           )}
-        </Card>
+        </Card></div>
       </div>
     </Shell>
   );

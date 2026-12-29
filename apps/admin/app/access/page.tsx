@@ -76,7 +76,7 @@ function Users({ d, rname, done }: P) {
           </tr>
         ))}</tbody>
       </table></div>
-      <div className="fieldset-grid" style={{ marginTop: 12 }}>
+      <div className="fieldset-grid" data-tour="add-staff" style={{ marginTop: 12 }}>
         <TextInput label="نام کارمند تازه" value={f.full_name} onValue={(v) => setF({ ...f, full_name: v })} />
         <TextInput label="همراه کارمند تازه" ltr digits value={f.mobile} onValue={(v) => setF({ ...f, mobile: v })} />
         <Select label="نقش" value={f.role} onValue={(v) => setF({ ...f, role: v })} options={d.roles.map((r) => [r.key, rname(r.key)])} />
@@ -151,7 +151,7 @@ function Matrix({ d, rname, done }: P) {
         ))}</tbody>
       </table></div>
       <p className="t-small t-muted">پیش‌فرض هر مجوز نقش‌هایی است که سامانه برای آن تعریف کرده است؛ خانه‌های رنگی تغییر شما است (برداشتن تیک و گذاشتن دوباره، به پیش‌فرض برمی‌گردد). منو و دکمه‌های پنل از همین جدول ساخته می‌شوند و هر تغییر در ممیزی ثبت می‌شود.</p>
-      <div className="row" style={{ marginTop: 12 }}>
+      <div className="row" data-tour="add-role" style={{ marginTop: 12 }}>
         <TextInput label="نام نقش تازه" value={nr.title} onValue={(v) => setNr({ ...nr, title: v })} placeholder="مثلاً کارشناس سرمایه‌گذاری" />
         <Select label="مجوزها از" value={nr.based_on} onValue={(v) => setNr({ ...nr, based_on: v })} options={d.roles.map((r) => [r.key, rname(r.key)])} />
         <Button variant="outline" size="sm" busy={addRole.busy} disabled={nr.title.trim().length < 2} onClick={() => addRole.run()}>ساخت نقش</Button>

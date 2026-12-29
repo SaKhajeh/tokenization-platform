@@ -9,7 +9,7 @@ import { useStaff } from "@/lib/me";
 type Item = [href: string, label: string, caps: string[]];
 /** The menu follows the permission matrix (doc 09 S29): an item shows when the person holds one of its capabilities. */
 const NAV: [string | null, Item[]][] = [
-  [null, [["/", "داشبورد", []]]],
+  [null, [["/", "داشبورد", []], ["/guide", "راهنما و آموزش", []]]],
   ["صف‌ها", [
     ["/kyb", "احراز هویت سازمان‌ها", ["kyb.view"]],
     ["/bank", "حساب‌های بانکی", ["kyb.view"]],

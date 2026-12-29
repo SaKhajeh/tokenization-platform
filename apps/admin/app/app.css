@@ -75,3 +75,36 @@
 .slot-row { display: grid; grid-template-columns: minmax(160px, 1.4fr) 1fr 1fr auto; gap: 8px; align-items: start; }
 .slot-row .btn { margin-top: 28px; }
 input[aria-invalid="true"].input { background: var(--warning-100); }
+
+/* the guide (doc 11) */
+.guide-hero { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.guide-grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; align-items: stretch; }
+.guide-lesson { display: flex; flex-direction: column; gap: 6px; color: inherit; }
+.guide-lesson:hover { text-decoration: none; border-color: var(--primary-500); }
+.guide-read { max-width: 780px; }
+.guide-part { display: flex; gap: 14px; align-items: flex-start; line-height: 2; }
+.guide-part ol { margin: 0; padding-inline-start: 22px; list-style: persian; }
+.guide-n { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--primary-100); color: var(--primary-700); font-weight: 700; display: grid; place-items: center; }
+.guide-q { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.guide-q legend { font-weight: 600; padding: 0; margin-bottom: 6px; }
+.guide-q .check { border: 1px solid var(--neutral-300); border-radius: 10px; padding: 8px 12px; }
+.guide-q .check.good { border-color: var(--success-600); background: var(--success-100); }
+.guide-q .check.bad { border-color: var(--danger-600); background: var(--danger-100); }
+.guide-good { color: var(--success-700); }
+.guide-bad { color: var(--danger-700); }
+
+/* practice mode: a strip on top that never lets it pass for the real thing, and the coach's card */
+.practice-strip { position: sticky; top: 0; z-index: 40; background: #fef3c7; color: #78350f; border-bottom: 2px solid #f59e0b; padding: 8px 20px; display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 13px; }
+.coach { position: fixed; z-index: 45; inset-inline-end: 20px; bottom: 20px; width: min(360px, calc(100vw - 24px)); max-height: min(560px, 75vh); overflow-y: auto; background: var(--surface); border-radius: 16px; border: 2px solid #f59e0b; box-shadow: 0 18px 50px rgba(10, 23, 51, .28); padding: 16px; display: flex; flex-direction: column; gap: 10px; font-size: 14px; }
+.coach.small { width: auto; padding: 8px 12px; }
+.coach ol { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.coach .step { display: flex; gap: 8px; align-items: flex-start; }
+.coach .dot { flex: none; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--neutral-300); display: grid; place-items: center; font-size: 12px; margin-top: 3px; }
+.coach .ok .dot { background: var(--success-600); border-color: var(--success-600); color: #fff; }
+.coach .ok { color: var(--neutral-600); }
+.coach-ring { position: fixed; z-index: 44; pointer-events: none; border-radius: 12px; box-shadow: 0 0 0 3px #f59e0b, 0 0 0 9px rgba(245, 158, 11, .25); }
+@media (max-width: 720px) { .coach { inset-inline: 12px; bottom: 12px; width: auto; max-height: 45vh; } }
+.practising .content { padding-bottom: 55vh; } /* everything can be scrolled clear of the coach */
+.practising .side { top: 52px; height: calc(100vh - 52px); }
+.practising .card { scroll-margin-top: 64px; }
+@media (max-width: 900px) { .practising .side { height: auto; } }

@@ -185,7 +185,7 @@ export class OrgsService {
     const token = decrypt(this.cfg.dataEncryptionKey, claimed.token_enc);
     try {
       await (claimed.channel === "sms" ? this.sms : this.email).sendText(
-        claimed.destination, `دعوت به «${claimed.org_name}» در پلتفرم توکن‌سازی. کد دعوت: ${token}`, invitationId,
+        claimed.destination, `دعوت به «${claimed.org_name}» در سامانه‌ی صندوق پژوهش و فناوری. با همین نشانی یا شماره وارد شوید و کد را در «کد دعوت» بنویسید: ${token}`, invitationId,
       );
     } catch (e: any) {
       const msg = String(e?.message ?? e).slice(0, 300);

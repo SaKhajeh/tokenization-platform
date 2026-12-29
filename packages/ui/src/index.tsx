@@ -9,6 +9,7 @@ import { faText, latin, shown, typedText } from "./format";
 
 export * from "./labels";
 export * from "./format";
+export * from "./tour";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -32,7 +33,7 @@ export function Status({ kind, value }: { kind: string; value: string | null | u
 // ------------------------------------------------------------------ card
 export function Card({ title, action, dark, highlight, children, className }: { title?: ReactNode; action?: ReactNode; dark?: boolean; highlight?: boolean; children?: ReactNode; className?: string }) {
   return (
-    <section className={cx("card", dark && "card-dark", highlight && "card-highlight", className)}>
+    <section className={cx("card", dark && "card-dark", highlight && "card-highlight", className)} data-title={typeof title === "string" ? title : undefined}>
       {(title || action) && (
         <div className="card-head">
           {typeof title === "string" ? <h2 className="t-h3">{title}</h2> : title}
@@ -186,7 +187,7 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: [T, Re
   return (
     <div className="tabs" role="tablist">
       {tabs.map(([k, l]) => (
-        <button key={k} role="tab" type="button" className="tab" aria-selected={value === k} onClick={() => onChange(k)}>{l}</button>
+        <button key={k} role="tab" type="button" className="tab" data-tab={k} aria-selected={value === k} onClick={() => onChange(k)}>{l}</button>
       ))}
     </div>
   );

@@ -20,9 +20,12 @@ export async function otp(mobile, after = 0) {
 }
 export const otpCount = (mobile) => readFileSync(API_LOG, "utf8").split("\n").filter((l) => l.includes(`OTP for ${mobile}:`)).length;
 /** CHROME_PATH: use an installed Chromium when the bundled one is missing. */
+const SEEN = ["super_admin", "compliance_officer", "finance_officer", "tokenisation_officer", "analyst", "technical_expert", "credit_manager", "fund_manager", "finance_manager", "auditor", "org_admin", "preparer", "approver", "viewer", "custom"].map((r) => ({ key: `tour:${r}`, state: "done" }));
 export async function browser() { const b = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}); return b; }
-export async function page(b, viewport = { width: 1280, height: 900 }) {
+/** `guide`: let the first sign-in's tour open (t27); elsewhere the person has seen it already. */
+export async function page(b, viewport = { width: 1280, height: 900 }, { guide = false } = {}) {
   const ctx = await b.newContext({ viewport, locale: "fa-IR" });
+  if (!guide) await ctx.route("**/api/v1/me/guide", (r) => r.fulfill({ json: { items: SEEN } }));
   const p = await ctx.newPage();
   p.on("pageerror", (e) => console.log("PAGEERROR", e.message));
   p.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE", m.text().slice(0, 200)); });

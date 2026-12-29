@@ -44,7 +44,7 @@ export async function buildContracts(an, url, name) {
       const empty = card.locator('input[aria-invalid="true"]').first();
       if (!(await empty.count())) break;
       const label = await empty.evaluate((e) => e.labels?.[0]?.textContent ?? "");
-      await empty.fill(/^تاریخ/.test(label) ? "—" : /نام/.test(label) ? "علی نمونه" : /کد ملی|شناسه/.test(label) ? "0012345679" : /تعداد صفحات/.test(label) ? "۸" : /نشانی/.test(label) ? "تهران، خیابان نمونه، پلاک ۲" : "—");
+      await empty.fill(/^تاریخ|ضامن [3۳]/.test(label) ? "—" : /نام پدر/.test(label) ? "رضا" : /شناسنامه|روزنامه/.test(label) ? "۱۲۳۴" : /نام ضامن [2۲]/.test(label) ? "مریم نمونه" : /نام/.test(label) ? "علی نمونه" : /کد ملی|شناسه/.test(label) ? "0012345679" : /تعداد صفحات/.test(label) ? "۸" : /نشانی/.test(label) ? "تهران، خیابان نمونه، پلاک ۲" : "—");
     }
     await card.getByRole("button", { name: /ذخیره و ساخت نسخه/ }).click();
     await card.getByText(/فایل Word \(نسخه/).waitFor({ timeout: 20000 });

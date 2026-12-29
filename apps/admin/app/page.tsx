@@ -31,11 +31,11 @@ export default function Dashboard() {
     <Shell title="داشبورد">
       <div className="stack">
         <ErrorBanner error={tasks.error} />
-        <div className="grid-2">
+        <div className="grid-2" data-tour="counts">
           <Card><div className="stack-sm"><span className="t-muted t-small">کارهای باز</span><span className="t-num">{open.length.toLocaleString("fa-IR")}</span></div></Card>
           <Card><div className="stack-sm"><span className="t-muted t-small">گذشته از موعد</span><span className="t-num" style={overdue ? { color: "var(--danger-700)" } : undefined}>{overdue.toLocaleString("fa-IR")}</span></div></Card>
         </div>
-        <Card title="کارهای من">
+        <div data-tour="tasks"><Card title="کارهای من">
           {open.length ? (
             <div className="table-wrap"><table className="table">
               <thead><tr><th>عنوان</th><th>اولویت</th><th>موعد</th><th>وضعیت</th></tr></thead>
@@ -52,7 +52,7 @@ export default function Dashboard() {
               })}</tbody>
             </table></div>
           ) : <Empty title="کار بازی ندارید" />}
-        </Card>
+        </Card></div>
         {mine.length > 0 && (
           <Card title="اعلان‌ها" action={<Button size="sm" variant="outline" busy={seen.busy} onClick={() => seen.run()}>همه خوانده شد</Button>}>
             <ul className="list">{mine.map((n) => (

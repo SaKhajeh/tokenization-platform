@@ -18,7 +18,7 @@ export function StaffUpload({ urlPath, completePath, label = "انتخاب فا�
         setBusy(true); setErr(null);
         try {
           const up = await api.post<{ document_id: string; upload_url: string; headers: Record<string, string> }>(urlPath, { filename: file.name.slice(0, 200), mime: file.type, size: file.size });
-          const put = await fetch(up.upload_url, { method: "PUT", headers: up.headers, body: file });
+          const put = await api.net(up.upload_url, { method: "PUT", headers: up.headers, body: file });
           if (!put.ok) throw new Error("upload");
           const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
           await api.post(completePath, { document_id: up.document_id, sha256: [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("") });

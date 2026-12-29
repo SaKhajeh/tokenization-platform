@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useApi, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Check, TextInput, Tracker, latin } from "@tp/ui";
 import { Shell } from "@/components/Shell";
@@ -19,19 +19,30 @@ export default function Onboarding() {
   const [invest, setInvest] = useState(true);
   const [financing, setFinancing] = useState(true);
   const [purposeDone, setPurposeDone] = useState(false);
+  // from «حساب»: a person who already has an organisation adds another, or joins one with a code
+  const [another, setAnother] = useState(false);
+  useEffect(() => setAnother(new URLSearchParams(window.location.search).has("new")), []);
+  const [code, setCode] = useState("");
+  const join = useAction(async () => {
+    const r = await api.post<{ org_id: string }>("/invitations/accept", { token: code.trim() });
+    api.setOrg(r.org_id);
+    await reload();
+    router.replace("/");
+  });
 
   const verifyNc = useAction(async (_k, code: string) => { await api.post("/me/national-code", { national_code: code }); await reload(); });
   const createOrg = useAction(async (k) => {
     const o = await api.post<{ id: string }>("/orgs", { legal_name: name.trim(), national_id: latin(nid.trim()) }, { idem: k });
     api.setOrg(o.id);
     await reload();
+    setAnother(false);
   });
   const setPurpose = useAction(async () => {
     await api.put("/org/purposes", { invest, financing });
     setPurposeDone(true);
   });
 
-  const step = !me ? 0 : me.shahkar_status !== "verified" ? 0 : !org ? 1 : purposeDone ? 3 : 2;
+  const step = !me ? 0 : me.shahkar_status !== "verified" ? 0 : !org || another ? 1 : purposeDone ? 3 : 2;
   return (
     <Shell title="شروع کار" allowNoOrg>
       <div className="grid-2" style={{ alignItems: "start" }}>
@@ -50,7 +61,16 @@ export default function Onboarding() {
           </Card>
         )}
         {step === 1 && (
-          <Card title="سازمان شما">
+          <div className="stack">
+          <Card title="کد دعوت دارید؟">
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); void join.run(); }}>
+              <p className="t-muted">اگر همکارتان شما را به شرکت دعوت کرده، کدی را که با پیامک یا ایمیل رسیده وارد کنید. لازم نیست شرکت را دوباره ثبت کنید.</p>
+              <TextInput label="کد دعوت" ltr value={code} onValue={setCode} />
+              <ErrorBanner error={join.error} />
+              <Button type="submit" variant="secondary" busy={join.busy} disabled={code.trim().length < 20}>پیوستن به شرکت</Button>
+            </form>
+          </Card>
+          <Card title={another ? "ثبت سازمان دیگر" : "ثبت شرکت شما"}>
             <form className="stack" onSubmit={(e) => { e.preventDefault(); void createOrg.run(); }}>
               <TextInput label="نام ثبتی شرکت" value={name} onValue={setName} />
               <TextInput label="شناسه‌ی ملی (۱۱ رقم)" digits ltr value={nid} onValue={setNid} maxLength={11} hint="اگر سازمان قبلاً ثبت شده، از مدیر آن بخواهید شما را دعوت کند." />
@@ -58,6 +78,7 @@ export default function Onboarding() {
               <Button type="submit" busy={createOrg.busy} disabled={name.trim().length < 3 || nid.length !== 11}>ثبت سازمان</Button>
             </form>
           </Card>
+          </div>
         )}
         {step === 2 && (
           <Card title="این سازمان در سامانه چه می‌کند؟">

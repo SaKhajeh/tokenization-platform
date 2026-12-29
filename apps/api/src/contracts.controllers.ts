@@ -146,7 +146,7 @@ export class ContractsController {
 
   // ---------------------------------------------------------------- the fund
   @Get("admin/contract-settings")
-  @StaffOnly(...CONTRACT_STAFF)
+  @StaffOnly(...CONTRACT_STAFF, "super_admin") // who may also change them
   settings() { return this.svc.settings(); }
 
   @Put("admin/contract-settings")

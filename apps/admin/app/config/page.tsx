@@ -121,7 +121,7 @@ function Templates({ canEdit }: { canEdit: boolean }) {
     setBusy(code); setErr(null);
     try {
       const up = await api.post<{ document_id: string; upload_url: string; headers: Record<string, string> }>(`/admin/checklist-templates/${code}/upload-url`, { filename: file.name, mime: file.type, size: file.size });
-      const put = await fetch(up.upload_url, { method: "PUT", headers: up.headers, body: file });
+      const put = await api.net(up.upload_url, { method: "PUT", headers: up.headers, body: file });
       if (!put.ok) throw new Error("upload");
       const sha = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()))].map((b) => b.toString(16).padStart(2, "0")).join("");
       await api.post(`/admin/checklist-templates/${code}/complete`, { document_id: up.document_id, sha256: sha });
