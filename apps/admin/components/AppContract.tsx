@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, TextInput, fa, jdate, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Select, TextInput, fa, jdate, latin, toman } from "@tp/ui";
 import { isMoneyField, type CollateralItem } from "@tp/domain/contracts";
 import { LOAN_FEE, contractDebt } from "@tp/domain/repayments";
 import { PlanEditor, type PlanValue } from "@/components/PlanEditor";
@@ -14,28 +14,31 @@ export function AppContract({ id, amount }: { id: string; amount: string }) {
   const api = useApi();
   const { me, can } = useStaff();
   const base = `/admin/applications/${id}/contract`;
-  const q = useQuery(`appc:${id}`, () => api.get<{ contract: SContract | null; template?: { title: string; fields: string[]; own_plan: boolean; regular: boolean; printed: string[] }; defaults?: Record<string, string> }>(base));
+  const q = useQuery(`appc:${id}`, () => api.get<{ contract: SContract | null; default_template?: string; templates?: { id: string; title: string; fields: string[]; own_plan: boolean; regular: boolean; printed: string[] }[]; defaults?: Record<string, string> }>(base));
+  const [tpl, setTpl] = useState("");
   const [v, setV] = useState<Record<string, string>>({});
   const [coll, setColl] = useState<CollateralItem[]>([]);
   const [own, setOwn] = useState(false);
   const [plan, setPlan] = useState<PlanValue>({ error: null });
-  const make = useAction(async (idem) => { await api.post(base, { values: val, ...(planned && plan.rows ? { plan: plan.rows } : {}), collateral: cleanCollateral(coll) }, { idem }); q.reload(); });
+  const make = useAction(async (idem) => { await api.post(base, { template: t!.id, values: val, ...(planned && plan.rows ? { plan: plan.rows } : {}), collateral: cleanCollateral(coll) }, { idem }); q.reload(); });
   const submit = useAction(async (idem) => { await api.post(`${base}/submit`, {}, { idem }); q.reload(); });
   const x = q.data;
   if (!x) return <ErrorBanner error={q.error} />;
-  const planned = !!x.template?.own_plan && own;
+  const t = x.templates?.find((y) => y.id === (tpl || x.default_template));
+  const planned = !!t?.own_plan && own;
   // with its own table of instalments nobody types the count, the grace and the interval
-  const fields = (x.template?.fields ?? []).filter((l) => !planned || l === LOAN_FEE || (x.template!.printed.includes(l) && !FROM_PLAN.includes(l)));
-  const val = Object.fromEntries(fields.map((l) => [l, v[l] ?? x.defaults?.[l] ?? (/^مبلغ تأمین هزینه‌ها/.test(l) ? amount : "")]));
+  const fields = (t?.fields ?? []).filter((l) => !planned || l === LOAN_FEE || (t!.printed.includes(l) && !FROM_PLAN.includes(l)));
+  const val = Object.fromEntries(fields.map((l) => [l, v[l] ?? x.defaults?.[l] ?? (/^مبلغ (تأمین هزینه‌ها|تسهیلات)/.test(l) ? amount : "")]));
   const c = x.contract;
   if (!c) return can("contract.activate") ? (
     <Card title="قرارداد با شرکت" highlight>
       <div className="stack">
-        <p className="t-small t-muted">قالب «{x.template!.title}». همه‌ی اعداد را شما تعیین می‌کنید و در قرارداد قفل می‌شود؛ سپس کارشناس آن را تنظیم می‌کند.</p>
+        <p className="t-small t-muted">همه‌ی اعداد را شما تعیین می‌کنید و در قرارداد قفل می‌شود؛ سپس کارشناس آن را تنظیم می‌کند.</p>
+        {x.templates!.length > 1 ? <Select label="نوع قرارداد" value={t!.id} onValue={(k) => { setTpl(k); setOwn(false); setPlan({ error: null }); }} options={x.templates!.map((y) => [y.id, y.title])} /> : <p>نوع قرارداد: {t!.title}</p>}
         <div className="fieldset-grid">{fields.map((l) => isMoneyField(l)
-          ? <TextInput key={l} label={`${l.replace(" (عدد)", "")} (تومان)`} ltr digits value={val[l] ? (BigInt(val[l]) / 10n).toString() : ""} onValue={(t) => setV({ ...v, [l]: R(t) })} hint={val[l] ? toman(val[l]) : undefined} />
-          : <TextInput key={l} label={l} value={val[l]} onValue={(t) => setV({ ...v, [l]: latin(t) })} />)}</div>
-        {x.template!.own_plan && <PlanEditor principal={BigInt(amount)} debt={contractDebt(val)} regular={x.template!.regular} fromPayment debtLabel="کل بدهی شرکت (مبلغ جعل)" onMode={setOwn} onValue={setPlan} />}
+          ? <TextInput key={l} label={`${l.replace(" (عدد)", "")} (تومان)`} ltr digits value={val[l] ? (BigInt(val[l]) / 10n).toString() : ""} onValue={(y) => setV({ ...v, [l]: R(y) })} hint={val[l] ? toman(val[l]) : undefined} />
+          : <TextInput key={l} label={l} value={val[l]} onValue={(y) => setV({ ...v, [l]: latin(y) })} />)}</div>
+        {t!.own_plan && <PlanEditor key={t!.id} principal={BigInt(amount)} debt={contractDebt(val)} regular={t!.regular} fromPayment debtLabel="کل بدهی شرکت" onMode={setOwn} onValue={setPlan} />}
         {contractDebt(val) > BigInt(amount) && <p className="t-small t-muted">شرکت در پایان {toman((contractDebt(val) - BigInt(amount)).toString())} بیش از اصل می‌پردازد. سرمایه‌گذاران این قرارداد را نمی‌بینند.</p>}
         <CollateralInput value={coll} onValue={setColl} />
         <ErrorBanner error={make.error} />

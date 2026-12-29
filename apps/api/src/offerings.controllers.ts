@@ -76,7 +76,7 @@ export class OfferingsController {
 
   /** What the fund owes investors, what the companies still have to pay, and how much of the wallet must stay (doc 10 C26). */
   @Get("admin/investor-debts")
-  @StaffOnly("fund_manager", "finance_officer", "auditor")
+  @StaffOnly("fund_manager", "finance_officer", "finance_manager", "auditor")
   debts() { return this.iss.investorDebts(); }
 
   @Get("admin/series/:id")

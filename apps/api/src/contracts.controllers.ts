@@ -214,8 +214,7 @@ export class ContractsController {
   @StaffOnly("fund_manager")
   @Idempotent()
   appCreate(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    const b = parse(z.object({ plan: zPlan.optional(), values: zValues.optional(), collateral: zCollateral.optional() }), body);
-    return this.svc.appCreate(req, parse(zId, p).id, b as any);
+    return this.svc.appCreate(req, parse(zId, p).id, parse(zContractInput, body) as any);
   }
 
   @Post("admin/applications/:id/contract/submit")

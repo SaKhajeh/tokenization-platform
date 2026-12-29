@@ -1023,7 +1023,9 @@ describe("a single guarantee and a crowdfunding contract", () => {
     const ap = (s: Session, what: string, body: object = {}) => t.http.post(`${V}/admin/applications/${app}/contract${what}`).set(s.auth).set(idem()).send(body);
     const o = (await t.http.get(`${V}/admin/applications/${app}/contract`).set(fm.auth).expect(200)).body;
     expect(o.contract).toBeNull();
-    expect(o.template.id).toBe("ij");
+    expect(o.default_template).toBe("ij");
+    o.template = o.templates.find((x: any) => x.id === "ij");
+    expect(o.templates.some((x: any) => x.id === "cj")).toBe(false); // the credit-line contracts are not for this
     const values = { ...Object.fromEntries(o.template.fields.map((x: string) => [x, /مبلغ/.test(x) ? B(2) : "4"])) };
     expect((await ap(fm, "", { values })).status).toBe(409); // not approved by the committee yet
     await t.db.query(`update applications set status = 'approved' where id = $1`, [app]);
@@ -1036,7 +1038,8 @@ describe("a single guarantee and a crowdfunding contract", () => {
     const plan = [row(3, quarter), row(6, quarter), row(9, quarter), row(12, last)];
     expect((await ap(fm, "", { values, plan: plan.slice(0, 3) })).body.error.code).toBe("PLAN_INVALID");
     expect((await ap(fm, "", { values, plan: [{ due: "2030-01-01", amount: B(3) }] })).body.error.code).toBe("PLAN_INVALID");
-    const made = (await ap(fm, "", { values, plan }).expect(201)).body;
+    expect((await ap(fm, "", { template: "cj", values })).body.error.code).toBe("TEMPLATE_NOT_ALLOWED");
+    const made = (await ap(fm, "", { template: "ij", values, plan }).expect(201)).body;
     expect((await ap(fm, "", { values })).body.error.code).toBe("CONTRACT_EXISTS");
     const c = (await t.http.get(`${V}/admin/applications/${app}/contract`).set(an.auth).expect(200)).body.contract;
     expect(c.fields.find((x: any) => x.label === "مبلغ قسط (عدد)").value.map((x: string) => x.replace(/[٬,]/g, "").replace(/[۰-۹]/g, (d: string) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))))).toEqual(plan.map((r) => r.amount));

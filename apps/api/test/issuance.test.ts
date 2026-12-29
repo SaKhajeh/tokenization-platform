@@ -158,6 +158,11 @@ describe("issuance, disbursement, repayment and payouts (doc 09 S17–S20)", () 
     expect((await t.http.get(`${V}/repayments`).set(i1.admin.auth).set(i1.org).expect(200)).body).toEqual([]);
     expect((await t.http.get(`${V}/repayments`).set(p.admin.auth).set(p.org).expect(200)).body[0]).toMatchObject({ request_id: appId, service: "crowdfunding" });
     expect((await t.http.get(`${V}/admin/repayments?status=active`).set(fin.auth).expect(200)).body.some((x: any) => x.request_id === appId)).toBe(true);
+    // everyone who works on repayments can open the page they are on
+    for (const [i, role] of (["finance_officer", "finance_manager", "credit_manager"] as const).entries()) {
+      const w = await staff(t, `0935666001${i}`, role);
+      for (const u of [`admin/applications/${appId}`, `admin/service-requests/${appId}/repayments`]) expect((await t.http.get(`${V}/${u}`).set(w.auth)).status, `${role} ${u}`).toBe(200);
+    }
     // it pays from its wallet; the money is the fund's at once
     await deposit(p, p.acct.iban, due + B);
     const path = `${V}/service-requests/${appId}/repayments`;

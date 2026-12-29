@@ -21,7 +21,7 @@ import {
   CONTRACT, FRAMEWORK, GUARANTEE_TYPES, SERVICE_REQUEST, TEMPLATES, addJalaliMonthsClamped, allowedTemplates, classifyField, committeeFields, frameworkFits, jalaliText, daysBetween, debtPrice, defaultTemplate, isMoneyField, jalaliYearOf, resolveFields,
   transition, validateSlots, type CollateralItem, type ContractStatus, type FrameworkStatus, type ResolvedField, type ServiceKind, type ServiceRequestStatus,
   type Slot, type TemplateId,
-  LOAN_FEE, contractDebt, planAllowed, planInterval, planNumbers, planProblem, slotFor, textChanges, type PlanRow,
+  LOAN_FEE, contractDebt, planAllowed, planInterval, planNumbers, planProblem, slotFor, CONTRACT_SLOTS, textChanges, type PlanRow,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -817,11 +817,15 @@ export class ContractsService {
    * application; the expert fills it, the credit manager approves, the company signs with OTP, and the expert records
    * the signing in person.
    */
+  /** The types the manager may choose for a company financed by crowdfunding: any that could be this family's default. */
+  private crowdTypes(q: Queryable) { return this.types.usable(q, CONTRACT_SLOTS.find((s) => s.key === "crowd")!.bases); }
   async appGet(applicationId: string) {
     const q = this.db;
     const c = (await q.query(`select * from contracts where application_id = $1 and status <> 'cancelled'`, [applicationId])).rows[0];
-    const type = await this.types.byDefault(this.db, "crowd");
-    if (!c) return { contract: null, template: { id: type.id, title: type.title, fields: committeeFields(type.fields), own_plan: type.rules.instalments !== "equal" && planAllowed(type.fields), regular: type.rules.instalments === "regular", printed: type.fields.filter((l) => committeeFields([l]).includes(l)) }, defaults: await this.defaults(q) };
+    if (!c) return {
+      contract: null, default_template: (await this.types.byDefault(q, "crowd")).id, defaults: await this.defaults(q),
+      templates: (await this.crowdTypes(q)).map((type) => ({ id: type.id, title: type.title, fields: committeeFields(type.fields), own_plan: type.rules.instalments !== "equal" && planAllowed(type.fields), regular: type.rules.instalments === "regular", printed: type.fields.filter((l) => committeeFields([l]).includes(l)) })),
+    };
     const versions = (await q.query(`select version, document_id, created_by, created_at from contract_versions where contract_id = $1 order by version desc`, [c.id])).rows;
     return { contract: this.contractView(c, { fields: (await this.current(q, c)).fields, versions, framework: null, text_changes: await this.textDiff(q, c), text_editors: (await this.textOf(q, c)).editors }) };
   }
@@ -831,7 +835,8 @@ export class ContractsService {
       if (!a) throw Errors.notFound("Application");
       if (!["approved", "approved_with_conditions", "terms_negotiation", "terms_signed", "handed_to_tokenisation"].includes(a.status)) throw err.state("Making the contract", a.status);
       if ((await q.query(`select 1 from contracts where application_id = $1 and status <> 'cancelled'`, [a.id])).rows[0]) throw new ApiError(409, "CONTRACT_EXISTS", "The application already has a contract", "قرارداد این درخواست پیش‌تر ساخته شده است.");
-      const template = await this.types.byDefault(q, "crowd");
+      const template = input.template ? (await this.crowdTypes(q)).find((x) => x.id === input.template) : await this.types.byDefault(q, "crowd");
+      if (!template) throw err.template(input.template!);
       const values = this.committeeValues(template, big(a.requested_amount), { ...(await this.defaults(q)), ...(input.values ?? {}) }, input.plan);
       if (input.plan?.some((r) => r.due)) throw err.plan("dates"); // counted from the issue date, which is not known yet
       const id = uuidv7();
