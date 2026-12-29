@@ -179,6 +179,8 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
   S("investment.review", "تصمیم سرمایه‌گذاری", "بررسی درخواست سرمایه‌گذاری", "tokenisation_officer", 120, "inv.decide"),
   S("application.screen", "تأمین مالی جمعی", "غربالگری درخواست", "analyst", 48, "apps.review"),
   S("application.credit", "تأمین مالی جمعی", "بررسی حد", "analyst", 72, "apps.review"),
+  S("application.committee", "تأمین مالی جمعی", "ثبت تصمیم کمیته", "fund_manager", 120, "apps.committee"),
+  S("contract.numbers", "تأمین مالی جمعی", "ثبت اعداد قرارداد شرکت", "fund_manager", 72, "contract.activate"),
   S("series.prepare", "تأمین مالی جمعی", "تهیه‌ی شرایط سری", "tokenisation_officer", 120, "series.prepare"),
   S("series.publish", "تأمین مالی جمعی", "انتشار سری", "fund_manager", 72, "series.publish"),
   S("series.issue", "تأمین مالی جمعی", "تأیید انتشار توکن", "fund_manager", 48, "series.publish"),

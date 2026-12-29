@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Chip, CopyField, Empty, KV, Select, Status, Tabs, TextInput, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
 import { Shell } from "@/components/Shell";
@@ -21,6 +21,8 @@ export default function WalletPage() {
   const { org } = useMe();
   const k = org?.id ?? null;
   const [tab, setTab] = useState<"deposit" | "withdraw" | "history" | "investments">("deposit");
+  // a notice opens the tab it is about
+  useEffect(() => { const t = new URLSearchParams(window.location.search).get("tab"); if (t && ["deposit", "withdraw", "history", "investments"].includes(t)) setTab(t as typeof tab); }, []);
   const bal = useQuery(k && `bal:${k}`, () => api.get<Balances>("/balances"));
   const ins = useQuery(k && org?.kyb_status === "approved" ? `ins:${k}` : null, () => api.get<Instructions>("/deposit-instructions"));
   const deps = useQuery(k && `deps:${k}`, () => api.get<Deposit[]>("/deposits"));

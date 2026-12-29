@@ -343,6 +343,7 @@ export class WorksheetsService {
         await this.record(q, r, "visit", { reused: false, date: input.visit_date, findings: input.findings, by: req.user!.id });
       }
       await this.move(q, r, PREDEFENSE[r.service as FacilityRoute] ? "predefense" : "committee", req.user!.id);
+      if (r.status === "committee") await closeWorkflowTasks(q, "service_request", id, req.user!.id);
       if (r.status === "committee") await staffTask(q, { title: `کمیته‌ی ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "fund_manager", key: "worksheet.committee", dueInHours: 120 });
       return this.staffGetIn(q, id);
     });
@@ -356,6 +357,7 @@ export class WorksheetsService {
       if (input.outcome === "return") return this.returnIt(q, req, r, input.issues ?? [], "predefense");
       if (input.outcome === "reject") return this.reject(q, req, r, input.note ?? "");
       await this.move(q, r, "committee", req.user!.id);
+      await closeWorkflowTasks(q, "service_request", id, req.user!.id);
       await staffTask(q, { title: `کمیته‌ی ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: id, role: "fund_manager", key: "worksheet.committee", dueInHours: 120 });
       return this.staffGetIn(q, id);
     });

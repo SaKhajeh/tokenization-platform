@@ -19,7 +19,7 @@ export default function SeriesList() {
   return (
     <Shell title="فرصت‌ها و پذیره‌نویسی">
       <div className="stack">
-        <p className="t-small t-muted">شرایط هر فرصت را کارشناس توکن‌سازی از درخواست تصویب‌شده در کمیته تهیه می‌کند و مدیرعامل صندوق منتشر می‌کند. برای تهیه‌ی شرایط تازه، از «درخواست‌های تأمین مالی جمعی» درخواست تصویب‌شده را باز کنید.</p>
+        <p className="t-small t-muted">شرایط هر فرصت را کارشناس توکن‌سازی از درخواست تصویب‌شده در کمیته تهیه می‌کند و مدیر صندوق منتشر می‌کند. برای تهیه‌ی شرایط تازه، از «درخواست‌های تأمین مالی جمعی» درخواست تصویب‌شده را باز کنید.</p>
         <Tabs tabs={[["todo", "تهیه و انتشار"], ["open", "پذیره‌نویسی باز"], ["done", "جاری و پایان‌یافته"]]} value={tab} onChange={setTab} />
         <ErrorBanner error={q.error} />
         {tab === "done" && cash.data && cash.data.items.length > 0 && <FundCash cash={cash.data} list />}

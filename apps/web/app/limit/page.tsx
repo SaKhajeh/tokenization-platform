@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, COLLATERAL_FA, Card, Empty, KV, Progress, jdate, toman, tomanShort } from "@tp/ui";
+import { Banner, Button, COLLATERAL_FA, Card, Empty, KV, Progress, jdate, toman, tomanWhole, tomanShort } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { ASSESSMENT_DISCLAIMER_FA } from "@tp/domain/caseFile";
 import { useMe } from "@/lib/me";
@@ -23,9 +23,9 @@ export default function LimitPage() {
             <Card dark>
               <div className="stack">
                 <span className="t-small t-muted">حد اعتباری با {l.collateral && l.collateral !== "cheque" ? COLLATERAL_FA[l.collateral] : "ضمانت چک و سفته"}{l.adjusted ? " (بازنگری‌شده)" : ""}</span>
-                <span className="t-display" title={toman(l.limit)}>{tomanShort(l.limit)}</span>
+                <span className="t-display" title={tomanWhole(l.limit)}>{tomanShort(l.limit)}</span>
                 <Progress value={Number(BigInt(l.used) / 10n)} max={Number(BigInt(l.limit) / 10n)} label="استفاده‌شده" />
-                <div className="row-between t-small"><span>استفاده‌شده: {toman(l.used)}</span><span>قابل استفاده: {toman(l.available)}</span></div>
+                <div className="row-between t-small"><span>استفاده‌شده: {tomanWhole(l.used)}</span><span>قابل استفاده: {tomanWhole(l.available)}</span></div>
               </div>
             </Card>
             <div className="grid-2">
@@ -37,8 +37,8 @@ export default function LimitPage() {
                   <thead><tr><th>وثیقه</th><th>ضمانت‌نامه</th><th>تسهیلات</th></tr></thead>
                   <tbody>{(["cheque", "mortgage_2", "mortgage_1"] as const).map((k) => (
                     <tr key={k}><td>{COLLATERAL_FA[k]}</td>
-                      <td className="num" title={toman(l.ceilings.guarantee?.[k])}>{l.ceilings.guarantee?.[k] ? tomanShort(l.ceilings.guarantee[k]) : "—"}</td>
-                      <td className="num" title={toman(l.ceilings.facility?.[k])}>{l.ceilings.facility?.[k] ? tomanShort(l.ceilings.facility[k]) : "—"}</td></tr>
+                      <td className="num" title={tomanWhole(l.ceilings.guarantee?.[k])}>{l.ceilings.guarantee?.[k] ? tomanShort(l.ceilings.guarantee[k]) : "—"}</td>
+                      <td className="num" title={tomanWhole(l.ceilings.facility?.[k])}>{l.ceilings.facility?.[k] ? tomanShort(l.ceilings.facility[k]) : "—"}</td></tr>
                   ))}</tbody>
                 </table></div>
                 <p className="t-small t-muted" style={{ marginTop: 8 }}>در درخواست تأمین مالی، نوع خدمت (ضمانت‌نامه یا تسهیلات) و وثیقه را انتخاب می‌کنید؛ درخواست با همان سقف سنجیده می‌شود.</p>

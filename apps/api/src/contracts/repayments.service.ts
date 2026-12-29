@@ -617,8 +617,9 @@ export class RepaymentsService {
              or (exists (select 1 from series s where s.application_id = c.application_id and s.status <> 'cancelled') and not exists (select 1 from facility_loans l where l.request_id = c.application_id)))`, [k.contract_id])).rows[0];
       if (open) throw E.unpaid();
       await q.query(`update collateral_receipts set status = 'returned', returned_by = $2, returned_at = now() where id = $1`, [id, req.user!.id]);
-      if (k.request_id && !(await q.query(`select 1 from collateral_receipts where request_id = $1 and status = 'held'`, [k.request_id])).rows[0])
-        await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'collateral.return' and status in ('open','in_progress')`, [k.request_id, req.user!.id]);
+      const owner = k.request_id ?? (await q.query(`select application_id from contracts where id = $1`, [k.contract_id])).rows[0]?.application_id;
+      if (owner && !(await q.query(`select 1 from collateral_receipts where status = 'held' and (request_id = $1 or contract_id in (select id from contracts where application_id = $1))`, [owner])).rows[0])
+        await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'collateral.return' and status in ('open','in_progress')`, [owner, req.user!.id]);
       await this.audit.append(q, { ...actor(req), orgId: k.org_id, action: "collateral.returned", entityType: "collateral_receipt", entityId: id });
       return { id, status: "returned" };
     });

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, Toast, fa, jdate, jdatetime, latin, toman, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, Toast, fa, jdate, jdatetime, latin, toman, tomanWhole, tomanShort } from "@tp/ui";
 import { BUYER_FA, DOC_FA, FIELD_FA, PREDEFENSE, type BuyerState, type Worksheet } from "@tp/domain/worksheets";
 import { Shell } from "@/components/Shell";
 import { WorksheetView } from "@/components/WorksheetView";
@@ -104,7 +104,7 @@ export default function ServiceRequest() {
             <TextInput label="Re طرح" ltr value={f.re} onValue={(v) => set({ re: v })} placeholder="0.7" />
           </div>
           <TextArea label="دلیل ضریب‌ها" rows={2} value={f.reason} onValue={(v) => set({ reason: v })} />
-          {fit && !fit.fits && <Banner tone="warning">سقف طرح با این ضریب‌ها {toman(fit.project_ceiling)} است و از مبلغ درخواست کمتر است. ضریب‌ها را بازبینی کنید یا درخواست را با دلیل رد کنید.</Banner>}
+          {fit && !fit.fits && <Banner tone="warning">سقف طرح با این ضریب‌ها {tomanWhole(fit.project_ceiling)} است و از مبلغ درخواست کمتر است. ضریب‌ها را بازبینی کنید یا درخواست را با دلیل رد کنید.</Banner>}
           <ErrorBanner error={post.error} />
           <div className="row">
             <Button busy={post.busy} disabled={!(coef(f.ra) > 0 && coef(f.ra) <= 1 && coef(f.re) > 0 && coef(f.re) <= 1 && f.reason.trim().length >= 5)}
@@ -203,8 +203,8 @@ export default function ServiceRequest() {
               ["ارسال", jdatetime(d.submitted_at)], ...(d.approved_amount ? [["مبلغ مصوب", toman(d.approved_amount)] as [string, string]] : [])]} />
           </Card>
           <Card title={d.buyer ? "حد اعتباری خریدار" : "حد اعتباری شرکت"}>
-            {d.buyer && <KV rows={[["خریدار", d.buyer.name ?? "—"], ["وضعیت خریدار", BUYER_FA[d.buyer.state]?.[0] ?? d.buyer.state], ["سقف تسهیلات خریدار", d.buyer.facility_ceiling ? toman(d.buyer.facility_ceiling) : "—"], ["سقف تسهیلات فروشنده", d.seller_facility_ceiling ? toman(d.seller_facility_ceiling) : "—"]]} />}
-            {!d.buyer && (lim ? <KV rows={[["اعتبار تا", jdate(lim.valid_to)], ["باقی‌مانده", toman(lim.available)], ["سقف تسهیلات (چک)", toman(lim.ceilings?.facility?.cheque ?? "0")], ["سقف ضمانت‌نامه (چک)", toman(lim.ceilings?.guarantee?.cheque ?? "0")], ...(lim.ra ? [["Ra × Re حد", `${fa(lim.ra)} × ${fa(lim.re ?? 1)}`] as [string, string]] : [])]} /> : <Banner tone="warning">حد معتبری ثبت نشده است.</Banner>)}
+            {d.buyer && <KV rows={[["خریدار", d.buyer.name ?? "—"], ["وضعیت خریدار", BUYER_FA[d.buyer.state]?.[0] ?? d.buyer.state], ["سقف تسهیلات خریدار", d.buyer.facility_ceiling ? tomanWhole(d.buyer.facility_ceiling) : "—"], ["سقف تسهیلات فروشنده", d.seller_facility_ceiling ? tomanWhole(d.seller_facility_ceiling) : "—"]]} />}
+            {!d.buyer && (lim ? <KV rows={[["اعتبار تا", jdate(lim.valid_to)], ["باقی‌مانده", tomanWhole(lim.available)], ["سقف تسهیلات (چک)", tomanWhole(lim.ceilings?.facility?.cheque ?? "0")], ["سقف ضمانت‌نامه (چک)", tomanWhole(lim.ceilings?.guarantee?.cheque ?? "0")], ...(lim.ra ? [["Ra × Re حد", `${fa(lim.ra)} × ${fa(lim.re ?? 1)}`] as [string, string]] : [])]} /> : <Banner tone="warning">حد معتبری ثبت نشده است.</Banner>)}
             {d.last_case_visit && <p className="t-small t-muted" style={{ marginTop: 8 }}>آخرین بازدید پرونده: {jdate(d.last_case_visit.visit_date)}</p>}
           </Card>
         </div>
@@ -221,7 +221,7 @@ export default function ServiceRequest() {
           <Card title="نتیجه‌ی مراحل">
             {Object.keys(STAGE_FA).filter((k) => rv[k]).length ? <ul className="list">{Object.keys(STAGE_FA).filter((k) => rv[k]).map((k) => {
               const x = rv[k];
-              const text = k === "limitcheck" ? (x.outcome === "reject" ? `رد: ${x.note}` : `Ra ${fa(x.ra)} × Re ${fa(x.re)} — سقف طرح ${toman(x.project_ceiling)} — ${x.fits ? "می‌خواند" : "نمی‌خواند"}`)
+              const text = k === "limitcheck" ? (x.outcome === "reject" ? `رد: ${x.note}` : `Ra ${fa(x.ra)} × Re ${fa(x.re)} — سقف طرح ${tomanWhole(x.project_ceiling)} — ${x.fits ? "می‌خواند" : "نمی‌خواند"}`)
                 : k === "visit" ? (x.outcome === "reject" ? `رد: ${x.note}` : x.reused ? `بازدید پرونده (${jdate(x.date)})` : `${jdate(x.date)} — ${x.findings}`)
                 : k === "committee" ? (x.decision === "approve" ? `تصویب ${toman(x.approved_amount)}${x.collateral?.length ? ` — وثایق: ${x.collateral.join("، ")}` : ""}` : `رد: ${x.note ?? ""}`)
                 : k === "innov" ? `${x.approved ? "تأیید" : "عدم تأیید"} — نامه‌ی ${x.letter_no}`

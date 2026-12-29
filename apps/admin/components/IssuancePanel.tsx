@@ -16,7 +16,7 @@ export interface Issuance {
 }
 const TX: Record<string, string> = { create_series: "ایجاد توکن", mint_batch: "صدور واحدها", burn_batch: "ابطال واحدها" };
 const TXS: Record<string, [string, string]> = { queued: ["در صف", "neutral"], submitted: ["ارسال شده", "info"], confirmed: ["تأیید شده", "success"], failed: ["ناموفق", "danger"] };
-const DS: Record<string, [string, string]> = { prepared: ["منتظر تأیید مدیرعامل", "warning"], approved: ["آماده‌ی ارسال", "info"], sent: ["ارسال به بانک", "warning"], completed: ["واریز شد", "success"], failed: ["ناموفق", "danger"], cancelled: ["لغو", "neutral"] };
+const DS: Record<string, [string, string]> = { prepared: ["منتظر تأیید مدیر صندوق", "warning"], approved: ["آماده‌ی ارسال", "info"], sent: ["ارسال به بانک", "warning"], completed: ["واریز شد", "success"], failed: ["ناموفق", "danger"], cancelled: ["لغو", "neutral"] };
 
 /**
  * After the window closes (doc 09 S17–S20): issuance, the chain, disbursement to the project company, and the

@@ -89,7 +89,7 @@ export default function SeriesPage() {
               )}
               {fm && s.status === "terms_signed" && (
                 <Card highlight title="انتشار">
-                  {self ? <Banner tone="warning">شرایط را خودتان تهیه یا ارسال کرده‌اید؛ انتشار با مدیرعامل دیگری است.</Banner> : (
+                  {self ? <Banner tone="warning">شرایط را خودتان تهیه یا ارسال کرده‌اید؛ انتشار با مدیر صندوق دیگری است.</Banner> : (
                     <div className="stack">
                       <Banner tone="warning">با انتشار، صندوق متعهد می‌شود اصل و سود سرمایه‌گذاران را در سررسید بپردازد، حتی اگر شرکت نپردازد.</Banner>
                       <Button busy={act.busy} onClick={() => act.run("publish")}>انتشار برای پذیره‌نویسی</Button>

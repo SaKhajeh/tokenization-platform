@@ -111,7 +111,7 @@ function RatesTab() {
   return (
     <div className="stack">
       <Pending kind="service_rates" list={pend.data} reload={() => { pend.reload(); q.reload(); }} describe={(p: any) => SERVICES.map((x) => `${SERVICE_FA[x]} ${fa(p.bps[x] / 100)}٪`).join("، ")} />
-      <p className="t-small t-muted">فقط مدیرعامل صندوق تعیین می‌کند (با رمز یکبارمصرف). نرخ هر خدمت در صفحه‌ی همان خدمت به شرکت نمایش داده می‌شود. کارمزد ارزیابی پرونده در «تعرفه و روش محاسبه» است.</p>
+      <p className="t-small t-muted">فقط مدیر صندوق تعیین می‌کند (با رمز یکبارمصرف). نرخ هر خدمت در صفحه‌ی همان خدمت به شرکت نمایش داده می‌شود. کارمزد ارزیابی پرونده در «تعرفه و روش محاسبه» است.</p>
       <Card title={`نرخ‌ها — نسخه‌ی ${fa(q.data!.current.version)}`}>
         <table className="table rules-table">
           <thead><tr><th>خدمت</th><th>نوع</th><th>درصد</th></tr></thead>

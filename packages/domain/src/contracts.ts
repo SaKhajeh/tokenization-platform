@@ -390,9 +390,9 @@ export interface CollateralItem { kind: CollateralKind; amount?: string | null; 
 
 // ------------------------------------------------------------------ machines
 
-export type ContractStatus = "draft" | "review" | "published" | "signed" | "final";
+export type ContractStatus = "draft" | "review" | "published" | "signed" | "final" | "cancelled";
 /** doc 10 C7, C8: the expert drafts, the credit manager approves (or returns), the company signs digitally, then in person. */
-export const CONTRACT: Machine<ContractStatus> = { draft: ["review"], review: ["draft", "published"], published: ["signed"], signed: ["final"], final: [] };
+export const CONTRACT: Machine<ContractStatus> = { draft: ["review", "cancelled"], review: ["draft", "published", "cancelled"], published: ["signed", "cancelled"], signed: ["final"], final: [], cancelled: [] };
 
 export type FrameworkStatus = "pending" | "signed" | "active" | "closed";
 /** doc 10 C6: a multiple-use contract is signed in person, then activated by the fund manager. */

@@ -7,7 +7,7 @@
  * person may do both, still with step-up (D17).
  */
 import { Inject, Injectable } from "@nestjs/common";
-import { APPLICATION, ApplicationStatus, canTransition, isoFromUtcDate, jalaliYearOf } from "@tp/domain";
+import { APPLICATION, CONTRACT, SERIES, transition, type ContractStatus, type SeriesStatus, ApplicationStatus, canTransition, isoFromUtcDate, jalaliYearOf } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { ApiError, Errors } from "../common/errors.js";
@@ -65,6 +65,7 @@ export interface ApplicationInput {
 const err = {
   transition: (from: string, to: string) =>
     new ApiError(409, "ILLEGAL_TRANSITION", `Cannot go from ${from} to ${to}`, "این تغییر وضعیت برای درخواست مجاز نیست.", { from, to }),
+  contractSigned: () => new ApiError(409, "CONTRACT_SIGNED", "The contract is signed; the company cannot withdraw alone", "قرارداد امضا شده است و شرکت به‌تنهایی نمی‌تواند انصراف دهد؛ با تیکت به صندوق پیام دهید."),
   notEditable: () => new ApiError(409, "NOT_EDITABLE", "Only drafts and returned applications can be edited", "فقط پیش‌نویس یا درخواست برگشتی قابل ویرایش است."),
   crowdfunding: () => new ApiError(403, "CROWDFUNDING_NOT_OPEN", "The fund has not opened crowdfunding for this organisation", "انتشار اوراق (تأمین مالی جمعی) را صندوق پس از بررسی درخواست سرمایه‌گذاری برای شرکت باز می‌کند."),
   noLimit: () => new ApiError(403, "CREDIT_LIMIT_REQUIRED", "The organisation needs a valid credit limit from the fund", "برای درخواست تأمین مالی، شرکت باید حد اعتباری معتبر از صندوق داشته باشد."),
@@ -292,8 +293,20 @@ export class ApplicationsService {
     const orgId = req.org!.id;
     return this.db.tx(async (q) => {
       const a = await this.load(q, id, orgId, true);
+      // a contract both sides have signed is not ended by one of them; before that, its draft and the terms end with it
+      if ((await q.query(`select 1 from contracts where application_id = $1 and status in ('signed','final')`, [id])).rows[0]) throw err.contractSigned();
+      const s = (await q.query(`select * from series where application_id = $1 and status = 'draft' for update`, [id])).rows[0];
+      if (s) {
+        transition("series", SERIES, s.status as SeriesStatus, "cancelled");
+        await q.query(`update series set status = 'cancelled', cancel_reason = $2, updated_at = now() where id = $1`, [s.id, "انصراف شرکت"]);
+        await q.query(`insert into series_events (id, series_id, from_status, to_status, actor_id, note) values ($1,$2,'draft','cancelled',$3,'انصراف شرکت')`, [uuidv7(), s.id, req.user!.id]);
+      }
+      for (const c of (await q.query(`select id, status from contracts where application_id = $1 and status <> 'cancelled' for update`, [id])).rows) {
+        transition("contract", CONTRACT, c.status as ContractStatus, "cancelled");
+        await q.query(`update contracts set status = 'cancelled', updated_at = now() where id = $1`, [c.id]);
+      }
       await this.move(q, a, "withdrawn", req.user!.id, reason);
-      await this.cancelOpenInvoice(q, id, req.user!.id, `application withdrawn: ${reason}`);
+      await this.cancelOpenInvoice(q, id, req.user!.id, `انصراف از درخواست: ${reason}`);
       await q.query(`update tasks set status='cancelled', updated_at=now() where linked_type='application' and linked_id=$1 and status in ('open','in_progress')`, [id]);
       await this.audit.append(q, { ...actor(req), orgId, action: "application.withdrawn", entityType: "application", entityId: id, after: { reason } });
       return { id, status: "withdrawn" };
@@ -433,7 +446,7 @@ export class ApplicationsService {
   /** Called by InvoicesService when the assessment invoice is paid or waived (D25): credit assessment starts. */
   async assessmentSettled(q: Queryable, applicationId: string, actorId: string, how: "paid" | "waived") {
     const a = await this.load(q, applicationId, undefined, true);
-    await this.move(q, a, "credit_assessment", actorId, how === "waived" ? "assessment fee waived" : "assessment fee paid");
+    await this.move(q, a, "credit_assessment", actorId, how === "waived" ? "کارمزد بخشیده شد" : "کارمزد پرداخت شد");
     await this.creditTask(q, a);
     await this.notifications.notify(q, { to: { orgId: a.applicant_org_id }, event: "application.passed_screening", params: { no: a.application_no, id: a.id } });
     await this.audit.append(q, { actorType: how === "paid" ? "user" : "staff", actorUserId: actorId, orgId: a.applicant_org_id, action: "application.assessment_started", entityType: "application", entityId: a.id, after: { how } });
@@ -451,8 +464,8 @@ export class ApplicationsService {
       await this.db.tx(async (q) => {
         const cur = await this.load(q, a.id, undefined, true);
         if (!["draft", "returned", "awaiting_payment"].includes(cur.status)) return;
-        await this.move(q, cur, "expired", null, `no activity for ${days} days`);
-        await this.cancelOpenInvoice(q, a.id, null, `application expired after ${days} days`);
+        await this.move(q, cur, "expired", null, `${days} روز بدون فعالیت`);
+        await this.cancelOpenInvoice(q, a.id, null, `انقضای درخواست پس از ${days} روز`);
         await q.query(`update tasks set status='cancelled', updated_at=now() where linked_type='application' and linked_id=$1 and status in ('open','in_progress')`, [a.id]);
         await this.notifications.notify(q, { to: { orgId: a.applicant_org_id }, event: "application.expired", params: { no: a.application_no, id: a.id }, dedupeKey: `application.expired:${a.id}` });
         await this.audit.append(q, { actorType: "system", orgId: a.applicant_org_id, action: "application.expired", entityType: "application", entityId: a.id });

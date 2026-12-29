@@ -40,7 +40,7 @@ export async function applySeriesTx(q: Queryable, t: any, chain: ChainGateway, n
     }
     if (t.purpose === "mint_batch") {
       if (s.status === "issued" && !(await q.query(`select 1 from unit_movements where series_id = $1 and kind = 'mint' and status = 'pending'`, [s.id])).rows[0]) {
-        await move(q, s, "active", "units minted on-chain");
+        await move(q, s, "active", "واحدها روی زنجیره صادر شد");
         for (const m of mvs) {
           await notifications.notify(q, { to: { orgId: m.org_id, orgRoles: ["org_admin", "approver"] }, event: "series.units_issued", params: { code: s.series_code, units: String(m.delta) }, dedupeKey: `units:${s.id}:${m.org_id}` });
         }

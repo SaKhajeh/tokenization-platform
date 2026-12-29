@@ -15,8 +15,9 @@ export default function NotificationsPage() {
   const [tab, setTab] = useState<"all" | "action" | "messages">("all");
   const q = useQuery(`notes-all:${org?.id}`, () => api.get<{ unread: number; items: Note[] }>("/notifications"));
   const readAll = useAction(async () => { await api.post("/notifications/read-all"); q.reload(); });
-  // the API's links point at app routes by name; map the ones that moved
-  const href = (l: string) => (l === "/case/limit" ? "/limit" : l);
+  // notices sent before 2026-12-29 kept the names of pages that moved
+  const MOVED: [RegExp, string][] = [[/^\/case\/limit$/, "/limit"], [/^\/case\/visit$/, "/case"], [/^\/(org|applicant-profile)$/, "/kyb"], [/^\/bank-accounts$/, "/bank"], [/^\/deposits$/, "/wallet"], [/^\/withdrawals\/.*/, "/wallet?tab=withdraw"], [/^\/invoices\/.*/, "/wallet?tab=history"]];
+  const href = (l: string) => MOVED.find(([re]) => re.test(l))?.[1] ?? l;
   const all = q.data?.items ?? [];
   const waiting = all.filter((n) => n.action_key && !n.done_at);
   const items = tab === "all" ? all : tab === "action" ? [...waiting, ...all.filter((n) => n.action_key && n.done_at)] : all.filter((n) => n.event_key.startsWith("ticket."));

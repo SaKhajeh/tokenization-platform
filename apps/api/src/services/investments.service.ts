@@ -23,7 +23,7 @@ const err = {
   kyb: () => new ApiError(409, "KYB_REQUIRED", "Submit the organisation's identity verification first", "ابتدا احراز هویت سازمان را ارسال کنید."),
   open: () => new ApiError(409, "INVESTMENT_OPEN", "An investment request is already open", "یک درخواست سرمایه‌گذاری باز دارید؛ ابتدا نتیجه‌ی آن را ببینید."),
   state: () => new ApiError(409, "INVALID_STATE", "Not possible in the current state", "در وضعیت فعلی درخواست ممکن نیست."),
-  managerOnly: () => new ApiError(403, "FUND_MANAGER_ONLY", "Only the fund manager opens crowdfunding", "باز کردن تأمین مالی جمعی با مدیرعامل صندوق است."),
+  managerOnly: () => new ApiError(403, "FUND_MANAGER_ONLY", "Only the fund manager opens crowdfunding", "باز کردن تأمین مالی جمعی با مدیر صندوق است."),
 };
 
 export interface InvestmentInput { title: string; summary: string; stage: string; amount_rials: string }

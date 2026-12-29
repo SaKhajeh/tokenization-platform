@@ -12,7 +12,7 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { keccak256, toUtf8Bytes } from "ethers";
 import {
-  DISBURSEMENT, PAYOUT_RUN, SERIES, SUBSCRIPTION, REPAYMENT_NOTICE_DAYS, addDays, cashPlan, daysBetween, formatMoney, jalaliText, payoutLines, returnPerUnit, transition,
+  DISBURSEMENT, PAYOUT_RUN, SERIES, SUBSCRIPTION, REPAYMENT_NOTICE_DAYS, addDays, cashPlan, daysBetween, formatMoney, jalaliText, toPersianDigits, payoutLines, returnPerUnit, transition,
   type DisbursementStatus, type OfferingTerms, type PayoutRunStatus, type SeriesStatus, type SubscriptionStatus,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -132,7 +132,7 @@ export class IssuanceService {
         transition("subscription", SUBSCRIPTION, x.status as SubscriptionStatus, "allocated");
         await q.query(`update subscriptions set status = 'allocated', allocation_entry_id = $2, updated_at = now() where id = $1`, [x.id, entryId]);
       }
-      await this.moveSeries(q, s, "issued", req.user!.id, `${units} units`);
+      await this.moveSeries(q, s, "issued", req.user!.id, `${toPersianDigits(units.toString())} واحد`);
       await this.queueChain(q, id, { kind: "create_series", seriesIdHash: hash, name: `TP Series ${s.series_code}`, symbol, termsHash: s.terms_hash, maturity: toSec(maturity), maxSupply: units.toString() }, `create_series:${id}`);
       // one mint per company; batches of 200 recipients
       const per = new Map<string, { address: string; units: bigint }>();
@@ -310,7 +310,7 @@ export class IssuanceService {
           const { short, wallet, keep } = await this.investorDebts(q);
           const late = short !== "0" ? `برای پرداخت به سرمایه‌گذاران باید ${money(keep)} در کیف پول صندوق بماند؛ موجودی ${money(wallet)} است و ${money(short)} کم است.` : undefined;
           if (left <= 0) {
-            await this.moveSeries(q, s, "matured", null, "maturity date reached");
+            await this.moveSeries(q, s, "matured", null, "سررسید رسید");
             await staffTask(q, { title: `پرداخت سررسید ${s.series_code} به سرمایه‌گذاران`, description: late, linkedType: "series", linkedId: s.id, role: "finance_officer", key: "series.payout", dueInHours: 24, priority: late ? "p0" : undefined });
             out.matured++;
             return;
@@ -371,7 +371,7 @@ export class IssuanceService {
         await this.notifications.notify(q, { to: { orgId: l.org_id, orgRoles: ["org_admin", "approver"] }, event: "payout.credited", params: { code: s.series_code, amount: amt.toString() }, dedupeKey: `payout:${l.id}` });
       }
       await q.query(`update payout_runs set status = 'approved', approved_by = $2, approved_at = now() where id = $1`, [r.id, req.user!.id]);
-      await this.moveSeries(q, s, "paid_out", req.user!.id, "maturity payout approved");
+      await this.moveSeries(q, s, "paid_out", req.user!.id, "پرداخت سررسید تأیید شد");
       await this.queueBurn(q, s);
       await closeWorkflowTasks(q, "payout_run", r.id, req.user!.id);
       await closeWorkflowTasks(q, "series", s.id, req.user!.id);

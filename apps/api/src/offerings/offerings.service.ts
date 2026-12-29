@@ -131,7 +131,7 @@ export class OfferingsService {
         [id, code, a.id, a.initiative_id, a.applicant_org_id, input.title, input.summary, JSON.stringify(input.terms), req.user!.id],
       );
       await q.query(`insert into series_events (id, series_id, from_status, to_status, actor_id) values ($1,$2,null,'draft',$3)`, [uuidv7(), id, req.user!.id]);
-      await this.apps.move(q, a, "terms_negotiation", req.user!.id, `offering ${code} prepared`, { series_id: id });
+      await this.apps.move(q, a, "terms_negotiation", req.user!.id, `شرایط فرصت ${code} تهیه شد`, { series_id: id });
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: "series.created", entityType: "series", entityId: id, after: { series_code: code, terms: input.terms } });
       return this.staffOne(q, id);
     });
@@ -160,7 +160,7 @@ export class OfferingsService {
       const text = investorTerms({ code: s.series_code, title: s.title, company: names.company, fund: names.fund ?? "صندوق پژوهش و فناوری", terms: s.terms });
       await q.query(`update series set terms_hash = $2, submitted_by = $3, submitted_at = now(), investor_text = $4 where id = $1`, [id, termsHash({ series_code: s.series_code, ...s.terms, investor_text: text }), req.user!.id, JSON.stringify(text)]);
       await this.moveSeries(q, s, "terms_signed", req.user!.id);
-      if (a.status === "terms_negotiation") await this.apps.move(q, a, "terms_signed", req.user!.id, "terms settled and sent for publication", { series_id: id });
+      if (a.status === "terms_negotiation") await this.apps.move(q, a, "terms_signed", req.user!.id, "شرایط برای انتشار فرستاده شد", { series_id: id });
       await closeWorkflowTasks(q, "series", id, req.user!.id);
       await staffTask(q, { title: `انتشار فرصت ${s.series_code}`, linkedType: "series", linkedId: id, role: "fund_manager", key: "series.publish", dueInHours: 48 });
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.submitted", entityType: "series", entityId: id });
@@ -186,12 +186,13 @@ export class OfferingsService {
       if (s.status !== "terms_signed") throw err.state("Publishing", s.status);
       if (s.prepared_by === req.user!.id || s.submitted_by === req.user!.id) throw err.self();
       const a = await this.apps.load(q, s.application_id, undefined, true);
+      if (a.status !== "terms_signed") throw err.state("Publishing", a.status); // e.g. the company withdrew
       this.termsOrThrow(s.terms, BigInt(a.requested_amount), tehranToday());
       // money is raised only for a company whose contract is signed in person, with its collateral (doc 10 C1)
       if (!(await q.query(`select 1 from contracts where application_id = $1 and status = 'final'`, [s.application_id])).rows[0]) throw err.contract();
       await q.query(`update series set published_by = $2, published_at = now() where id = $1`, [id, req.user!.id]);
       await this.moveSeries(q, s, "subscription_open", req.user!.id);
-      if (a.status === "terms_signed") await this.apps.move(q, a, "handed_to_tokenisation", req.user!.id, `offering ${s.series_code} published`, { series_id: id });
+      if (a.status === "terms_signed") await this.apps.move(q, a, "handed_to_tokenisation", req.user!.id, `فرصت ${s.series_code} منتشر شد`, { series_id: id });
       await closeWorkflowTasks(q, "series", id, req.user!.id);
       await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "offering.published", params: { code: s.series_code, title: s.title } });
       await this.audit.append(q, { ...actor(req), orgId: s.applicant_org_id, action: "series.published", entityType: "series", entityId: id, after: { terms_hash: s.terms_hash } });
@@ -203,7 +204,7 @@ export class OfferingsService {
   private async closeIn(q: Queryable, s: any, by: string | null, why: string) {
     const t = s.terms as OfferingTerms;
     // requests not yet approved by their company lapse at close
-    for (const x of (await q.query(`select * from subscriptions where series_id = $1 and status = 'pending_approval' for update`, [s.id])).rows) await this.release(q, x, "cancelled", by, "offering closed before approval");
+    for (const x of (await q.query(`select * from subscriptions where series_id = $1 and status = 'pending_approval' for update`, [s.id])).rows) await this.release(q, x, "cancelled", by, "پیش از تأیید شرکت، پذیره‌نویسی بسته شد");
     const raised = await this.raised(q, s.id);
     const d = decideClose({ rule: t.under_subscription_rule, faceValuePerUnit: BigInt(t.face_value_per_unit), targetAmount: BigInt(t.target_amount), minAmount: t.min_amount === null ? null : BigInt(t.min_amount), raisedAmount: raised });
     await this.moveSeries(q, s, "subscription_closed", by, why);
@@ -211,10 +212,10 @@ export class OfferingsService {
     await q.query(`update series set closed_at = now(), close_result = $2 where id = $1`, [s.id, JSON.stringify(result)]);
     if (d.action === "cancel") {
       for (const x of (await q.query(`select * from subscriptions where series_id = $1 and status = 'reserved' for update`, [s.id])).rows) {
-        await this.release(q, x, "released", by, "offering cancelled: not enough raised");
+        await this.release(q, x, "released", by, "مبلغ لازم جمع نشد");
         await this.notifications.notify(q, { to: { orgId: x.org_id, orgRoles: ["org_admin", "approver"] }, event: "subscription.released", params: { code: s.series_code, amount: String(x.amount) } });
       }
-      await this.moveSeries(q, s, "cancelled", by, `under-subscription rule: ${d.reason}`);
+      await this.moveSeries(q, s, "cancelled", by, "مبلغ لازم جمع نشد");
       await q.query(`update series set cancel_reason = $2 where id = $1`, [s.id, d.reason]);
     } else {
       await staffTask(q, { title: `تأیید انتشار اوراق ${s.series_code}`, description: `${result.issued_units} واحد`, linkedType: "series", linkedId: s.id, role: "fund_manager", key: "series.issue", dueInHours: 72 });
@@ -228,7 +229,7 @@ export class OfferingsService {
     return this.db.tx(async (q) => {
       const s = await this.lockSeries(q, id);
       if (s.status !== "subscription_open") throw err.state("Closing", s.status);
-      await this.closeIn(q, s, req.user!.id, "closed by the fund manager");
+      await this.closeIn(q, s, req.user!.id, "بستن توسط مدیر صندوق");
       return this.staffOne(q, id);
     });
   }
@@ -239,7 +240,7 @@ export class OfferingsService {
       if (!["draft", "terms_signed", "subscription_open"].includes(s.status)) throw err.state("Cancelling", s.status);
       for (const x of (await q.query(`select * from subscriptions where series_id = $1 and status in ('pending_approval','reserved') for update`, [s.id])).rows) {
         const was = x.status;
-        await this.release(q, x, was === "reserved" ? "released" : "cancelled", req.user!.id, `offering withdrawn: ${reason}`);
+        await this.release(q, x, was === "reserved" ? "released" : "cancelled", req.user!.id, `لغو فرصت توسط صندوق: ${reason}`);
         if (was === "reserved") await this.notifications.notify(q, { to: { orgId: x.org_id, orgRoles: ["org_admin", "approver"] }, event: "subscription.released", params: { code: s.series_code, amount: String(x.amount) } });
       }
       await this.moveSeries(q, s, "cancelled", req.user!.id, reason);
@@ -258,7 +259,7 @@ export class OfferingsService {
       for (const { id } of due) {
         await this.db.tx(async (q) => {
           const s = await this.lockSeries(q, id);
-          if (s.status === "subscription_open") await this.closeIn(q, s, null, "subscription window ended");
+          if (s.status === "subscription_open") await this.closeIn(q, s, null, "پایان مهلت پذیره‌نویسی");
         });
       }
       return { closed: due.length };
@@ -421,7 +422,7 @@ export class OfferingsService {
       const s = await this.lockSeries(q, x.series_id);
       if (s.status !== "subscription_open") throw err.state("Cancelling after the window closed", s.status);
       if (!["pending_approval", "reserved"].includes(x.status)) throw err.state("Cancelling", x.status);
-      await this.release(q, x, "cancelled", req.user!.id, "cancelled by the company");
+      await this.release(q, x, "cancelled", req.user!.id, "لغو توسط شرکت");
       await this.audit.append(q, { ...actor(req), orgId, action: "subscription.cancelled", entityType: "subscription", entityId: id });
       return this.subOne(q, orgId, id);
     });

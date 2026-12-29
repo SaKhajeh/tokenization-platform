@@ -93,7 +93,7 @@ export default function VpLetter() {
           <Card title="اعلام رد به معاونت" highlight={!d.notice.closed_at}>
             <p>{d.org?.legal_name ?? d.national_id} بهبوددهنده‌ی اعتباری را در مهلت معرفی نکرد. درخواست در سامانه رد و به شرکت اطلاع داده شد. برای نامه‌ی {d.letter_no}:</p>
             <div className="stack">
-              <Check checked={nn.signed} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, signed: v })}>رد درخواست را در سامانه‌ی داخلی به امضای مدیرعامل صندوق رساندم</Check>
+              <Check checked={nn.signed} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, signed: v })}>رد درخواست را در سامانه‌ی داخلی به امضای مدیر صندوق رساندم</Check>
               <Check checked={nn.sent} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, sent: v })}>رد درخواست را از طریق «سامانه‌ی خدمت» به معاونت علمی و فناوری اعلام کردم</Check>
               <TextInput label="شماره‌ی نامه در سامانه‌ی خدمت" value={nn.ref} disabled={!!d.notice.closed_at} onValue={(v) => setN({ ...nn, ref: v })} />
               <ErrorBanner error={post.error} />

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, JalaliDateInput, KV, Select, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman } from "@tp/ui";
+import { Banner, Button, Card, Check, JalaliDateInput, KV, Select, Status, TextArea, TextInput, dec, fa, jdate, jdatetime, latin, toman, tomanWhole } from "@tp/ui";
 import { Shell } from "@/components/Shell";
 import { useStaff } from "@/lib/me";
 import { SeriesTermsForm, type SeriesBody } from "@/components/SeriesTermsForm";
@@ -119,7 +119,7 @@ export default function ApplicationReview() {
               )}
               <Card title="حد اعتباری شرکت">
                 <ErrorBanner error={lim.error} />
-                {lim.data && <KV rows={[["حد", toman(lim.data.limit)], ["قابل استفاده", toman(lim.data.available)], ["نُرم باقی‌مانده", toman(lim.data.remaining_norm)], ["اعتبار تا", jdate(lim.data.valid_to)],
+                {lim.data && <KV rows={[["حد", tomanWhole(lim.data.limit)], ["قابل استفاده", tomanWhole(lim.data.available)], ["نُرم باقی‌مانده", tomanWhole(lim.data.remaining_norm)], ["اعتبار تا", jdate(lim.data.valid_to)],
                   ["Ra / Re پرونده", `${dec(lim.data.ra, 3)} / ${dec(lim.data.re, 3)}`]]} />}
               </Card>
               {analyst && a.status === "credit_assessment" && (
@@ -139,7 +139,7 @@ export default function ApplicationReview() {
                   </div>
                 </Card>
               )}
-              {result && (result.fits ? <Banner tone="success">در سقف است؛ درخواست به بررسی دقیق رفت.</Banner> : <Banner tone="warning">بیش از سقف طرح ({toman(result.project_ceiling)}) به اندازه‌ی {toman(result.shortfall)}. درخواست در همین مرحله می‌ماند.</Banner>)}
+              {result && (result.fits ? <Banner tone="success">در سقف است؛ درخواست به بررسی دقیق رفت.</Banner> : <Banner tone="warning">بیش از سقف طرح ({tomanWhole(result.project_ceiling)}) به اندازه‌ی {tomanWhole(result.shortfall)}. درخواست در همین مرحله می‌ماند.</Banner>)}
               {can("apps.committee") && a.status === "due_diligence" && (
                 <Card highlight title="تصمیم کمیته">
                   <div className="stack">

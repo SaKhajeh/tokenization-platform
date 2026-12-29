@@ -552,7 +552,11 @@ export class LimitsService {
          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
         [id, a.id, l.id, input.ra, input.re, input.reason, amount.toString(), toRials(Math.max(chk.remainingNorm, 0)).toString(), toRials(chk.projectCeiling).toString(), chk.fits, usageId, req.user!.id, service, coll],
       );
-      if (chk.fits) await this.apps.move(q, a, "due_diligence", req.user!.id, "limit check passed", { limit_check_id: id });
+      if (chk.fits) {
+        await this.apps.move(q, a, "due_diligence", req.user!.id, "در حد اعتباری است", { limit_check_id: id });
+        await closeWorkflowTasks(q, "application", a.id, req.user!.id);
+        await staffTask(q, { title: `کمیته‌ی تأمین مالی جمعی — ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "fund_manager", key: "application.committee", dueInHours: 120 });
+      }
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: chk.fits ? "application.limit_check_passed" : "application.limit_check_failed", entityType: "application", entityId: a.id, after: { ...input, project_ceiling: toRials(chk.projectCeiling).toString() } });
       return {
         id, fits: chk.fits, service_type: service, collateral: coll, amount: amount.toString(), project_ceiling: toRials(chk.projectCeiling).toString(), remaining_norm: toRials(Math.max(chk.remainingNorm, 0)).toString(),
@@ -599,7 +603,7 @@ export class LimitsService {
       if (a.status !== "due_diligence") throw err.state("A committee decision", a.status);
       if (input.meeting_on > tehranToday()) throw new ApiError(422, "MEETING_IN_FUTURE", "The meeting date cannot be in the future", "تاریخ جلسه‌ی کمیته نمی‌تواند آینده باشد.");
       const details = { meeting_on: input.meeting_on, note: input.note, conditions: input.conditions ?? null };
-      await this.apps.move(q, a, "committee", req.user!.id, "committee meeting held", details);
+      await this.apps.move(q, a, "committee", req.user!.id, "جلسه‌ی کمیته برگزار شد", details);
       if (input.decision !== "rejected") {
         const lc = (await q.query(`select * from application_limit_checks where application_id = $1 and fits order by checked_at desc limit 1`, [a.id])).rows[0];
         if (!lc) throw new ApiError(409, "NO_LIMIT_CHECK", "The application has no passed limit check", "بررسی حد اعتباری این درخواست انجام نشده است.");
@@ -614,6 +618,8 @@ export class LimitsService {
       await closeWorkflowTasks(q, "application", a.id, req.user!.id);
       if (input.decision !== "rejected") {
         await staffTask(q, { title: `تهیه‌ی شرایط انتشار — ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "tokenisation_officer", key: "series.prepare", dueInHours: 72 });
+        // the company's own contract runs beside the terms: nothing is published before it is final (doc 10 C26)
+        await staffTask(q, { title: `اعداد قرارداد شرکت — ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "fund_manager", key: "contract.numbers", dueInHours: 72 });
       }
       await this.notifications.notify(q, { to: { orgId: a.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: input.decision === "rejected" ? "application.committee_rejected" : "application.committee_approved", params: { no: a.application_no, note: input.note } });
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: `application.committee_${input.decision}`, entityType: "application", entityId: a.id, after: details });

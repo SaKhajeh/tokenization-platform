@@ -715,7 +715,7 @@ export class ContractsService {
       if (r.status !== "slot_pick") throw err.state("Choosing a time", r.status);
       const items: Slot[] = r.slots?.items ?? [];
       if (input.none) {
-        await this.move(q, r, "slots", req.user!.id, input.note ?? "none of the times fit");
+        await this.move(q, r, "slots", req.user!.id, input.note ?? "هیچ‌کدام از زمان‌ها مناسب نبود");
         await this.notifications.done(q, r.org_id, `slot.pick:${r.id}`);
         await staffTask(q, { title: `زمان‌های دیگر برای ${r.request_no ?? ""}`.trim(), description: input.note ?? undefined, linkedType: "service_request", linkedId: requestId, role: "analyst", key: "contract.slots", dueInHours: 24 });
         return { request_id: r.id, status: r.status };
@@ -843,6 +843,7 @@ export class ContractsService {
       await q.query(`insert into contracts (id, org_id, application_id, contract_no, template, template_version, title, role, committee, collateral, plan) values ($1,$2,$3,$4,$5,$6,$7,'main',$8,$9,$10)`,
         [id, a.applicant_org_id, a.id, await this.nextNo(q), template.id, template.version, template.title, JSON.stringify(values), JSON.stringify(input.collateral ?? []), input.plan ? JSON.stringify(input.plan) : null]);
       await this.crowdClause(q, id, template.file);
+      await this.closeAppTasks(q, a.id, req.user!.id);
       await staffTask(q, { title: `تنظیم قرارداد ${a.application_no}`, linkedType: "application", linkedId: a.id, role: "analyst", key: "contract.draft", dueInHours: 72 });
       await this.audit.append(q, { ...actor(req), orgId: a.applicant_org_id, action: "contract.created", entityType: "contract", entityId: id, after: { template: template.id, template_version: template.version, application_id: a.id } });
       return { id, status: "draft" };

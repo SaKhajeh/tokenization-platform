@@ -37,7 +37,7 @@ const fin = await page(b, { width: 1440, height: 900 });
 await login(fin, ADMIN, "09350000001");
 await fin.goto(seriesUrl);
 await fin.getByRole("button", { name: /تهیه‌ی پرداخت/ }).click();
-await fin.getByText("منتظر تأیید مدیرعامل").waitFor();
+await fin.getByText("منتظر تأیید مدیر صندوق").waitFor();
 await fm.reload();
 await fm.getByRole("button", { name: "تأیید", exact: true }).click();
 await fm.getByText("آماده‌ی ارسال").waitFor();

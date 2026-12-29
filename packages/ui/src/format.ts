@@ -10,6 +10,8 @@ export function toman(rials: string | bigint | null | undefined, withUnit = true
 }
 
 /** Large amounts: "۱٫۲ میلیارد تومان" (§6); the exact figure belongs in a title attribute. */
+/** A computed ceiling: whole tomans, rounded down (the exact figure can end in single rials). */
+export const tomanWhole = (rials: string | bigint | null | undefined): string => (rials === null || rials === undefined || rials === "" ? "—" : toman(((BigInt(rials) / 10n) * 10n).toString()));
 export function tomanShort(rials: string | bigint | null | undefined): string {
   if (rials === null || rials === undefined || rials === "") return "—";
   const t = Number(BigInt(rials) / 10n);

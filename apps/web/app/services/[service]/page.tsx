@@ -35,7 +35,7 @@ export default function ServicePage() {
             <KV rows={[
               ["وضعیت برای شما", <Chip key="s" tone={AVAIL_FA[row.status][1] as any}>{AVAIL_FA[row.status][0]}</Chip>],
               ...(row.cap ? [["سقف دستورالعمل", `${tomanShort(row.cap.free)}؛ تا ${tomanShort(row.cap.max)} با مصوبه‌ی کمیته‌ی نوآوری`] as [string, string]] : []),
-              ...(rateText(s, cat.data?.rates?.bps[s]) ? [["نرخ", `${rateText(s, cat.data?.rates?.bps[s])} (مصوب مدیرعامل صندوق)`] as [string, string]] : []),
+              ...(rateText(s, cat.data?.rates?.bps[s]) ? [["نرخ", `${rateText(s, cat.data?.rates?.bps[s])} (مصوب مدیر صندوق)`] as [string, string]] : []),
               ...(row.max_rials ? [["سقف باز شده برای شما", tomanShort(row.max_rials)] as [string, string]] : []),
               ...(row.note ? [["توضیح صندوق", row.note] as [string, string]] : []),
             ]} />

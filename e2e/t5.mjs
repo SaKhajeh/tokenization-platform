@@ -62,6 +62,28 @@ await login(an, ADMIN, "09350000001");
 await an.goto(`${ADMIN}/applications`);
 await an.locator("tbody tr a").first().click();
 await an.getByRole("button", { name: "شروع غربالگری" }).click();
+// sent back once: the company ticks the item, corrects the request and sends it again
+await an.getByLabel("توضیح").fill("لطفاً محل مصرف را دقیق‌تر بنویسید.");
+await an.getByLabel("موارد بازگشت به متقاضی (هر خط یک مورد)").fill("شرح دقیق‌تر محل مصرف");
+await an.getByRole("button", { name: "بازگشت به متقاضی" }).click();
+await an.locator(".chip", { hasText: "بازگشت" }).first().waitFor();
+await ap.reload();
+await ap.getByText("مواردی که صندوق خواسته است").waitFor();
+await ap.getByRole("button", { name: "اصلاح درخواست یا افزودن مدرک" }).click();
+await ap.getByLabel("محل مصرف").fill("خرید دستگاه کالیبراسیون، قالب‌ها و نصب آن‌ها");
+await shot(ap, "41b-app-returned");
+await ap.getByRole("button", { name: "ذخیره‌ی اصلاحات" }).click();
+await ap.getByRole("button", { name: "انجام شد" }).click();
+await ap.locator(".chip", { hasText: "انجام شد" }).waitFor();
+await ap.getByRole("button", { name: "ارسال برای تأیید" }).click();
+await ap.waitForTimeout(61000); // the same action may ask for a new code only after the cooldown
+await stepUp(ap, M, () => ap.getByRole("button", { name: "تأیید و ارسال به صندوق" }).click());
+await ap.getByText("مواردی که صندوق خواسته است").waitFor({ state: "detached" });
+await ap.goto(`${WEB}/requests`);
+await ap.getByRole("heading", { name: "تأمین مالی جمعی" }).waitFor();
+await shot(ap, "41c-requests");
+await an.reload();
+await an.getByRole("button", { name: "شروع غربالگری" }).click();
 await an.getByRole("button", { name: "قبول" }).click();
 await an.locator(".chip", { hasText: "بررسی حد اعتباری" }).first().waitFor();
 // Ra and Re arrive pre-filled with the company's own from the case

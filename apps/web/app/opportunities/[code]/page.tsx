@@ -91,7 +91,7 @@ export default function OpportunityPage() {
             <ul className="list">
               {d.subscriptions.map((x) => (
                 <li key={x.id}>
-                  <span className="grow">{fa(x.units)} واحد — {toman(x.amount)}<br /><span className="t-small t-muted">{jdate(x.created_at)}{x.closed_reason ? ` · ${x.closed_reason === "cancelled by the company" ? "لغو توسط شرکت" : x.closed_reason}` : ""}</span></span>
+                  <span className="grow">{fa(x.units)} واحد — {toman(x.amount)}<br /><span className="t-small t-muted">{jdate(x.created_at)}{x.closed_reason ? ` · ${x.closed_reason}` : ""}</span></span>
                   <Chip tone={SUB_FA[x.status]?.[1] as any}>{SUB_FA[x.status]?.[0] ?? x.status}</Chip>
                   {x.status === "pending_approval" && canApprove && (x.prepared_by !== me?.id || !org?.requires_second_approver) && <Button size="sm" onClick={() => approve.run(x.id, x.amount)} busy={approve.busy}>تأیید و رزرو مبلغ</Button>}
                   {["pending_approval", "reserved"].includes(x.status) && d.status === "subscription_open" && canApprove && <Button size="sm" variant="outline" onClick={() => cancel.run(x.id)} busy={cancel.busy}>لغو</Button>}
