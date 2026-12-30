@@ -1195,3 +1195,42 @@ describe("ending a request before the payment (doc 10 C27)", () => {
     expect((await t.db.query(`select status from contracts where request_id = $1`, [id])).rows).toEqual([{ status: "cancelled" }]);
   });
 });
+
+describe("one facility ceiling for everything lent (doc 10 C29)", () => {
+  it("two requests that each fit cannot both be approved over it; what is stopped goes on when enough is freed", async () => {
+    const a = await company(985);
+    await t.db.query(`update credit_limits set ceilings = jsonb_set(ceilings, '{facility,cheque}', to_jsonb($2::text)) where org_id = $1`, [a.orgId, B(3)]);
+    const first = await toCommittee(a, "internal", B(2), internalWs);
+    // both are under review: nothing is in use yet, so the second fits as well
+    const debt = (await signedLetter(t, a.admin, a.org, "debt", B(2), ["cheque"])).id as string;
+    await sp(an, debt, "debt-scoring", { ceiling: B(2), max_months: 3, valid_to: plus(tehran(), 30) }).expect(200);
+    await sp(fm, first, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: await contractInput(t, fm, first, B(2), {}, "ij") }).expect(200);
+    const committee = (amount: string) => sp(fm, debt, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: amount, contract: { values: { "نرخ وجه التزام روزانه": "0.1" } } });
+    expect((await committee(B(2))).body.error).toMatchObject({ code: "LIMIT_NO_LONGER_FITS", details: { project_ceiling: B(1) } });
+    expect(await status(debt)).toBe("committee");
+    await committee(B(1)).expect(200);
+    // the ceiling is full: the next letter stops, and tells the company so
+    const i = (await t.http.post(`${V}/service-inquiry`).set(a.admin.auth).set(a.org).set(idem()).send({ request_text: "احتراماً خواهشمند است اطلاعات شرکت در سامانه‌ی غزال بررسی و خدمات قابل دریافت تعیین شود.", interests: ["growth", "leasing"], ghazal_up_to_date: true, consent: true }).expect(201)).body;
+    await t.http.post(`${V}/admin/service-inquiries/${i.id}/ghazal`).set(an.auth).set(idem()).send({ kb: "دانش‌بنیان", products: "حسگر", stage: "تولید و فروش" }).expect(200);
+    await t.http.post(`${V}/admin/service-inquiries/${i.id}/decision`).set(an.auth).set(idem()).send({ decision: "open", opened: { growth: { on: true, max_rials: B(8) }, leasing: { on: false } }, message: "دو خدمت باز است." }).expect(200);
+    const next = await signedLetter(t, a.admin, a.org, "growth", B(1));
+    expect(next).toMatchObject({ status: "limit_short", limit_capacity: "0" });
+    expect((await t.http.get(`${V}/case/limit`).set(a.admin.auth).set(a.org).expect(200)).body.limit.facility_used).toBe(B(3));
+    // a guarantee has its own ceiling
+    expect((await signedLetter(t, a.admin, a.org, "guarantee", B(1))).status).toBe("worksheet");
+    const job = async () => (await t.http.post(`${V}/admin/jobs/case-housekeeping/run`).set(sa.auth).expect(200)).body.letters_reopened;
+    await job();
+    expect(await status(next.id)).toBe("limit_short");
+    const usage = (await t.db.query(`select usage_id from service_requests where id = $1`, [first])).rows[0].usage_id;
+    await t.http.post(`${V}/admin/limit-usages/${usage}/release`).set(fm.auth).send({ reason: "تسهیلات قبلی تسویه شد" }).expect(200);
+    expect(await job()).toBe(1);
+    expect(await status(next.id)).toBe("worksheet");
+  });
+
+  it("approves nothing over the guarantee ceiling either", async () => {
+    const a = await company(986);
+    const id = await toCommittee(a, "guarantee", B(1), (doc) => guaranteeWs(doc));
+    await t.http.post(`${V}/admin/orgs/${a.orgId}/limit-usages`).set(an.auth).send({ source_type: "existing_guarantee", description: "ضمانت‌نامه‌ی پیشین", amount: B(100), ra: 0.9, re: 0.9 }).expect((r: any) => expect(r.status).toBeLessThan(300));
+    expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(1), contract: { template: "gs", values: { "نرخ وجه التزام روزانه": "2" } } })).body.error.code).toBe("LIMIT_NO_LONGER_FITS");
+  });
+});

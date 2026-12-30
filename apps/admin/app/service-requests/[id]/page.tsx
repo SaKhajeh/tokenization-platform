@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Banner, Button, Card, Check, Chip, JalaliDateInput, KV, Select, TextArea, TextInput, Toast, fa, jdate, jdatetime, latin, toman, tomanWhole, tomanShort } from "@tp/ui";
 import { BUYER_FA, DOC_FA, FIELD_FA, PREDEFENSE, type BuyerState, type Worksheet } from "@tp/domain/worksheets";
+import { facilityLeft } from "@tp/domain/services";
 import { Shell } from "@/components/Shell";
 import { WorksheetView } from "@/components/WorksheetView";
 import { CommitteeContract, type CommitteeContractValue } from "@/components/CommitteeContract";
@@ -17,9 +18,9 @@ import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type FacilityRoute, type ServiceKind
 interface Detail {
   id: string; request_no: string | null; service: ServiceKind; status: string; worksheet: Worksheet; amount: string; letter_amount: string | null; subject: string | null;
   cap: { free: string; max: string } | null; collateral_offered: string[] | null; legal_name: string; national_id: string; approved_amount: string | null;
-  buyer: { state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null } | null;
+  buyer: { state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null; facility_left?: string } | null;
   issues: { key: string | null; msg: string; done: boolean; stage: string }[]; submitted_at: string | null; returned_at: string | null;
-  review: Record<string, any> | null; limit_staff: { valid_to: string; ceilings: any; available: string; ra?: number; re?: number } | null;
+  review: Record<string, any> | null; limit_staff: { valid_to: string; ceilings: any; available: string; facility_used?: string; ra?: number; re?: number } | null;
   last_case_visit: { visit_date: string; findings: string | null } | null; visit_reuse_months: number; seller_facility_ceiling: string | null;
   events: { from_status: string | null; to_status: string; at: string }[]; files: Record<string, { filename: string; mime: string }>;
   vp: { letter_no: string; mode: "limit" | "specified" } | null;
@@ -204,8 +205,8 @@ export default function ServiceRequest() {
               ["ارسال", jdatetime(d.submitted_at)], ...(d.approved_amount ? [["مبلغ مصوب", toman(d.approved_amount)] as [string, string]] : [])]} />
           </Card>
           <Card title={d.buyer ? "حد اعتباری خریدار" : "حد اعتباری شرکت"}>
-            {d.buyer && <KV rows={[["خریدار", d.buyer.name ?? "—"], ["وضعیت خریدار", BUYER_FA[d.buyer.state]?.[0] ?? d.buyer.state], ["سقف تسهیلات خریدار", d.buyer.facility_ceiling ? tomanWhole(d.buyer.facility_ceiling) : "—"], ["سقف تسهیلات فروشنده", d.seller_facility_ceiling ? tomanWhole(d.seller_facility_ceiling) : "—"]]} />}
-            {!d.buyer && (lim ? <KV rows={[["اعتبار تا", jdate(lim.valid_to)], ["باقی‌مانده", tomanWhole(lim.available)], ["سقف تسهیلات (چک)", tomanWhole(lim.ceilings?.facility?.cheque ?? "0")], ["سقف ضمانت‌نامه (چک)", tomanWhole(lim.ceilings?.guarantee?.cheque ?? "0")], ...(lim.ra ? [["Ra × Re حد", `${fa(lim.ra)} × ${fa(lim.re ?? 1)}`] as [string, string]] : [])]} /> : <Banner tone="warning">حد معتبری ثبت نشده است.</Banner>)}
+            {d.buyer && <KV rows={[["خریدار", d.buyer.name ?? "—"], ["وضعیت خریدار", BUYER_FA[d.buyer.state]?.[0] ?? d.buyer.state], ["سقف تسهیلات خریدار", d.buyer.facility_ceiling ? tomanWhole(d.buyer.facility_ceiling) : "—"], ["مانده‌ی سقف تسهیلات خریدار", d.buyer.facility_left ? tomanWhole(d.buyer.facility_left) : "—"], ["سقف تسهیلات فروشنده", d.seller_facility_ceiling ? tomanWhole(d.seller_facility_ceiling) : "—"]]} />}
+            {!d.buyer && (lim ? <KV rows={[["اعتبار تا", jdate(lim.valid_to)], ["باقی‌مانده", tomanWhole(lim.available)], ["سقف تسهیلات (چک)", tomanWhole(lim.ceilings?.facility?.cheque ?? "0")], ["تسهیلات جاری", tomanWhole(lim.facility_used ?? "0")], ["مانده‌ی سقف تسهیلات (چک)", tomanWhole(facilityLeft(lim, "cheque").toString())], ["سقف ضمانت‌نامه (چک)", tomanWhole(lim.ceilings?.guarantee?.cheque ?? "0")], ...(lim.ra ? [["Ra × Re حد", `${fa(lim.ra)} × ${fa(lim.re ?? 1)}`] as [string, string]] : [])]} /> : <Banner tone="warning">حد معتبری ثبت نشده است.</Banner>)}
             {d.last_case_visit && <p className="t-small t-muted" style={{ marginTop: 8 }}>آخرین بازدید پرونده: {jdate(d.last_case_visit.visit_date)}</p>}
           </Card>
         </div>

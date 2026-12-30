@@ -134,14 +134,20 @@ export function validateRules(r: Omit<ServiceRules, "version">): string[] {
 /**
  * How much a valid limit allows for a letter. The limit's ceilings come per collateral class; the property ceiling
  * (first-degree mortgage) counts only when the company offers property. The guarantee draws on what is left of the
- * limit (scaled to the class); a facility uses the facility ceiling of that class.
+ * limit (scaled to the class); a facility draws on what the company's facilities in use, crowdfunding included, leave of
+ * the facility ceiling of that class (doc 10 C29).
  */
-export interface LimitView { available: string; ceilings: { guarantee: Record<string, string>; facility: Record<string, string> } }
+export interface LimitView { available: string; facility_used?: string; ceilings: { guarantee: Record<string, string>; facility: Record<string, string> } }
+/** What is left of the facility ceiling of a collateral class; never below zero. */
+export function facilityLeft(l: LimitView, cls: string): bigint {
+  const v = BigInt(l.ceilings?.facility?.[cls] ?? "0") - BigInt(l.facility_used ?? "0");
+  return v > 0n ? v : 0n;
+}
 export function letterCapacity(service: ServiceKind, offered: readonly OfferedCollateral[], l: LimitView): bigint {
   // debt purchase: the cheques' face value comes off the facility ceiling of the cheque class (doc 10 C9)
   const cls = service !== "debt" && offered.includes("property") ? "mortgage_1" : "cheque";
   // a limit without ceilings (e.g. a migrated one) gives no capacity rather than failing
-  if (service !== "guarantee") return BigInt(l.ceilings?.facility?.[cls] ?? "0");
+  if (service !== "guarantee") return facilityLeft(l, cls);
   const g = l.ceilings?.guarantee ?? {};
   const base = BigInt(g.cheque ?? "0"), x = BigInt(g[cls] ?? "0");
   const avail = BigInt(l.available);

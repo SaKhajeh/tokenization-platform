@@ -79,10 +79,10 @@ describe("limit check for applications (plan/07 §9, S-11)", () => {
     await t.db.query(`update credit_limits set valid_to = current_date - 1 where id = $1`, [limitId]);
     await t.db.query(`update cases set last_activity_at = now() - interval '91 days' where id = $1`, [idle.id]);
     const r = await t.http.post(`${V}/admin/jobs/case-housekeeping/run`).set(ops.auth).expect(200);
-    expect(r.body).toEqual({ limits_expired: 1, cases_closed: 1 });
+    expect(r.body).toEqual({ limits_expired: 1, cases_closed: 1, letters_reopened: 0 });
     expect((await t.db.query(`select state from cases where id = $1`, [caseId])).rows[0].state).toBe("expired");
     expect((await t.http.get(`${V}/case`).set(b.admin.auth).set(b.org).expect(200)).body.state).toBe("closed_inactive");
-    expect((await t.http.post(`${V}/admin/jobs/case-housekeeping/run`).set(ops.auth).expect(200)).body).toEqual({ limits_expired: 0, cases_closed: 0 });
+    expect((await t.http.post(`${V}/admin/jobs/case-housekeeping/run`).set(ops.auth).expect(200)).body).toEqual({ limits_expired: 0, cases_closed: 0, letters_reopened: 0 });
     const n = (await t.db.query(`select event_key from notifications where org_id = $1`, [a.orgId])).rows.map((x: any) => x.event_key);
     expect(n).toContain("case.limit_expired");
     // new applications need a valid limit

@@ -11,7 +11,7 @@
  *   Credit limit  on approval: the guarantee ceiling with cheque and promissory note, valid 12 months, plus the other
  *                 ceilings for the report. The norm usage ledger draws it down (amount ÷ (Ra × Re)).
  */
-import { checkWaitingLetters } from "../services/letters.js";
+import { checkWaitingLetters, reopenShortLetter } from "../services/letters.js";
 import { Inject, Injectable } from "@nestjs/common";
 import { ActivityType, addJalaliMonths, DEFAULT_SCORING_METHOD, invoiceTotals, jalaliYearOf, LIMIT_VALIDITY_MONTHS, ROUND, RoundState, scoreCase, ScoringMethod, ScoringInputError, toFinancialYear, toRials, transition, usageLedger, validateScoringMethod, VISIT, VisitState, checklistItem, COLLATERAL_CLASSES, isoFromUtcDate, scoringYears, SCORING_METHOD_V2_CHANGES, calculationPeriods, trialBalancePeriod } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
@@ -485,13 +485,13 @@ export class LimitsService {
     return l;
   }
 
-  /** Norm usage, in rials. The ledger runs in million rials (as the method does) and is converted back. */
   /** The company's active facilities, crowdfunding included, in rials. */
   private async facilityUsed(q: Queryable, orgId: string): Promise<string> {
     return (await q.query(`select coalesce(sum(u.amount_rials), 0)::text as s from limit_usages u left join service_requests r on u.source_type = 'service_request' and r.id = u.source_id
       where u.org_id = $1 and u.active and (u.source_type in ('existing_facility','application') or r.service <> 'guarantee')`, [orgId])).rows[0].s;
   }
 
+  /** Norm usage, in rials. The ledger runs in million rials (as the method does) and is converted back. */
   async limitStatus(q: Queryable, orgId: string, staff: boolean) {
     const l = await this.activeLimit(q, orgId);
     if (!l) return null;
@@ -573,6 +573,8 @@ export class LimitsService {
 
   /** The project's fit in the company's limit (S-11): remaining norm × Ra × Re, for the service and collateral asked. */
   async projectFit(q: Queryable, a: any, ra: number, re: number) {
+      // two approvals for one company at the same moment wait for each other
+      await q.query(`select 1 from credit_limits where org_id = $1 and status = 'active' for update`, [a.applicant_org_id]);
       const l = await this.activeLimit(q, a.applicant_org_id);
       if (!l) throw err.noLimit();
       const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [a.applicant_org_id])).rows;
@@ -580,7 +582,7 @@ export class LimitsService {
       const amount = BigInt(a.requested_amount);
       // The request states the service and the collateral (D-C40). Guarantee: the company's remaining guarantee norm,
       // scaled to the collateral offered, × the project's Ra × Re (D-C5/D-C6). Facility: the facility ceiling for that
-      // collateral with the case's Ra × Re replaced by the project's (facility usage is tracked once financings are approved).
+      // collateral with the case's Ra × Re replaced by the project's, less the facilities in use.
       const service: "guarantee" | "facility" = a.service_type ?? "facility";
       const coll: string = a.collateral ?? "cheque";
       const g = l.ceilings?.guarantee ?? {}, f = l.ceilings?.facility ?? {};
@@ -591,8 +593,8 @@ export class LimitsService {
         : await (async () => {
             const caseRaRe = Number(l.ra) * Number(l.re);
             const norm = caseRaRe > 0 ? m(String(f[coll] ?? 0)) / caseRaRe : 0;
-            // money already lent (or approved) to the company comes off, as it did for the guarantee ceiling (doc 10 C26)
-            const projectCeiling = norm * ra * re - (a.application_no ? m(await this.facilityUsed(q, a.applicant_org_id)) : 0);
+            // every facility already lent (or approved) to the company comes off (doc 10 C29)
+            const projectCeiling = Math.max(norm * ra * re - m(await this.facilityUsed(q, a.applicant_org_id)), 0);
             const amt = m(amount);
             return { remainingNorm: norm, projectCeiling, fits: amt <= projectCeiling + 1e-9, shortfall: Math.max(amt - projectCeiling, 0) };
           })();
@@ -634,11 +636,11 @@ export class LimitsService {
     });
   }
 
-  /** Daily: expire credit limits past their validity; close cases left without activity (Q9; plan/07 §2). */
+  /** Hourly: expire credit limits past their validity; close cases left without activity (Q9; plan/07 §2); letters that fit again go on (doc 10 C29). */
   async housekeeping(inactiveDays = 90) {
     const res = await withLease(this.db, "cases.housekeeping", 600, async () => {
       const today = tehranToday();
-      const out = { limits_expired: 0, cases_closed: 0 };
+      const out = { limits_expired: 0, cases_closed: 0, letters_reopened: 0 };
       const limits = (await this.db.query(`select * from credit_limits where status = 'active' and valid_to < $1`, [today])).rows;
       for (const l of limits) {
         await this.db.tx(async (q) => {
@@ -665,6 +667,8 @@ export class LimitsService {
           out.cases_closed++;
         });
       }
+      for (const x of (await this.db.query(`select id from service_requests where status = 'limit_short' order by signed_at`)).rows)
+        if (await this.db.tx((q) => reopenShortLetter(q, x.id, this, this.notifications))) out.letters_reopened++;
       return out;
     });
     return res ?? { skipped: "another worker holds the lease" };

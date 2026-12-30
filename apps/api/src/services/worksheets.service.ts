@@ -17,7 +17,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   SR_PART, BUYER_FA, DEFAULT_SERVICE_RULES, PREDEFENSE, SERVICE_REQUEST, TWO_PARTY, capCheck, isoFromUtcDate, toRials, transition, worksheetAmount, worksheetDocIds, worksheetMissing,
-  type BuyerState, type FacilityRoute, type ServiceKind, type ServiceRequestStatus, type ServiceRules, type Worksheet,
+  type BuyerState, type FacilityRoute, type ServiceKind, type ServiceRequestStatus, type ServiceRules, type Worksheet, facilityLeft,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -39,6 +39,7 @@ const err = {
   docs: () => new ApiError(422, "DOCUMENT_INVALID", "Documents must be this company's uploaded documents", "مدارک باید از مدارک بارگذاری‌شده‌ی همین شرکت باشند."),
   missing: (m: { key: string; fa: string }[]) => new ApiError(422, "WORKSHEET_INCOMPLETE", `${m.length} item(s) missing`, `${m.length} مورد ناقص است: ${m.slice(0, 5).map((x) => x.fa).join("، ")}${m.length > 5 ? "…" : ""}`, { missing: m }),
   overLetter: (letter: bigint) => new ApiError(422, "AMOUNT_ABOVE_LETTER", "The worksheet amount is above the signed letter", "مبلغ کاربرگ از مبلغ نامه‌ی درخواست بیشتر است.", { letter: letter.toString() }),
+  noLongerFits: (left: string) => new ApiError(409, "LIMIT_NO_LONGER_FITS", "The amount no longer fits the company's credit limit", "این مبلغ دیگر در حد اعتباری شرکت جا نمی‌شود؛ پس از بررسی حد، درخواست دیگری تصویب شده یا حد تغییر کرده است. مبلغ مصوب را کمتر کنید یا حد را بازبینی کنید.", { project_ceiling: left }),
   overCap: (max: string) => new ApiError(422, "AMOUNT_ABOVE_CAP", "Above the route's cap", "مبلغ از سقف این خدمت بیشتر است.", { max }),
   noLimit: () => new ApiError(409, "CREDIT_LIMIT_REQUIRED", "A valid credit limit is needed to send it", "ارسال پس از صدور یا تمدید حد اعتباری ممکن است."),
   buyer: (s: BuyerState) => new ApiError(409, "BUYER_LIMIT_REQUIRED", "The buyer needs a valid credit limit", `حد اعتباری خریدار هنوز معتبر نیست (${BUYER_FA[s][0]}).`, { buyer_state: s }),
@@ -95,7 +96,7 @@ export class WorksheetsService {
   }
 
   /** The buyer of a two-party request: who they are in the system and whether their limit is valid. */
-  async buyerState(q: Queryable, r: any): Promise<{ state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null }> {
+  async buyerState(q: Queryable, r: any): Promise<{ state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null; facility_left?: string }> {
     const w: Worksheet = r.worksheet ?? {};
     const id = String(w.buyerId ?? "").replace(/\D/g, "");
     if (!id) return { state: "not_registered", org_id: null, name: null, facility_ceiling: null };
@@ -104,7 +105,7 @@ export class WorksheetsService {
     const lim = await this.limits.limitStatus(q, org.id, false);
     if (lim) {
       const cls = (r.collateral_offered ?? []).includes("property") ? "mortgage_1" : "cheque";
-      return { state: "valid", org_id: org.id, name: org.legal_name, facility_ceiling: String(lim.ceilings?.facility?.[cls] ?? "0") };
+      return { state: "valid", org_id: org.id, name: org.legal_name, facility_ceiling: String(lim.ceilings?.facility?.[cls] ?? "0"), facility_left: facilityLeft(lim, cls).toString() };
     }
     const c = (await q.query(`select state from cases where org_id = $1 order by created_at desc limit 1`, [org.id])).rows[0];
     return { state: c && !["closed", "expired", "declined"].includes(c.state) ? "review" : "no_case", org_id: org.id, name: org.legal_name, facility_ceiling: null };
@@ -120,7 +121,7 @@ export class WorksheetsService {
     const rv = r.review ?? {};
     return {
       id: r.id, request_no: r.request_no, service, status: r.status, worksheet: w, amount: worksheetAmount(service, w).toString(), letter_amount: r.amount_rials === null ? null : String(r.amount_rials),
-      missing: worksheetMissing(service, w), cap, limit: lim ? { valid_to: lim.valid_to, ceilings: lim.ceilings, available: lim.available } : null,
+      missing: worksheetMissing(service, w), cap, limit: lim ? { valid_to: lim.valid_to, ceilings: lim.ceilings, available: lim.available, facility_used: lim.facility_used } : null,
       buyer: TWO_PARTY.includes(service as FacilityRoute) ? await this.buyerState(q, r) : null,
       issues: r.issues ?? [], submitted_at: r.submitted_at, returned_at: r.returned_at, vp: await this.vp(q, r),
       outcome: {
@@ -388,6 +389,13 @@ export class WorksheetsService {
       const vp = await this.vp(q, r);
       // the collateral a VP letter specifies stands instead of a limit: nothing is deducted (doc 09 S28)
       const usageId = vp?.mode === "specified" ? null : uuidv7();
+      // what fitted at the limit check may not fit now: another request of the company was approved since (doc 10 C29)
+      if (usageId && (lc || r.service === "debt")) {
+        const cls = r.service !== "debt" && (r.collateral_offered ?? []).includes("property") ? "mortgage_1" : "cheque";
+        const own = lc ? null : await this.limits.activeLimit(q, holder); // a debt purchase has no project check: the case's own Ra × Re
+        const fit = await this.limits.projectFit(q, { applicant_org_id: holder, requested_amount: amount.toString(), service_type: r.service === "guarantee" ? "guarantee" : "facility", collateral: cls }, Number(lc?.ra ?? own?.ra ?? 1), Number(lc?.re ?? own?.re ?? 1));
+        if (!fit.chk.fits) throw err.noLongerFits(toRials(fit.chk.projectCeiling).toString());
+      }
       if (usageId) await q.query(
         `insert into limit_usages (id, org_id, source_type, source_id, description, amount_rials, ra, re, created_by) values ($1,$2,'service_request',$3,$4,$5,$6,$7,$8)`,
         [usageId, holder, r.id, `مصوبه‌ی ${r.request_no ?? r.service}`, amount.toString(), lc?.ra ?? 1, lc?.re ?? 1, req.user!.id],

@@ -52,6 +52,12 @@ describe("a request letter against the credit limit", () => {
     expect(letterCapacity("contract", ["cheque", "promissory"], L)).toBe(100_000_000_000n);
     expect(letterCapacity("contract", ["cheque", "property"], L)).toBe(250_000_000_000n);
   });
+  it("takes the facilities in use off the facility ceiling, never below zero, and leaves the guarantee alone (doc 10 C29)", () => {
+    const used = { ...L, facility_used: "120000000000" };
+    expect(letterCapacity("contract", ["property"], used)).toBe(130_000_000_000n);
+    expect(letterCapacity("debt", ["property"], used)).toBe(0n);
+    expect(letterCapacity("guarantee", ["cheque"], used)).toBe(300_000_000_000n);
+  });
   it("draws the guarantee from what is left of the limit, scaled to the class", () => {
     expect(letterCapacity("guarantee", ["cheque"], L)).toBe(300_000_000_000n);
     expect(letterCapacity("guarantee", ["property"], L)).toBe(750_000_000_000n);

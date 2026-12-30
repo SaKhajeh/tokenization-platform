@@ -8,7 +8,7 @@ import { uuidv7 } from "../common/ids.js";
 import type { NotificationsService } from "../notifications/notifications.service.js";
 import { staffTask } from "../common/workflow.js";
 
-export interface LimitReader { limitStatus(q: Queryable, orgId: string, staff: boolean): Promise<{ available: string; ceilings: any } | null> }
+export interface LimitReader { limitStatus(q: Queryable, orgId: string, staff: boolean): Promise<{ available: string; facility_used?: string; ceilings: any } | null> }
 
 export async function moveRequest(q: Queryable, r: any, to: ServiceRequestStatus, actorId: string | null, note?: string) {
   transition("service_request", SERVICE_REQUEST, r.status as ServiceRequestStatus, to);
@@ -34,6 +34,15 @@ export async function checkLetter(q: Queryable, r: any, limits: LimitReader, not
   if (to === "debt_scoring") await staffTask(q, { title: `امتیازدهی خرید دین ${r.request_no ?? ""}`.trim(), linkedType: "service_request", linkedId: r.id, role: "analyst", key: "debt.scoring", dueInHours: 48 });
   if (notifications) await notifications.notify(q, { to: { orgId: r.org_id }, event: !fits ? "service.limit_short" : next === "debt_scoring" ? "service.debt_scoring" : "service.worksheet_open", params: { no: r.request_no, id: r.id } });
   return to;
+}
+
+/** A letter the limit was too short for goes on when an earlier facility or guarantee has freed enough (daily job). */
+export async function reopenShortLetter(q: Queryable, id: string, limits: LimitReader, notifications: NotificationsService): Promise<boolean> {
+  const r = (await q.query(`select * from service_requests where id = $1 and status = 'limit_short' for update`, [id])).rows[0];
+  const l = r && await limits.limitStatus(q, r.org_id, false);
+  if (!l || BigInt(r.amount_rials) > letterCapacity(r.service as ServiceKind, r.collateral_offered as OfferedCollateral[], l)) return false;
+  await checkLetter(q, r, limits, notifications, null);
+  return true;
 }
 
 /** After a limit is issued or revised: every letter waiting on it is checked. */

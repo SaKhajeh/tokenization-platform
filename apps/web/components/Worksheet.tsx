@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useAction, useApi, useQuery, useStepUp, ErrorBanner } from "@tp/client/react";
-import { Banner, Button, Card, Check, Chip, KV, Select, TextArea, TextInput, Tracker, fa, jdate, latin, toman, tomanShort } from "@tp/ui";
+import { Banner, Button, Card, Check, Chip, KV, Select, TextArea, TextInput, Tracker, fa, jdate, latin, toman, tomanWhole, tomanShort } from "@tp/ui";
 import {
   BUYER_FA, COST_FA, COST_HINT, DOC_FA, EMPLOYER_KIND, FEE_MODE, GUARANTEE_TYPES, PREDEFENSE, ROUTE_COSTS, TWO_PARTY, preDefenseDraft, worksheetDocs, worksheetMissing, worksheetSteps,
   type BuyerState, type CostCode, type StepKey, type Worksheet as W,
@@ -14,7 +14,7 @@ interface View {
   id: string; request_no: string | null; service: ServiceKind; status: string; worksheet: W; amount: string; letter_amount: string | null;
   missing: { key: string; fa: string; step: StepKey }[]; cap: { free: string; max: string } | null;
   limit: { valid_to: string; ceilings: any; available: string } | null;
-  buyer: { state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null } | null;
+  buyer: { state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null; facility_left?: string } | null;
   issues: { key: string | null; msg: string; done: boolean; stage: string }[]; submitted_at: string | null;
   outcome: { visit: { date: string | null; reused: boolean } | null; predefense: { meeting_on: string; outcome: string } | null;
     committee: { decision: string; approved_amount: string | null; collateral: string[]; commitments: string[]; conditions: string | null; meeting_on: string } | null;
@@ -238,7 +238,7 @@ function DetailStep(c: Ctx & { buyer: View["buyer"]; onInvite: (mobile: string) 
       <Pick c={c} k="overlap" label="همپوشانی مدیران یا سهامداران فروشنده و خریدار" options={[["no", "ندارد"], ["yes", "دارد"]]} /></div>
     {b && <Banner tone={b.state === "valid" ? "success" : "info"}>
       <b>حد اعتباری خریدار: {BUYER_FA[b.state][0]}</b>{b.name ? ` — ${b.name}` : ""}
-      {b.state === "valid" && b.facility_ceiling && <div className="t-small">سقف تسهیلات خریدار: {toman(b.facility_ceiling)}</div>}
+      {b.state === "valid" && b.facility_ceiling && <div className="t-small">سقف تسهیلات خریدار: {tomanWhole(b.facility_ceiling)} — مانده: {tomanWhole(b.facility_left ?? b.facility_ceiling)}</div>}
       <div className="t-small">ارسال درخواست وقتی ممکن است که حد اعتباری شما و خریدار هر دو معتبر باشند؛ سقف فروشنده در بررسی طرح لحاظ می‌شود.</div>
       {(b.state === "not_registered" || b.state === "invited") && !c.ro && <BuyerInvite onInvite={c.onInvite} busy={c.inviteBusy} again={b.state === "invited"} />}
     </Banner>}
