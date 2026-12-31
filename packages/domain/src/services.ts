@@ -138,6 +138,11 @@ export function validateRules(r: Omit<ServiceRules, "version">): string[] {
  * the facility ceiling of that class (doc 10 C29).
  */
 export interface LimitView { available: string; facility_used?: string; ceilings: { guarantee: Record<string, string>; facility: Record<string, string> } }
+/** Before the committee decides, a facility of the company itself may be marked as settling an older one (doc 10 C31). */
+export const MAY_SETTLE: ServiceRequestStatus[] = ["limit_short", "worksheet", "submitted", "screening", "returned", "limitcheck", "visit", "predefense", "committee"];
+/** Not a guarantee or a debt purchase (nothing is lent, or its price is not known yet), and not a facility on the buyer's limit. */
+export const maySettle = (r: { service: string; status: string }) => MAY_SETTLE.includes(r.status as ServiceRequestStatus) && !["guarantee", "debt", "leasing", "istisna"].includes(r.service);
+
 /** What is left of the facility ceiling of a collateral class; never below zero. */
 export function facilityLeft(l: LimitView, cls: string): bigint {
   const v = BigInt(l.ceilings?.facility?.[cls] ?? "0") - BigInt(l.facility_used ?? "0");

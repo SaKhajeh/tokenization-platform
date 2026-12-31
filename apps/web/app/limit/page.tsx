@@ -41,7 +41,7 @@ export default function LimitPage() {
                       <td className="num" title={tomanWhole(l.ceilings.facility?.[k])}>{l.ceilings.facility?.[k] ? tomanShort(l.ceilings.facility[k]) : "—"}</td></tr>
                   ))}</tbody>
                 </table></div>
-                <p className="t-small t-muted" style={{ marginTop: 8 }}>هر درخواست با سقف نوع خود و وثیقه‌ی انتخابی سنجیده می‌شود. تأمین مالی جمعی از نوع تسهیلات است.{BigInt(l.facility_used ?? "0") > 0n && ` تسهیلات جاری شما (${tomanWhole(l.facility_used!)}) از سقف تسهیلات کم می‌شود و پس از تسویه آزاد می‌شود.`}</p>
+                <p className="t-small t-muted" style={{ marginTop: 8 }}>هر درخواست با سقف نوع خود و وثیقه‌ی انتخابی سنجیده می‌شود. تأمین مالی جمعی از نوع تسهیلات است.{BigInt(l.facility_used ?? "0") > 0n && ` تسهیلات جاری شما (${tomanWhole(l.facility_used!)}) از سقف تسهیلات کم می‌شود و با بازپرداخت اصل بدهی، کم‌کم آزاد می‌شود.`}</p>
               </Card>
             </div>
             {q.data!.note && <Banner tone="info">یادداشت صندوق: {q.data!.note}</Banner>}

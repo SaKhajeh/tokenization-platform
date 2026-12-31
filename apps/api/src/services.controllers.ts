@@ -290,6 +290,15 @@ export class WorksheetsController {
     return this.svc.limitCheck(req, parse(zId, p).id, parse(z.object({ ra: zCoef, re: zCoef, reason: zText(5, 2000) }), body));
   }
 
+  /** Marks the request as settling an older facility, or clears the mark (doc 10 C31). */
+  @Post("admin/service-requests/:id/settles")
+  @HttpCode(200)
+  @StaffOnly("analyst")
+  @Idempotent()
+  settles(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
+    return this.svc.setSettles(req, parse(zId, p).id, parse(z.object({ request_id: z.string().uuid().nullable(), amount: z.string().regex(/^[1-9]\d{0,17}$/).nullish() }).refine((x) => !x.request_id || !!x.amount, "amount is required"), body));
+  }
+
   @Post("admin/service-requests/:id/reject")
   @HttpCode(200)
   @StaffOnly("analyst", "technical_expert", "credit_manager")

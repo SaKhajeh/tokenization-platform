@@ -50,6 +50,7 @@ export default function RequestPage() {
     await api.post(`/service-requests/${id}/resolve`, { action }, { idem });
     r.reload(); cat.reload();
   });
+  const loans = useQuery(d?.status === "limit_short" && !["guarantee", "debt", "leasing", "istisna"].includes(d.service) && k ? `active-loans:${k}` : null, () => api.get<{ status: string }[]>("/repayments"));
 
   if (!d) return <Shell title="درخواست"><ErrorBanner error={r.error} /></Shell>;
   const row = cat.data?.services.find((x) => x.service === d.service);
@@ -58,6 +59,7 @@ export default function RequestPage() {
   const over = !!(rials && max && BigInt(rials) > BigInt(max));
   const canEdit = d.status === "letter" && ["org_admin", "preparer", "approver"].includes(org?.my_role ?? "");
   const canSign = d.status === "letter" && ["org_admin", "approver"].includes(org?.my_role ?? "");
+  const hasLoan = !!loans.data?.some((l) => l.status === "active");
   const canResolve = ["org_admin", "approver"].includes(org?.my_role ?? "");
   const ready = !!rials && coll.length > 0 && subject.trim().length >= 3 && !over;
   const st = REQUEST_FA[d.status] ?? [d.status, "neutral"];
@@ -115,6 +117,7 @@ export default function RequestPage() {
               <div className="fix-options">
                 {d.limit_capacity && BigInt(d.limit_capacity) > 0n && <div className="fix-opt"><strong>مبلغ را به {toman(d.limit_capacity)} کاهش دهید</strong><Button size="sm" onClick={() => resolve.run("reduce")} busy={resolve.busy}>کاهش مبلغ و ادامه</Button></div>}
                 {!d.collateral_offered.includes("property") && <div className="fix-opt"><strong>وثیقه‌ی ملکی اضافه کنید</strong><span className="t-small">ظرفیت با وثیقه‌ی ملکی دوباره سنجیده می‌شود.</span><Button size="sm" variant="secondary" onClick={() => resolve.run("add_property")} busy={resolve.busy}>افزودن وثیقه‌ی ملکی</Button></div>}
+                {hasLoan && <div className="fix-opt"><strong>برای تسویه‌ی تسهیلات قبلی است؟</strong><span className="t-small">کارشناس صندوق این را بررسی می‌کند؛ اگر چنین باشد، بدهی قبلی دو بار حساب نمی‌شود و درخواست خودکار ادامه پیدا می‌کند. می‌توانید در تیکت هم بنویسید.</span></div>}
                 <div className="fix-opt"><strong>اصلاح حد اعتباری</strong><span className="t-small">از کارشناس صندوق بخواهید حد را بازبینی کند؛ پس از اصلاح، درخواست خودکار ادامه پیدا می‌کند.</span><Link className="btn btn-outline btn-sm" href="/tickets">ثبت درخواست پشتیبانی</Link></div>
                 <div className="fix-opt"><Button size="sm" variant="outline" onClick={() => resolve.run("cancel")} busy={resolve.busy}>لغو درخواست</Button></div>
               </div>

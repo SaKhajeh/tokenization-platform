@@ -193,18 +193,22 @@ export function PayoutTable({ rows, reload, link }: { rows: Payout[]; reload: ()
 function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (m: string) => void }) {
   const api = useApi();
   const { can } = useStaff();
-  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; purpose: string; stage: number | null; accounts: { id: string; iban: string; bank_name: string | null }[]; loans: { request_id: string; request_no: string; max: string; overdue: string; penalty: string }[]; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
+  const q = useQuery(`pay:${id}:${status}`, () => api.get<{ due: string; suggested: string; fixed: boolean; purpose: string; stage: number | null; accounts: { id: string; iban: string; bank_name: string | null }[]; loans: { request_id: string; request_no: string; max: string; overdue: string; penalty: string }[]; plan?: { request_id: string; request_no: string | null; amount: string } | null; payouts: Payout[] }>(`/admin/service-requests/${id}/payouts`));
   const [acc, setAcc] = useState("");
   const [amt, setAmt] = useState("");
   const [old, setOld] = useState("");
   const [part, setPart] = useState("");
   const x = q.data;
-  useEffect(() => { if (x) { setAcc((a) => a || x.accounts[0]?.id || ""); setAmt((a) => a || (BigInt(x.suggested) / 10n).toString()); } }, [x]);
+  useEffect(() => { if (x) { setAcc((a) => a || x.accounts[0]?.id || ""); setAmt((a) => a || (BigInt(x.suggested) / 10n).toString()); if (x.plan) setOld(x.plan.request_id); } }, [x]);
+  // approved to settle an older facility: that comes first from every payout (doc 10 C31)
+  const plan = x?.plan ?? null;
   const go = useAction(async (idem) => { await api.post(`/admin/service-requests/${id}/payouts`, { bank_account_id: rest > 0n ? acc : null, ...(x!.fixed ? {} : { amount: R(amt) }), ...(loan ? { settle: { request_id: old, amount: cut.toString() } } : {}) }, { idem }); q.reload(); onDone("دستور پرداخت برای تأیید مدیر مالی فرستاده شد"); });
   const gross = BigInt((x?.fixed ? x.due : R(amt)) || "0"), loan = x?.loans.find((l) => l.request_id === old);
   // up to the rial: the few rials that do not show in toman
   const cut = (() => { const v = BigInt(R(part) || "0"); if (!loan) return 0n; for (const m of [BigInt(loan.max), gross]) if (v > m && v - m < 10n) return m; return v; })(), rest = gross - cut;
-  const badCut = !!loan && (cut <= 0n || cut > BigInt(loan.max) || rest < 0n);
+  const must = plan ? (BigInt(plan.amount) < gross ? BigInt(plan.amount) : gross) : 0n;
+  useEffect(() => { if (plan) setPart(((must + 9n) / 10n).toString()); }, [plan?.request_id, must]);
+  const badCut = !!loan && (cut <= 0n || cut > BigInt(loan.max) || rest < 0n || cut < must);
   if (!x) return <ErrorBanner error={q.error} />;
   if (status !== "payout" && !x.payouts.length) return null;
   const pick = (rid: string) => { const l = x.loans.find((y) => y.request_id === rid), m = l ? (BigInt(l.max) < gross ? BigInt(l.max) : gross) : 0n; setOld(rid); setPart(l ? ((m + 9n) / 10n).toString() : ""); };
@@ -218,9 +222,10 @@ function Payouts({ id, status, onDone }: { id: string; status: string; onDone: (
             <Select label="حساب تأییدشده‌ی شرکت" value={acc} onValue={setAcc} options={x.accounts.map((a) => [a.id, `${a.iban}${a.bank_name ? ` — ${a.bank_name}` : ""}`])} />
             {x.fixed ? <TextInput label={x.stage ? "مبلغ تأییدشده‌ی کارشناس" : "مبلغ طبق قرارداد"} value={toman(x.due)} onValue={() => {}} disabled /> : <TextInput label="مبلغ (تومان)" ltr digits value={amt} onValue={setAmt} hint={`حداکثر ${toman(x.due)} طبق مصوبه و قرارداد`} error={R(amt) && BigInt(R(amt)) > BigInt(x.due) ? "بیش از مبلغ مجاز این مرحله است." : undefined} />}
           </div>
+          {plan && <Banner tone="info">این تسهیلات برای تسویه‌ی {plan.request_no} تصویب شده است؛ از این پرداخت دست‌کم {toman(must)} بابت همان بدهی است.</Banner>}
           {x.loans.length > 0 && <>
-            <Select label="تسویه‌ی بدهی قبلی شرکت از این پرداخت" value={old} onValue={pick} options={[["", "نه؛ همه به حساب شرکت"], ...x.loans.map((l) => [l.request_id, `${l.request_no} — مانده ${toman(l.max)}`] as [string, string])]} />
-            {loan && <><TextInput label="مبلغ تسویه (تومان)" ltr digits value={part} onValue={setPart} error={badCut ? "مبلغ باید حداکثر برابر مانده‌ی بدهی و مبلغ این پرداخت باشد." : undefined} />
+            <Select label="تسویه‌ی بدهی قبلی شرکت از این پرداخت" value={old} onValue={pick} options={[...(plan ? [] : [["", "نه؛ همه به حساب شرکت"] as [string, string]]), ...x.loans.filter((l) => !plan || l.request_id === plan.request_id).map((l) => [l.request_id, `${l.request_no} — مانده ${toman(l.max)}`] as [string, string])]} />
+            {loan && <><TextInput label="مبلغ تسویه (تومان)" ltr digits value={part} onValue={setPart} error={badCut ? must > 0n && cut < must ? `دست‌کم ${toman(must)} طبق مصوبه` : "مبلغ باید حداکثر برابر مانده‌ی بدهی و مبلغ این پرداخت باشد." : undefined} />
               {!badCut && <KV rows={[["بابت بدهی قبلی", toman(cut)], ["واریز به حساب شرکت", toman(rest)]]} />}</>}
           </>}
           <ErrorBanner error={go.error} />

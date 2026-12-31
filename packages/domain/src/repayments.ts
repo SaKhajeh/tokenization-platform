@@ -173,3 +173,12 @@ export function noticeFor(due: IsoDate, today: IsoDate): string | null {
   if (due >= today) { const n = daysBetween(today, due); const hit = [...REMIND_DAYS].reverse().find((d) => n <= d); return hit === undefined ? null : `in${hit}`; }
   const n = daysBetween(due, today); const hit = [...LATE_NOTICE_DAYS].reverse().find((d) => n >= d); return hit === undefined ? null : `late${hit}`;
 }
+
+/**
+ * What a facility holds of the credit limit (doc 10 C30): what the company still has to pay, never more than what it was
+ * lent (profit is not credit), and what is approved but not paid out yet. `more`: later stages may still be paid.
+ */
+export function facilityHolds(x: { approved: bigint; paidOut: bigint; remaining: bigint; more: boolean }): bigint {
+  const min = (a: bigint, b: bigint) => (a < b ? a : b), coming = x.more && x.approved > x.paidOut ? x.approved - x.paidOut : 0n;
+  return min(x.approved, coming + min(x.paidOut, x.remaining));
+}

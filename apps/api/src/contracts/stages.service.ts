@@ -188,7 +188,7 @@ export class StagesService {
       const s = await this.openStage(q, r.id);
       if (s) await this.move(q, s, "closed");
       const closed = { by: req.user!.id, at: new Date().toISOString(), reason, unpaid: (big(r.approved_amount) - paid).toString() };
-      await q.query(`update service_requests set stages_closed = $2 where id = $1`, [r.id, JSON.stringify(closed)]);
+      await q.query(`update service_requests set stages_closed = $2, settles_frees = case when settles_id is null then null else 0 end where id = $1`, [r.id, JSON.stringify(closed)]);
       r.stages_closed = closed;
       if (r.usage_id) await q.query(`update limit_usages set amount_rials = $2 where id = $1 and active and amount_rials > $2`, [r.usage_id, paid.toString()]);
       await q.query(`update framework_draws set amount = $2 where request_id = $1 and released_at is null and amount > $2`, [r.id, paid.toString()]);

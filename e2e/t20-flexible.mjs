@@ -12,11 +12,12 @@ const p = await page(b, { width: 390, height: 844 });
 await login(p, WEB, M);
 const an = await staffPage(b, AN), fm = await staffPage(b, FM), cm = await staffPage(b, CM), fmg = await staffPage(b, FMG), sa = await staffPage(b, SA), fin = await staffPage(b, FO);
 
-const facility = async (name, subject, extra) => {
+const facility = async (name, subject, extra, before = async () => {}) => {
   const id = await letter(p, M, "internal", subject, "60000000", name);
   await sendWorksheet(p, M, id, { project: subject, product: "دستگاه بسته‌بندی", site: "تهران، شهرک صنعتی", goal: "سرمایه در گردش", opPlan: "خرید در ۶ ماه", costs: { P1: { total: T(80000000), own: T(20000000) } } }, name);
   const url = `${ADMIN}/service-requests/${id}`;
   await review(an, url);
+  await before(url);
   await committee(fm, url, "60000000", name, extra);
   await buildContracts(an, url, name);
   await approveContracts(cm, url, name);
@@ -68,12 +69,21 @@ await p.getByText(/واریز بانکی/).waitFor();
 await shot(p, "211-outside-3-company");
 
 // a company with a debt asks for a new facility; its payout settles the old one and the rest goes to the bank
-const two = await facility("212-new", "تمدید سرمایه در گردش", async (x) => { await x.getByLabel("مبلغ پرداخت مرحله اول (تومان)").fill("60000000"); await x.getByLabel("مبلغ جعل (تومان)").fill("66000000"); });
+const two = await facility("212-new", "تمدید سرمایه در گردش", async (x) => { await x.getByLabel("مبلغ پرداخت مرحله اول (تومان)").fill("60000000"); await x.getByLabel("مبلغ جعل (تومان)").fill("66000000"); }, async (url) => {
+  await an.goto(url);
+  await an.getByRole("button", { name: "برای تسویه‌ی تسهیلات قبلی است" }).click();
+  await an.getByLabel("کدام تسهیلات؟").selectOption(one.id);
+  await an.getByLabel("مبلغ تسویه (تومان)").fill("50000000");
+  await an.getByRole("button", { name: "ثبت", exact: true }).click();
+  await an.getByText("آنچه از حد آزاد می‌شود").waitFor();
+  await shot(an, "212-new-marked");
+});
 await fin.goto(two.url);
-const pick = fin.getByLabel("تسویه‌ی بدهی قبلی شرکت از این پرداخت");
-await pick.waitFor();
-await fin.waitForTimeout(500);
-await pick.selectOption(one.id);
+// the payout starts from what the expert marked, and cannot leave it out
+await fin.getByText(/برای تسویه‌ی .* تصویب شده است/).waitFor();
+if ((await fin.getByLabel("تسویه‌ی بدهی قبلی شرکت از این پرداخت").inputValue()) !== one.id) throw new Error("the older facility is not chosen");
+await fin.getByLabel("مبلغ تسویه (تومان)").fill("40000000");
+await fin.getByText(/^دست‌کم .* طبق مصوبه$/).waitFor();
 await fin.getByLabel("مبلغ تسویه (تومان)").fill("50000000");
 await fin.getByText("واریز به حساب شرکت").waitFor();
 await shot(fin, "212-settle-1-prepare");
@@ -107,5 +117,32 @@ await fin.getByText(/از محل تسهیلات تازه/).first().waitFor();
 await shot(fin, "212-settle-5-fund-old");
 await p.goto(`${WEB}/notifications`);
 await p.getByText("بدهی از محل تسهیلات تازه پرداخت شد").first().waitFor();
+
+// doc 10 C31: no room beside the running facility; the expert marks the new one as settling it and it goes on
+const lim = (await api(p, "GET", "/case/limit")).limit, room = (BigInt(lim.ceilings.facility.cheque) - BigInt(lim.facility_used)) / 10n;
+const three = await letter(p, M, "internal", "تسویه و ادامه‌ی سرمایه در گردش", String(room + 20000000n), "213-short");
+await p.getByText("برای تسویه‌ی تسهیلات قبلی است؟").waitFor();
+await shot(p, "213-short-company");
+await an.goto(`${ADMIN}/`);
+await an.locator("[data-tour=tasks] a", { hasText: "آیا برای تسویه‌ی تسهیلات قبلی است؟" }).first().click();
+await an.getByRole("button", { name: "برای تسویه‌ی تسهیلات قبلی است" }).click();
+await an.getByLabel("کدام تسهیلات؟").selectOption(two.id);
+await an.getByLabel("مبلغ تسویه (تومان)").fill("30000000");
+await shot(an, "213-short-expert");
+await an.getByRole("button", { name: "ثبت", exact: true }).click();
+await an.getByText("آنچه از حد آزاد می‌شود").waitFor();
+await shot(an, "213-short-marked");
+await p.goto(`${WEB}/services/requests/${three}`);
+await p.getByText(/این تسهیلات برای تسویه‌ی/).waitFor();
+await shot(p, "213-short-goes-on");
+await p.goto(`${WEB}/limit`);
+await p.getByText(/کم‌کم آزاد می‌شود/).waitFor();
+await shot(p, "213-limit-page");
+await p.goto(`${WEB}/services/requests/${three}`); // the scripts after this one ask for the same service
+await p.getByRole("button", { name: /انصراف از این درخواست/ }).click();
+await p.getByLabel("دلیل").fill("نمونه‌ی آزمایشی");
+await p.getByRole("button", { name: "انصراف می‌دهم" }).evaluate((e) => e.scrollIntoView({ block: "center" }));
+await stepUp(p, M, () => p.getByRole("button", { name: "انصراف می‌دهم" }).click());
+await p.getByText("این درخواست پایان یافت").waitFor();
 await b.close();
 console.log("T20 OK: own instalments, a payment outside the wallet, a new facility settling the old debt");

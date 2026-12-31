@@ -10,7 +10,7 @@
  * multiple-use contract are freed and the collateral goes back.
  */
 import { Inject, Injectable, Logger } from "@nestjs/common";
-import { CHEQUE, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, contractSchedule, daysBetween, scheduleFrom, builtinRules, seriousMonths, type ContractRules, lateRule, loanState, numberWords, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
+import { CHEQUE, facilityHolds, LOAN_ACTION, OUTSIDE_PAYMENT, type OutsideStatus, type OutsideWay, callable, contractSchedule, daysBetween, scheduleFrom, builtinRules, seriousMonths, type ContractRules, lateRule, loanState, numberWords, noticeFor, owedInstalments, seriouslyLate, transition, type ChequeStatus, type Instalment, type LoanActionKind, type LoanActionStatus, type LoanEvent, type LoanState } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
@@ -56,6 +56,7 @@ const E = {
   doc: () => new ApiError(422, "DOCUMENT_INVALID", "Upload the payment's document first", "سند پرداخت را بارگذاری کنید."),
   mime: () => new ApiError(422, "MIME_NOT_ALLOWED", "File type not allowed", "این نوع فایل پذیرفته نمی‌شود."),
   upload: () => new ApiError(422, "UPLOAD_INCOMPLETE", "The file was not uploaded completely", "فایل کامل بارگذاری نشد."),
+  planned: () => new ApiError(409, "ALREADY_PLANNED", "Another open request settles this debt", "درخواست باز دیگری برای تسویه‌ی همین بدهی علامت خورده است."),
   reserved: () => new ApiError(409, "PAYOUT_SETTLES_THIS", "A payout under way settles this debt", "یک دستور پرداخت در جریان، بخشی از این بدهی را تسویه می‌کند؛ پس از انجام یا لغو آن ادامه دهید."),
   unpaid: () => new ApiError(409, "LOAN_NOT_SETTLED", "The facility is not settled", "تا بدهی تسویه نشده، وثیقه بازگردانده نمی‌شود."),
 };
@@ -108,6 +109,7 @@ export class RepaymentsService {
       [s.application_id, s.applicant_org_id, c.id, JSON.stringify(rows), late.kind, late.rate, (await this.contracts.typeOf(q, c)).rules.late_payment === "pro_rata"]);
     if (rows.length) await this.notifications.notify(q, { to: { orgId: s.applicant_org_id, orgRoles: ["org_admin", "approver"] }, event: "loan.opened", params: { link: `/applications/${s.application_id}`, no: c.application_no, n: rows.length, amount: rows[0].amount, date: rows[0].due }, dedupeKey: `loan_opened:${s.application_id}` });
     else await staffTask(q, { title: `ثبت جدول بازپرداخت ${c.application_no}`, linkedType: "application", linkedId: s.application_id, role: "credit_manager", key: "repay.schedule", dueInHours: 72 });
+    await this.holdNow(q, s.application_id);
   }
   /** What the companies financed by crowdfunding still have to pay, not counting what is overdue. */
   async expected(q: Queryable): Promise<Map<string, { due: string; amount: bigint }[]>> {
@@ -200,6 +202,7 @@ export class RepaymentsService {
       await this.notifications.done(q, x.request.org_id, `repay:${requestId}`);
       await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key in ('repay.overdue','repay.serious') and status in ('open','in_progress')`, [requestId, by]);
     }
+    if (x.loan.status === "active") await this.hold(q, x);
     if (x.loan.status !== "active" || !x.rows.length || x.state.outstanding > 0n || x.request.status !== "completed") return x;
     await q.query(`update facility_loans set status = 'settled', settled_at = now() where request_id = $1`, [requestId]);
     await q.query(`update loan_actions set status = 'cancelled' where request_id = $1 and status in ('proposed','offered')`, [requestId]);
@@ -211,6 +214,43 @@ export class RepaymentsService {
     await this.audit.append(q, { actorType: "system", orgId: x.request.org_id, action: "loan.settled", entityType: "service_request", entityId: requestId });
     return this.load(q, requestId);
   }
+  // ------------------------------------------------------------------ the credit limit follows the debt (doc 10 C30–C31)
+  private async usage(q: Queryable, x: Loaded) {
+    return (await q.query(`select id, org_id, amount_rials, repaid_rials from limit_usages where source_id = $1 and active and source_type in ('service_request','application') limit 1`, [x.request.id])).rows[0];
+  }
+  private async hold(q: Queryable, x: Loaded) {
+    const u = await this.usage(q, x);
+    if (u) await q.query(`update limit_usages set repaid_rials = $2 where id = $1 and repaid_rials <> $2`, [u.id, (big(u.amount_rials) - this.holds(x, big(u.amount_rials))).toString()]);
+  }
+  private holds(x: Loaded, approved: bigint, remaining = x.state.remaining) {
+    return x.rows.length ? facilityHolds({ approved, paidOut: x.paidOut, remaining, more: !x.loan.application_id }) : approved;
+  }
+  /** After a payout: more was lent, or the raised amount is less than the approved one. */
+  async holdNow(q: Queryable, requestId: string) {
+    if ((await q.query(`select 1 from facility_loans where request_id = $1 and status = 'active'`, [requestId])).rows[0]) await this.hold(q, await this.load(q, requestId));
+  }
+  /** Settling `amount` of an older debt from the new facility `r`: what may be settled, and what that frees of the limit. */
+  async planSettle(q: Queryable, r: any, oldId: string, amount: bigint) {
+    if (oldId === r.id) throw Errors.notFound("Loan");
+    const x = await this.load(q, oldId, { orgId: r.org_id }), max = x.state.outstanding - x.reserved;
+    if (x.loan.status !== "active" || !x.rows.length) throw err.state("Settling the debt", x.loan.status);
+    if ((await q.query(`select 1 from service_requests where settles_id = $1 and id <> $2 and status not in ('completed','rejected','cancelled')`, [oldId, r.id])).rows[0]) throw E.planned();
+    const settle = amount < max ? amount : max, u = await this.usage(q, x);
+    if (settle <= 0n) return { amount: 0n, frees: 0n, request_no: x.request.request_no as string | null };
+    if (!u || u.org_id !== r.org_id) return { amount: settle, frees: 0n, request_no: x.request.request_no as string | null };
+    const today = tehranToday(), before = x.replay(x.reserved > 0n ? [{ on: today, amount: x.reserved }] : []), after = x.replay([{ on: today, amount: x.reserved + settle }]);
+    return { amount: settle, frees: this.holds(x, big(u.amount_rials), before.remaining) - this.holds(x, big(u.amount_rials), after.remaining), request_no: x.request.request_no as string | null };
+  }
+  /** What the payouts of a request marked so must still settle; null when nothing (more) was planned. */
+  async planLeft(q: Queryable, r: any): Promise<{ request_id: string; request_no: string | null; amount: bigint } | null> {
+    if (!r.settles_id) return null;
+    const x = await this.load(q, r.settles_id);
+    const done = big((await q.query(`select coalesce(sum(settle_amount), 0)::text as s from service_payouts where request_id = $1 and settle_request_id = $2 and status in ('completed','sent','approved','prepared')`, [r.id, r.settles_id])).rows[0].s);
+    const left = big(r.settles_amount) - done, max = x.loan.status === "active" ? x.state.outstanding - x.reserved : 0n;
+    const amount = left < max ? left : max;
+    return amount > 0n ? { request_id: r.settles_id, request_no: x.request.request_no, amount } : null;
+  }
+
   /** What the request held of the credit limit and of the multiple-use contract is free again. */
   private async free(q: Queryable, r: any, reason: string) {
     if (r.usage_id) await q.query(`update limit_usages set active = false, released_at = now(), release_reason = $2 where id = $1 and active`, [r.usage_id, reason]);
@@ -396,11 +436,13 @@ export class RepaymentsService {
   }
   /** The payout is done: its share is the old debt's repayment today. */
   async settleFrom(q: Queryable, p: any, fromNo: string | null) {
-    const x = await this.load(q, p.settle_request_id, { lock: true }), r = x.request;
+    const x = await this.load(q, p.settle_request_id, { lock: true }), r = x.request, held = async () => { const u = await this.usage(q, x); return u ? big(u.amount_rials) - big(u.repaid_rials) : 0n; }, before = await held();
     await q.query(`insert into facility_repayments (id, org_id, request_id, amount, method, paid_on, payout_id, recorded_by) values ($1,$2,$3,$4,'facility',$5,$6,$7)`, [uuidv7(), r.org_id, r.id, String(p.settle_amount), tehranToday(), p.id, p.prepared_by]);
     await this.notifications.notify(q, { to: { orgId: r.org_id, orgRoles: ["org_admin", "approver"] }, event: "repayment.refinanced", params: { link: pageOf(r), no: r.request_no ?? "", id: r.id, amount: String(p.settle_amount), from: fromNo ?? "" }, dedupeKey: `repay_refinanced:${p.id}` });
     await this.audit.append(q, { actorType: "system", orgId: r.org_id, action: "loan.refinanced", entityType: "service_request", entityId: r.id, after: { amount: String(p.settle_amount), from: p.request_id } });
     await this.after(q, r.id, p.approved_by);
+    // the older facility gave this much back: the new one now counts for itself (C31)
+    await q.query(`update service_requests set settles_frees = greatest(settles_frees - $3, 0) where id = $1 and settles_id = $2`, [p.request_id, r.id, (before - (await held())).toString()]);
   }
 
   // ------------------------------------------------------------------ problem loans (doc 10 C17)
@@ -591,6 +633,7 @@ export class RepaymentsService {
       if (!open.due) await q.query(`update tasks set status = 'done', completed_by = $2, completed_at = now(), updated_at = now() where linked_id = $1 and workflow_key = 'repay.collect' and status in ('open','in_progress')`, [r.id, req.user!.id]);
       if (!open.bounced) await this.closeTasks(q, r.id, ["repay.serious"], req.user!.id);
       if (!open.n) await this.free(q, r, "purchased cheques collected");
+      else await q.query(`update limit_usages set repaid_rials = least(amount_rials, (select coalesce(sum(amount), 0) from debt_cheques where request_id = $2 and status = 'collected')) where id = $1 and active`, [r.usage_id, r.id]);
       await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: `debt.cheque_${input.outcome}`, entityType: "debt_cheque", entityId: chequeId, after: { on, reason } });
       return { id: chequeId, status: input.outcome, outcome_on: on };
     });

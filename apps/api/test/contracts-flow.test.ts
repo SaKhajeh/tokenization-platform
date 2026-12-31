@@ -71,8 +71,8 @@ async function company(n: number) {
 }
 
 /** Through the review to the committee (the worksheet's own tests cover each stage). */
-async function toCommittee(a: any, service: string, amount: string, w: (doc: string) => object) {
-  const r = await signedLetter(t, a.admin, a.org, service, amount);
+async function toCommittee(a: any, service: string, amount: string, w: (doc: string) => object, letterId?: string) {
+  const r = letterId ? { id: letterId, status: await status(letterId) } : await signedLetter(t, a.admin, a.org, service, amount);
   expect(r.status).toBe("worksheet");
   const doc = await uploadDoc(t, a.prep, a.orgId);
   const saved = (await t.http.put(`${V}/service-requests/${r.id}/worksheet`).set(a.prep.auth).set(a.org).send({ worksheet: w(doc) }).expect(200)).body;
@@ -1232,5 +1232,80 @@ describe("one facility ceiling for everything lent (doc 10 C29)", () => {
     const id = await toCommittee(a, "guarantee", B(1), (doc) => guaranteeWs(doc));
     await t.http.post(`${V}/admin/orgs/${a.orgId}/limit-usages`).set(an.auth).send({ source_type: "existing_guarantee", description: "ضمانت‌نامه‌ی پیشین", amount: B(100), ra: 0.9, re: 0.9 }).expect((r: any) => expect(r.status).toBeLessThan(300));
     expect((await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(1), contract: { template: "gs", values: { "نرخ وجه التزام روزانه": "2" } } })).body.error.code).toBe("LIMIT_NO_LONGER_FITS");
+  });
+});
+
+describe("the limit follows the debt; a new facility may settle an old one (doc 10 C30–C31)", () => {
+  it("repayment frees the ceiling, and a facility marked as settling does not count the old debt twice", async () => {
+    const a = await company(987);
+    t.cobank.limits.dailyRemaining = 100n * B1;
+    await t.db.query(`update credit_limits set ra = 0.9, re = 0.9, ceilings = jsonb_set(ceilings, '{facility,cheque}', to_jsonb($2::text)) where org_id = $1`, [a.orgId, B(3)]); // the project's Ra × Re are the company's own
+    const limit = async () => (await t.http.get(`${V}/case/limit`).set(a.admin.auth).set(a.org).expect(200)).body.limit;
+    const lend = async (id: string, owed: bigint) => {
+      const v = (await contractInput(t, fm, id, B(2), {}, "ij")).values;
+      await sp(fm, id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: { template: "ij", values: { ...v, "مبلغ جعل (عدد)": owed.toString(), "تعداد": "2", "مبلغ پرداخت مرحله اول": B(2) }, collateral: [{ kind: "cheque", amount: B(2) }] } }).expect(200);
+    };
+    const pay = (id: string, body: object) => sp(fin, id, "payouts", body);
+    const finish = async (pid: string) => { await otp(fmg, null, "POST", `${V}/admin/service-payouts/${pid}/approve`); await otp(fin, null, "POST", `${V}/admin/service-payouts/${pid}/send`); await settle(pid); };
+    const repay = (id: string, amount: bigint) => otp(a.admin, a.org, "POST", `${V}/service-requests/${id}/repayments`, { amount: amount.toString() });
+
+    // ---- the first facility: 2 billion lent, 2.2 to be paid back
+    const old = await toCommittee(a, "internal", B(2), internalWs);
+    const profit = B1 / 5n;
+    await lend(old, 2n * B1 + profit);
+    await throughSigning(a, old);
+    expect((await limit()).facility_used).toBe(B(2));
+    await finish((await pay(old, { bank_account_id: a.acct.id, amount: B(2) }).expect(201)).body.id);
+    expect((await limit()).facility_used).toBe(B(2));
+    await deposit(a, a.acct.iban, 3n * B1);
+    const room = BigInt((await limit()).available);
+    await repay(old, profit);
+    expect((await limit()).facility_used).toBe(B(2)); // the profit is not credit
+    await repay(old, B1 / 2n);
+    expect((await limit()).facility_used).toBe((3n * B1 / 2n).toString());
+    expect(BigInt((await limit()).available)).toBeGreaterThan(room); // the overall limit too
+    const usage = (await t.db.query(`select amount_rials::text as a, active from limit_usages where source_id = $1`, [old])).rows[0];
+    expect(usage).toEqual({ a: B(2), active: true }); // what was approved stays on record
+
+    // ---- the second does not fit beside it: the expert is asked whether it settles the first
+    const n = await signedLetter(t, a.admin, a.org, "internal", B(2));
+    expect(n).toMatchObject({ status: "limit_short", limit_capacity: (3n * B1 / 2n).toString() });
+    const asked = async () => (await t.db.query(`select status from tasks where linked_id = $1 and workflow_key = 'request.settles'`, [n.id])).rows.map((x: any) => x.status);
+    expect(await asked()).toEqual(["open"]);
+    const staff = async () => (await t.http.get(`${V}/admin/service-requests/${n.id}`).set(an.auth).expect(200)).body.settles;
+    expect(await staff()).toMatchObject({ plan: null, options: [{ request_id: old, max: (3n * B1 / 2n).toString() }] });
+    const mark = (request_id: string | null, amount?: string, s = an, id = n.id) => sp(s, id, "settles", { request_id, amount });
+    expect((await mark(old, B(1), fin)).status).toBe(403);
+    expect((await mark(old)).status).toBe(400);
+    const b = await company(988);
+    const other = await signedLetter(t, b.admin, b.org, "internal", B(1));
+    expect((await mark(old, B(1), an, other.id)).status).toBe(404); // another company's debt
+    // too little is settled: it still does not fit, and the reply says how much would
+    expect((await mark(old, (B1 / 10n).toString()).expect(200)).body).toMatchObject({ status: "limit_short", fits: false, capacity: (16n * B1 / 10n).toString() });
+    expect((await mark(old, B(1)).expect(200)).body).toMatchObject({ status: "worksheet", fits: true });
+    expect(await asked()).toEqual(["done"]);
+    expect((await t.http.get(`${V}/service-requests/${n.id}/worksheet`).set(a.admin.auth).set(a.org).expect(200)).body.settles).toEqual({ request_id: old, request_no: expect.any(String), amount: B(1) });
+    // the same debt is not promised twice
+    const third = await signedLetter(t, a.admin, a.org, "debt", B(1), ["cheque"]);
+    expect((await mark(old, B(1), an, third.id)).body.error.code).toBe("WRONG_STATE"); // a debt purchase settles nothing
+
+    await toCommittee(a, "internal", B(2), internalWs, n.id);
+    await mark(null).then((r: any) => expect(r.status).toBe(200));
+    expect((await sp(fm, n.id, "committee", { decision: "approve", meeting_on: tehran(), approved_amount: B(2), contract: await contractInput(t, fm, n.id, B(2), {}, "ij") })).body.error.code).toBe("LIMIT_NO_LONGER_FITS");
+    await mark(old, B(1)).then((r: any) => expect(r.status).toBe(200));
+    await lend(n.id, 2n * B1);
+    expect((await mark(null)).body.error.code).toBe("WRONG_STATE"); // decided on that footing
+    expect((await limit()).facility_used).toBe((5n * B1 / 2n).toString()); // 1.5 + 2 − 1, before the old debt is settled …
+    await throughSigning(a, n.id);
+
+    // ---- the promise comes before any money to the company
+    expect((await t.http.get(`${V}/admin/service-requests/${n.id}/payouts`).set(fin.auth).expect(200)).body.plan).toMatchObject({ request_id: old, amount: B(1) });
+    expect((await pay(n.id, { bank_account_id: a.acct.id, amount: B(2) })).body.error).toMatchObject({ code: "SETTLE_PLANNED", details: { amount: B(1) } });
+    expect((await pay(n.id, { bank_account_id: a.acct.id, amount: B(2), settle: { request_id: old, amount: (B1 / 2n).toString() } })).body.error.code).toBe("SETTLE_PLANNED");
+    await finish((await pay(n.id, { bank_account_id: a.acct.id, amount: B(2), settle: { request_id: old, amount: B(1) } }).expect(201)).body.id);
+    expect((await limit()).facility_used).toBe((5n * B1 / 2n).toString()); // … and after it: 0.5 + 2
+    // the rest of the old debt is paid: only the new one is left
+    await repay(old, B1 / 2n);
+    expect((await limit()).facility_used).toBe(B(2));
   });
 });

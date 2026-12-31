@@ -486,25 +486,43 @@ export class LimitsService {
   }
 
   /** The company's active facilities, crowdfunding included, in rials. */
-  private async facilityUsed(q: Queryable, orgId: string): Promise<string> {
-    return (await q.query(`select coalesce(sum(u.amount_rials), 0)::text as s from limit_usages u left join service_requests r on u.source_type = 'service_request' and r.id = u.source_id
-      where u.org_id = $1 and u.active and (u.source_type in ('existing_facility','application') or r.service <> 'guarantee')`, [orgId])).rows[0].s;
+  private facilityUsed(rows: any[]): bigint {
+    return rows.filter((u) => u.active && (["existing_facility", "application"].includes(u.source_type) || (u.req_service && u.req_service !== "guarantee"))).reduce((s, u) => s + u.held, 0n);
+  }
+  /**
+   * The company's usages with what each holds now: the approved amount less what was repaid (C30). A facility that will
+   * settle an older one does not count the part that the older one still holds and will give up (C31).
+   */
+  private async usageRows(q: Queryable, orgId: string): Promise<any[]> {
+    const rows = (await q.query(
+      `select u.*, r.service as req_service, case when r.usage_id = u.id then r.settles_id end as settles_id, coalesce(r.settles_frees, 0)::text as settles_frees
+         from limit_usages u left join service_requests r on u.source_type = 'service_request' and r.id = u.source_id where u.org_id = $1 order by u.created_at`, [orgId])).rows;
+    const net = (u: any) => { const v = BigInt(u.amount_rials) - BigInt(u.repaid_rials); return v > 0n ? v : 0n; };
+    return rows.map((u: any) => ({ ...u, held: u.active ? net(u) - this.covered(BigInt(u.settles_frees), rows.filter((o: any) => o.active && u.settles_id && o.source_id === u.settles_id).reduce((s: bigint, o: any) => s + net(o), 0n)) : 0n }))
+      .map((u: any) => (u.held < 0n ? { ...u, held: 0n } : u));
+  }
+  private covered(frees: bigint, oldHolds: bigint) { return frees < oldHolds ? frees : oldHolds; }
+  /** What a request that settles an older facility may ask for beyond what is left (C31); 0 for any other request. */
+  async settleCredit(q: Queryable, r: any): Promise<bigint> {
+    if (!r.settles_id || !r.settles_frees) return 0n;
+    const old = (await q.query(`select coalesce(sum(greatest(amount_rials - repaid_rials, 0)), 0)::text as s from limit_usages where org_id = $1 and source_id = $2 and active`, [r.org_id, r.settles_id])).rows[0].s;
+    return this.covered(BigInt(r.settles_frees), BigInt(old));
   }
 
   /** Norm usage, in rials. The ledger runs in million rials (as the method does) and is converted back. */
   async limitStatus(q: Queryable, orgId: string, staff: boolean) {
     const l = await this.activeLimit(q, orgId);
     if (!l) return null;
-    const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [orgId])).rows;
+    const usages = await this.usageRows(q, orgId);
     const m = (r: string | bigint) => Number(BigInt(r)) / 1e6;
-    const ledger = usageLedger(m(l.norm_ceiling_rials) * collateralFactor(l), usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active })));
+    const ledger = usageLedger(m(l.norm_ceiling_rials) * collateralFactor(l), usages.map((u: any) => ({ id: u.id, amount: m(u.held), ra: Number(u.ra), re: Number(u.re), active: u.active })));
     const ra = Number(l.ra), re = Number(l.re);
     const available = Math.max(ledger.remaining, 0) * ra * re;
-    const used = usages.filter((u: any) => u.active).reduce((s: bigint, u: any) => s + BigInt(u.amount_rials), 0n);
+    const used = usages.filter((u: any) => u.active).reduce((s: bigint, u: any) => s + u.held, 0n);
     return {
       id: l.id, limit: String(l.limit_rials), valid_from: isoFromUtcDate(l.valid_from), valid_to: isoFromUtcDate(l.valid_to),
       used: used.toString(), available: toRials(available).toString(),
-      facility_used: await this.facilityUsed(q, orgId), ceilings: l.ceilings, collateral: l.collateral ?? "cheque", adjusted: !!l.adjusted_from,
+      facility_used: this.facilityUsed(usages).toString(), ceilings: l.ceilings, collateral: l.collateral ?? "cheque", adjusted: !!l.adjusted_from,
       ...(staff ? {
         norm_ceiling: String(l.norm_ceiling_rials), remaining_norm: toRials(ledger.remaining).toString(), ra, re, adjustment: l.adjustment ?? null,
         usages: ledger.rows.map((r, i) => ({ ...publicUsage(usages[i]), deduction: toRials(r.deduction).toString(), remaining_after: toRials(r.remainingAfter).toString() })),
@@ -577,7 +595,8 @@ export class LimitsService {
       await q.query(`select 1 from credit_limits where org_id = $1 and status = 'active' for update`, [a.applicant_org_id]);
       const l = await this.activeLimit(q, a.applicant_org_id);
       if (!l) throw err.noLimit();
-      const usages = (await q.query(`select * from limit_usages where org_id = $1 order by created_at`, [a.applicant_org_id])).rows;
+      const usages = await this.usageRows(q, a.applicant_org_id);
+      const credit = BigInt(a.credit ?? 0); // the older facility this one settles (C31)
       const m = (r: string | bigint) => Number(BigInt(r)) / 1e6;
       const amount = BigInt(a.requested_amount);
       // The request states the service and the collateral (D-C40). Guarantee: the company's remaining guarantee norm,
@@ -586,7 +605,7 @@ export class LimitsService {
       const service: "guarantee" | "facility" = a.service_type ?? "facility";
       const coll: string = a.collateral ?? "cheque";
       const g = l.ceilings?.guarantee ?? {}, f = l.ceilings?.facility ?? {};
-      const usageRows = usages.map((u: any) => ({ id: u.id, amount: m(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active }));
+      const usageRows = usages.map((u: any) => ({ id: u.id, amount: m(u.held), ra: Number(u.ra), re: Number(u.re), active: u.active }));
       const gFactor = Number(g.cheque) > 0 ? Number(g[coll] ?? g.cheque) / Number(g.cheque) : 1;
       const chk = service === "guarantee"
         ? limitCheck(m(l.norm_ceiling_rials) * gFactor, usageRows, { ra: ra, re: re, amount: m(amount) })
@@ -594,7 +613,7 @@ export class LimitsService {
             const caseRaRe = Number(l.ra) * Number(l.re);
             const norm = caseRaRe > 0 ? m(String(f[coll] ?? 0)) / caseRaRe : 0;
             // every facility already lent (or approved) to the company comes off (doc 10 C29)
-            const projectCeiling = Math.max(norm * ra * re - m(await this.facilityUsed(q, a.applicant_org_id)), 0);
+            const projectCeiling = Math.max(norm * ra * re - m(this.facilityUsed(usages) - credit), 0);
             const amt = m(amount);
             return { remainingNorm: norm, projectCeiling, fits: amt <= projectCeiling + 1e-9, shortfall: Math.max(amt - projectCeiling, 0) };
           })();
@@ -705,7 +724,7 @@ function tariffView(t: any) {
   };
 }
 
-const publicUsage = (u: any) => ({ id: u.id, source_type: u.source_type, source_id: u.source_id, description: u.description, amount: String(u.amount_rials), ra: Number(u.ra), re: Number(u.re), active: u.active, released_at: u.released_at });
+const publicUsage = (u: any) => ({ id: u.id, source_type: u.source_type, source_id: u.source_id, description: u.description, amount: String(u.amount_rials), held: u.held === undefined ? undefined : String(u.held), ra: Number(u.ra), re: Number(u.re), active: u.active, released_at: u.released_at });
 
 /** The scoring result for the fund panel (S-18, S-19), amounts converted to rials. */
 function summarise(r: any): any {

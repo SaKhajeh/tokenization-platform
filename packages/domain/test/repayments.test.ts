@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planDates, planInterval, planNumbers, planProblem, profitFirst, callable, builtinRules, textChanges, slotFor, slotAccepts, committeeFields, contractDebt, contractSchedule, scheduleFrom, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
+import { facilityHolds, planDates, planInterval, planNumbers, planProblem, profitFirst, callable, builtinRules, textChanges, slotFor, slotAccepts, committeeFields, contractDebt, contractSchedule, scheduleFrom, lateRule, loanState, noticeFor, owedInstalments, resolveFields, seriouslyLate, splitEqual, jalaliToIso, isoToJalali } from "../src/index.js";
 
 const rows = [{ due: "2026-01-01", amount: 1000n }, { due: "2026-02-01", amount: 1000n }, { due: "2026-03-01", amount: 1000n }];
 const late = { kind: "daily" as const, rate: "1" }; // one per thousand a day
@@ -167,5 +167,18 @@ describe("a company financed by crowdfunding (doc 10 C26)", () => {
   it("without a table: equal instalments; without a count: none, and staff enter them", () => {
     expect(scheduleFrom("2027-03-21", c, null, 10_000n).map((x) => x.amount)).toEqual([4250n, 4250n, 4250n, 4250n]);
     expect(scheduleFrom("2027-03-21", { ...c, "تعداد اقساط": "" }, null, 10_000n)).toEqual([]);
+  });
+});
+
+describe("what a facility holds of the credit limit (doc 10 C30)", () => {
+  const h = (approved: bigint, paidOut: bigint, remaining: bigint, more = true) => facilityHolds({ approved, paidOut, remaining, more });
+  it("falls with the debt; the profit is paid before it frees anything", () => {
+    expect([h(100n, 100n, 120n), h(100n, 100n, 100n), h(100n, 100n, 40n), h(100n, 100n, 0n)]).toEqual([100n, 100n, 40n, 0n]);
+  });
+  it("counts what is approved and still to be paid out in stages", () => {
+    expect([h(100n, 60n, 72n), h(100n, 60n, 30n), h(100n, 0n, 0n)]).toEqual([100n, 70n, 100n]);
+  });
+  it("crowdfunding holds what was raised, not what was hoped for", () => {
+    expect(h(100n, 80n, 96n, false)).toBe(80n);
   });
 });

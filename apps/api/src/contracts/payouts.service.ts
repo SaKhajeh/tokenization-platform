@@ -37,6 +37,7 @@ const bankCode = (iban: string) => iban.slice(4, 7);
 const E = {
   account: () => new ApiError(422, "ACCOUNT_INVALID", "Choose a verified account of the company", "یکی از حساب‌های تأییدشده‌ی شرکت را انتخاب کنید."),
   amount: (max: bigint) => new ApiError(422, "AMOUNT_INVALID", "The amount must be positive and within what is due", "مبلغ باید مثبت و حداکثر برابر مبلغ قابل پرداخت باشد.", { max: max.toString() }),
+  plan: (amount: bigint, no: string) => new ApiError(422, "SETTLE_PLANNED", "This facility was approved to settle an older one first", `این تسهیلات برای تسویه‌ی ${no} تصویب شده است؛ از این پرداخت ابتدا باید همان بدهی تسویه شود.`, { amount: amount.toString() }),
   settle: (max: bigint) => new ApiError(422, "SETTLE_INVALID", "More than this payout", "مبلغ تسویه نمی‌تواند از مبلغ این پرداخت بیشتر باشد.", { max: max.toString() }),
   self: () => new ApiError(403, "SELF_APPROVAL", "The preparer cannot approve", "تهیه‌کننده‌ی دستور پرداخت نمی‌تواند آن را تأیید کند."),
   fund: () => new ApiError(409, "FUND_BALANCE", "The fund's wallet does not hold enough", "موجودی کیف پول صندوق کافی نیست."),
@@ -108,8 +109,9 @@ export class PayoutsService {
     const rows = (await this.db.query(`select p.*, s.request_no as settle_no from service_payouts p left join service_requests s on s.id = p.settle_request_id where p.request_id = $1 order by p.created_at desc`, [requestId])).rows;
     const d = await this.due(this.db, r);
     const accounts = (await this.db.query(`select id, iban, bank_name from bank_accounts where org_id = $1 and status = 'verified' order by created_at`, [r.org_id])).rows;
-    return { due: d.max.toString(), suggested: d.suggested.toString(), accounts, fixed: d.fixed, purpose: d.purpose, stage: d.stage?.seq ?? null, loans: r.status === "payout" ? await this.repayments.settleable(this.db, r.org_id, r.id) : [], payouts: rows.map((p: any) => this.view(p)) };
+    return { due: d.max.toString(), suggested: d.suggested.toString(), accounts, fixed: d.fixed, purpose: d.purpose, stage: d.stage?.seq ?? null, loans: r.status === "payout" ? await this.repayments.settleable(this.db, r.org_id, r.id) : [], plan: await this.plan(r), payouts: rows.map((p: any) => this.view(p)) };
   }
+  private async plan(r: any) { const x = r.status === "payout" ? await this.repayments.planLeft(this.db, r) : null; return x && { ...x, amount: x.amount.toString() }; }
   async queue(status?: string) {
     const rows = (await this.db.query(
       `select p.*, r.request_no, o.legal_name, s.request_no as settle_no from service_payouts p left join service_requests s on s.id = p.settle_request_id join service_requests r on r.id = p.request_id join orgs o on o.id = p.org_id
@@ -127,6 +129,9 @@ export class PayoutsService {
       if (amount <= 0n || amount > d.max) throw E.amount(d.max);
       const settle = input.settle ? big(input.settle.amount) : 0n;
       if (settle > amount) throw E.settle(amount);
+      // the limit was given on the promise that this facility settles the older one: that comes before any money to the company (C31)
+      const plan = await this.repayments.planLeft(q, r), must = plan ? (plan.amount < amount ? plan.amount : amount) : 0n;
+      if (plan && (input.settle?.request_id !== plan.request_id || settle < must)) throw E.plan(must, plan.request_no ?? "");
       if (input.settle) { if (input.settle.request_id === r.id) throw Errors.notFound("Loan"); await this.repayments.checkSettle(q, r.org_id, input.settle.request_id, settle); }
       const acct = settle === amount ? null : (await q.query(`select * from bank_accounts where id = $1 and org_id = $2 and status = 'verified'`, [input.bank_account_id ?? null, r.org_id])).rows[0];
       if (!acct && settle < amount) throw E.account();
@@ -239,6 +244,7 @@ export class PayoutsService {
         await q.query(`update payment_stages set status = 'paid' where id = $1`, [s.id]);
       }
       await this.repayments.open(q, r);
+      await this.repayments.holdNow(q, r.id);
       const paid = big((await q.query(`select coalesce(sum(amount), 0)::text as s from service_payouts where request_id = $1 and status = 'completed'`, [r.id])).rows[0].s);
       const left = p.purpose === "debt_price" ? 0n : big(r.approved_amount) - paid;
       await this.contracts.move(q, r, left > 0n ? "stages" : "completed", null, `paid ${p.amount}${track ? ` (${track})` : ""}`);

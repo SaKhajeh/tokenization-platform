@@ -11,6 +11,7 @@ import { WorksheetView } from "@/components/WorksheetView";
 import { CommitteeContract, type CommitteeContractValue } from "@/components/CommitteeContract";
 import { ContractDesk } from "@/components/ContractDesk";
 import { EndRequest } from "@/components/EndRequest";
+import { SettlesOld, type Settles } from "@/components/SettlesOld";
 import { DebtDesk } from "@/components/DebtDesk";
 import { useStaff } from "@/lib/me";
 import { REQUEST_FA, SERVICE_FA, STAGE_CAP, type FacilityRoute, type ServiceKind } from "@/lib/services";
@@ -24,6 +25,7 @@ interface Detail {
   last_case_visit: { visit_date: string; findings: string | null } | null; visit_reuse_months: number; seller_facility_ceiling: string | null;
   events: { from_status: string | null; to_status: string; at: string }[]; files: Record<string, { filename: string; mime: string }>;
   vp: { letter_no: string; mode: "limit" | "specified" } | null;
+  settles?: Settles;
 }
 const OFFERED_FA: Record<string, string> = { cheque: "چک", promissory: "سفته", property: "ملک", bank_guarantee: "ضمانت‌نامه‌ی بانکی", securities: "اوراق بهادار" };
 const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "stage_approval", "deposit", "issue", "completed"];
@@ -211,6 +213,7 @@ export default function ServiceRequest() {
           </Card>
         </div>
         {d.service === "debt" && <DebtDesk id={d.id} status={d.status} onDone={(m) => { q.reload(); setToast(m); }} />}
+        <SettlesOld id={d.id} status={d.status} service={d.service} amount={d.amount !== "0" ? d.amount : d.letter_amount ?? "0"} x={d.settles} onDone={(m) => { q.reload(); setToast(m); }} />
         {action}
         {TAIL.includes(d.status) && !(d.status === "completed" && !rv.committee) && <ContractDesk id={d.id} status={d.status} service={d.service} onDone={(m) => { q.reload(); setToast(m); }} />}
         <EndRequest id={d.id} status={d.status} onDone={(m) => { q.reload(); setToast(m); }} />

@@ -17,7 +17,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import {
   SR_PART, BUYER_FA, DEFAULT_SERVICE_RULES, PREDEFENSE, SERVICE_REQUEST, TWO_PARTY, capCheck, isoFromUtcDate, toRials, transition, worksheetAmount, worksheetDocIds, worksheetMissing,
-  type BuyerState, type FacilityRoute, type ServiceKind, type ServiceRequestStatus, type ServiceRules, type Worksheet, facilityLeft,
+  type BuyerState, type FacilityRoute, type ServiceKind, type ServiceRequestStatus, type ServiceRules, type Worksheet, facilityLeft, maySettle,
 } from "@tp/domain";
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
@@ -32,6 +32,8 @@ import { CONFIG } from "../common/tokens.js";
 import { loadAccess, sodOn } from "../access/access.service.js";
 import type { AppConfig } from "../config.js";
 import { type ObjectStorage, STORAGE } from "../integrations/providers.js";
+import { capacityOf, reopenShortLetter } from "./letters.js";
+import { RepaymentsService } from "../contracts/repayments.service.js";
 import { ContractsService, type ContractInput, type FrameworkInput } from "../contracts/contracts.service.js";
 
 const err = {
@@ -61,6 +63,7 @@ export class WorksheetsService {
     @Inject(STORAGE) private readonly storage: ObjectStorage,
     @Inject(CONFIG) private readonly cfg: AppConfig,
     private readonly contracts: ContractsService,
+    private readonly repayments: RepaymentsService,
   ) {}
 
   // ------------------------------------------------------------------ helpers
@@ -123,7 +126,7 @@ export class WorksheetsService {
       id: r.id, request_no: r.request_no, service, status: r.status, worksheet: w, amount: worksheetAmount(service, w).toString(), letter_amount: r.amount_rials === null ? null : String(r.amount_rials),
       missing: worksheetMissing(service, w), cap, limit: lim ? { valid_to: lim.valid_to, ceilings: lim.ceilings, available: lim.available, facility_used: lim.facility_used } : null,
       buyer: TWO_PARTY.includes(service as FacilityRoute) ? await this.buyerState(q, r) : null,
-      issues: r.issues ?? [], submitted_at: r.submitted_at, returned_at: r.returned_at, vp: await this.vp(q, r),
+      issues: r.issues ?? [], submitted_at: r.submitted_at, returned_at: r.returned_at, vp: await this.vp(q, r), settles: await this.settlesView(q, r, false),
       outcome: {
         visit: rv.visit ? { date: rv.visit.date ?? null, reused: !!rv.visit.reused } : null,
         predefense: rv.predefense ? { meeting_on: rv.predefense.meeting_on, outcome: rv.predefense.outcome } : null,
@@ -236,6 +239,7 @@ export class WorksheetsService {
     return {
       ...(await this.companyView(q, r)), legal_name: r.legal_name, national_id: r.national_id, review: r.review, approved_amount: r.approved_amount === null ? null : String(r.approved_amount),
       collateral_offered: r.collateral_offered, subject: r.subject, limit_staff: lim, last_case_visit: visit, visit_reuse_months: rules.visitReuseMonths ?? 6,
+      settles: await this.settlesView(q, r, true),
       seller_facility_ceiling: lim ? String(lim.ceilings?.facility?.cheque ?? "0") : null, events, files: await this.docNames(q, r.worksheet ?? {}),
     };
   }
@@ -302,6 +306,45 @@ export class WorksheetsService {
 
   private async staffGetIn(_q: Queryable, id: string) { return { id, status: (await _q.query(`select status from service_requests where id = $1`, [id])).rows[0].status }; }
 
+  // ------------------------------------------------------------------ a facility that settles an older one (doc 10 C31)
+  /** The plan as the older debt stands now, not more than the new facility; what it frees counts for this request. */
+  private async settleCredit(q: Queryable, r: any, amount: bigint): Promise<bigint> {
+    if (!r.settles_id) return 0n;
+    const want = big(r.settles_amount), open = (await q.query(`select status from facility_loans where request_id = $1`, [r.settles_id])).rows[0].status === "active";
+    const p = open ? await this.repayments.planSettle(q, r, r.settles_id, want < amount ? want : amount) : null;
+    if (!p?.amount) {
+      await q.query(`update service_requests set settles_id = null, settles_amount = null, settles_frees = null where id = $1`, [r.id]); // settled meanwhile: nothing is left to plan
+      r.settles_id = r.settles_amount = r.settles_frees = null;
+      return 0n;
+    }
+    await q.query(`update service_requests set settles_amount = $2, settles_frees = $3 where id = $1`, [r.id, p.amount.toString(), p.frees.toString()]);
+    r.settles_amount = p.amount.toString(); r.settles_frees = p.frees.toString();
+    return this.limits.settleCredit(q, r);
+  }
+  private async settlesView(q: Queryable, r: any, staff: boolean) {
+    const old = r.settles_id && (await q.query(`select coalesce(s.request_no, a.application_no) as no, l.application_id from facility_loans l left join service_requests s on s.id = l.request_id left join applications a on a.id = l.application_id where l.request_id = $1`, [r.settles_id])).rows[0];
+    const plan = old ? { request_id: r.settles_id, request_no: old.no, amount: String(r.settles_amount), ...(staff ? { frees: String(r.settles_frees ?? 0), crowdfunding: !!old.application_id } : {}) } : null;
+    return staff ? { plan, options: maySettle(r) ? await this.repayments.settleable(q, r.org_id, r.id) : [] } : plan;
+  }
+  /** The expert marks (or clears) it; a letter the limit stopped goes on at once when it fits now. */
+  async setSettles(req: AppRequest, id: string, input: { request_id: string | null; amount?: string | null }) {
+    return this.db.tx(async (q) => {
+      const r = await this.lock(q, id);
+      if (!maySettle(r)) throw err.state("Marking the older facility", r.status);
+      const before = { settles_id: r.settles_id, settles_amount: r.settles_amount };
+      const amount = big(r.worksheet_amount ?? r.amount_rials);
+      const p = input.request_id ? await this.repayments.planSettle(q, r, input.request_id, big(input.amount) < amount ? big(input.amount) : amount) : null;
+      if (p && p.amount <= 0n) throw err.state("Marking the older facility", "nothing left");
+      await q.query(`update service_requests set settles_id = $2, settles_amount = $3, settles_frees = $4, settles_by = $5, settles_at = now(), updated_at = now() where id = $1`,
+        [id, input.request_id, p?.amount.toString() ?? null, p?.frees.toString() ?? null, req.user!.id]);
+      Object.assign(r, { settles_id: input.request_id, settles_amount: p?.amount.toString() ?? null, settles_frees: p?.frees.toString() ?? null });
+      await this.audit.append(q, { ...actor(req), orgId: r.org_id, action: p ? "service_request.settles_marked" : "service_request.settles_cleared", entityType: "service_request", entityId: id, before, after: { settles_id: input.request_id, amount: p?.amount.toString() ?? null, frees: p?.frees.toString() ?? null } });
+      const fits = r.status === "limit_short" ? await reopenShortLetter(q, id, this.limits, this.notifications) : null;
+      const capacity = r.status === "limit_short" && !fits ? await capacityOf(q, r, this.limits) : null;
+      return { ...(await this.staffGetIn(q, id)), fits, capacity: capacity?.toString() ?? null };
+    });
+  }
+
   /** The project's fit (S-11 method): the company's limit — the buyer's for leasing and istisna. */
   async limitCheck(req: AppRequest, id: string, input: { ra: number; re: number; reason: string }) {
     return this.db.tx(async (q) => {
@@ -309,7 +352,7 @@ export class WorksheetsService {
       if (r.status !== "limitcheck") throw err.state("A limit check", r.status);
       const holder = TWO_PARTY.includes(r.service) ? r.buyer_org_id : r.org_id;
       const cls = (r.collateral_offered ?? []).includes("property") ? "mortgage_1" : "cheque";
-      const fit = await this.limits.projectFit(q, { applicant_org_id: holder, requested_amount: r.worksheet_amount, service_type: r.service === "guarantee" ? "guarantee" : "facility", collateral: cls }, input.ra, input.re);
+      const fit = await this.limits.projectFit(q, { applicant_org_id: holder, requested_amount: r.worksheet_amount, service_type: r.service === "guarantee" ? "guarantee" : "facility", collateral: cls, credit: await this.settleCredit(q, r, big(r.worksheet_amount)) }, input.ra, input.re);
       const ceiling = toRials(fit.chk.projectCeiling).toString();
       await this.record(q, r, "limitcheck", { ...input, holder, fits: fit.chk.fits, project_ceiling: ceiling, by: req.user!.id });
       if (fit.chk.fits) await this.move(q, r, "visit", req.user!.id);
@@ -393,7 +436,7 @@ export class WorksheetsService {
       if (usageId && (lc || r.service === "debt")) {
         const cls = r.service !== "debt" && (r.collateral_offered ?? []).includes("property") ? "mortgage_1" : "cheque";
         const own = lc ? null : await this.limits.activeLimit(q, holder); // a debt purchase has no project check: the case's own Ra × Re
-        const fit = await this.limits.projectFit(q, { applicant_org_id: holder, requested_amount: amount.toString(), service_type: r.service === "guarantee" ? "guarantee" : "facility", collateral: cls }, Number(lc?.ra ?? own?.ra ?? 1), Number(lc?.re ?? own?.re ?? 1));
+        const fit = await this.limits.projectFit(q, { applicant_org_id: holder, requested_amount: amount.toString(), service_type: r.service === "guarantee" ? "guarantee" : "facility", collateral: cls, credit: await this.settleCredit(q, r, amount) }, Number(lc?.ra ?? own?.ra ?? 1), Number(lc?.re ?? own?.re ?? 1));
         if (!fit.chk.fits) throw err.noLongerFits(toRials(fit.chk.projectCeiling).toString());
       }
       if (usageId) await q.query(

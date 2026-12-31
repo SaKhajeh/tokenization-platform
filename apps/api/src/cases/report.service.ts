@@ -101,7 +101,7 @@ export class ReportService {
     const insurance = (await this.db.query(
       `select f.uploaded_at from case_item_files f join case_items i on i.id = f.item_id where i.case_id = $1 and i.code = '3-4' and f.removed_at is null order by f.version desc limit 1`, [caseId],
     )).rows[0];
-    const usages = (await this.db.query(`select source_type, description, amount_rials, active from limit_usages where org_id = $1 order by created_at`, [c.org_id])).rows;
+    const usages = (await this.db.query(`select source_type, description, greatest(amount_rials - repaid_rials, 0) as amount_rials, active from limit_usages where org_id = $1 order by created_at`, [c.org_id])).rows;
     const g = s.general ?? {};
     return {
       case_no: c.case_no, state: c.state, company: { name: c.legal_name, national_id: c.national_id, legal_form: g.legal_form ?? c.legal_form, establishment_date: g.establishment_date ?? null,

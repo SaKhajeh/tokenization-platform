@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useAction, useApi, useQuery, ErrorBanner } from "@tp/client/react";
 import { Button, Card, Empty, Select, TextInput, dec, latin, toman } from "@tp/ui";
 
-interface Usage { id: string; source_type: string; description: string; amount: string; ra: number; re: number; active: boolean; deduction: string; remaining_after: string }
+interface Usage { id: string; source_type: string; description: string; amount: string; held?: string; ra: number; re: number; active: boolean; deduction: string; remaining_after: string }
 interface Limit { limit: string; used: string; available: string; remaining_norm: string; ra: number; re: number; usages: Usage[] }
 const SRC: Record<string, string> = { existing_guarantee: "ضمانت‌نامه‌ی موجود", existing_facility: "تسهیلات موجود" };
 const three = (x: string) => /^(0\.\d{1,3}|1(\.0{1,3})?)$/.test(latin(x)) && Number(latin(x)) > 0;
@@ -32,7 +32,7 @@ export function Usages({ orgId, canWrite, canRelease }: { orgId: string; canWrit
           <div className="table-wrap"><table className="table">
             <thead><tr><th>نوع</th><th>شرح</th><th>مبلغ</th><th>Ra/Re</th><th>کسر از نُرم</th><th>وضعیت</th><th /></tr></thead>
             <tbody>{L.usages.map((u) => (
-              <tr key={u.id}><td>{SRC[u.source_type] ?? u.source_type}</td><td>{u.description}</td><td className="num">{toman(u.amount)}</td><td>{dec(u.ra, 3)} / {dec(u.re, 3)}</td>
+              <tr key={u.id}><td>{SRC[u.source_type] ?? u.source_type}</td><td>{u.description}</td><td className="num">{toman(u.amount)}{u.active && u.held !== undefined && u.held !== u.amount && <div className="t-small t-muted">مانده در حد: {toman(u.held)}</div>}</td><td>{dec(u.ra, 3)} / {dec(u.re, 3)}</td>
                 <td className="num">{toman(u.deduction)}</td><td>{u.active ? <span className="chip chip-info">فعال</span> : <span className="chip chip-neutral">آزاد شده</span>}</td>
                 <td>{u.active && canRelease && <span className="row"><input className="input" style={{ minHeight: 32, width: 150 }} aria-label="دلیل آزادسازی" placeholder="دلیل آزادسازی" value={why[u.id] ?? ""} onChange={(e) => setWhy({ ...why, [u.id]: e.target.value })} />
                   <Button size="sm" variant="ghost" disabled={(why[u.id] ?? "").trim().length < 3} onClick={() => release.run(u.id)}>آزادسازی</Button></span>}</td></tr>

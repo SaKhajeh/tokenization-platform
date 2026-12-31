@@ -16,6 +16,7 @@ interface View {
   limit: { valid_to: string; ceilings: any; available: string } | null;
   buyer: { state: BuyerState; org_id: string | null; name: string | null; facility_ceiling: string | null; facility_left?: string } | null;
   issues: { key: string | null; msg: string; done: boolean; stage: string }[]; submitted_at: string | null;
+  settles?: { request_no: string | null; amount: string } | null;
   outcome: { visit: { date: string | null; reused: boolean } | null; predefense: { meeting_on: string; outcome: string } | null;
     committee: { decision: string; approved_amount: string | null; collateral: string[]; commitments: string[]; conditions: string | null; meeting_on: string } | null;
     innov: { approved: boolean; letter_no: string } | null; commitments_signed_at: string | null };
@@ -66,6 +67,7 @@ export function Worksheet({ id }: { id: string }) {
     const c = v.outcome.committee;
     return (
       <div className="stack">
+        {v.settles && <Banner tone="info">این تسهیلات برای تسویه‌ی {v.settles.request_no} در نظر گرفته شده است: هنگام پرداخت، ابتدا {toman(v.settles.amount)} از همان بدهی تسویه می‌شود و باقی به حساب شما می‌رود.</Banner>}
         <Card title="بررسی صندوق" action={v.status === "rejected" ? <Chip tone="danger">پذیرفته نشد</Chip> : v.status === "completed" ? <Chip tone="success">انجام شد</Chip> : undefined}>
           <Tracker steps={stages.map((s) => (s === "contract" && v.service === "guarantee" ? "صدور ضمانت‌نامه — پیگیری حضوری" : STAGE_FA[s]))} current={at} />
           <KV rows={[["مبلغ درخواست", toman(v.amount)], ["ارسال", jdate(v.submitted_at)], ...(v.outcome.visit ? [["بازدید", v.outcome.visit.reused ? `از بازدید پرونده (${jdate(v.outcome.visit.date)})` : jdate(v.outcome.visit.date)] as [string, string]] : [])]} />
@@ -90,6 +92,7 @@ export function Worksheet({ id }: { id: string }) {
   const openIssues = v.issues.filter((i) => !i.done);
   return (
     <div className="stack">
+      {v.settles && <Banner tone="info">این تسهیلات برای تسویه‌ی {v.settles.request_no} در نظر گرفته شده است: هنگام پرداخت، ابتدا {toman(v.settles.amount)} از همان بدهی تسویه می‌شود و باقی به حساب شما می‌رود.</Banner>}
       {v.status === "returned" && openIssues.length > 0 && (
         <Banner tone="danger"><b>موارد رفع نقص ({fa(openIssues.length)})</b><ul>{openIssues.map((i, n) => <li key={n}>{i.msg}</li>)}</ul>پس از اصلاح، دوباره بفرستید.</Banner>
       )}
