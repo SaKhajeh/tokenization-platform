@@ -54,7 +54,7 @@ export function Repayments({ requestId }: { requestId: string }) {
           {x.penalty !== "0" && <p className="t-small t-muted">وجه التزام تأخیر تا امروز ({toman(x.penalty)}) جداگانه باقی می‌ماند.</p>}
           {cheque && <p className="t-small t-muted">پس از پذیرش، کارشناس صندوق برای عوض‌کردن چک‌های اقساط با شما هماهنگ می‌کند.</p>}
           <ErrorBanner error={answer.error} />
-          {canPay ? <div className="row"><Button busy={answer.busy} onClick={() => answer.run(offer.id, true)}>می‌پذیرم؛ امضا</Button><Button variant="ghost" busy={answer.busy} onClick={() => answer.run(offer.id, false)}>نمی‌پذیرم</Button></div> : <p className="t-small t-muted">پاسخ با مدیر یا تأییدکننده‌ی شرکت است.</p>}
+          {canPay ? <div className="row"><Button busy={answer.busy} onClick={() => answer.run(offer.id, true)}>می‌پذیرم؛ تأیید با رمز پیامکی</Button><Button variant="ghost" busy={answer.busy} onClick={() => answer.run(offer.id, false)}>نمی‌پذیرم</Button></div> : <p className="t-small t-muted">پاسخ با مدیر یا تأییدکننده‌ی شرکت است.</p>}
         </div>
       </Card>
     )}

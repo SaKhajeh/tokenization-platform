@@ -25,7 +25,7 @@ export default function ApplicationPage() {
   const cs = useQuery(org ? `contracts:${org.id}` : null, () => api.get<Contract[]>("/contracts"));
   const contract = cs.data?.find((c) => c.application_id === id);
   const pick = useAction(async (idem, body: object) => { await api.post(`/applications/${id}/contract/slot`, body, { idem }); cs.reload(); });
-  const sign = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/contract/sign`, {}, { idem, title: "امضای قرارداد", summary: <span>{contract?.title}</span> }); cs.reload(); });
+  const sign = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/contract/sign`, {}, { idem, title: "تأیید قرارداد", summary: <span>{contract?.title}</span> }); cs.reload(); });
   const [reason, setReason] = useState("");
   const prepare = useAction(async () => { await api.post(`/applications/${id}/request-approval`); q.reload(); });
   const submit = useAction(async (idem) => { await stepUp("POST", `/applications/${id}/submit`, {}, { idem, title: "ارسال درخواست به صندوق", summary: q.data ? <span>درخواست {toman(q.data.requested_amount)}</span> : undefined }); q.reload(); });
@@ -67,7 +67,7 @@ export default function ApplicationPage() {
                 <Card title="قرارداد" highlight={contract.status === "published" || (contract.status === "signed" && !!contract.slots)}>
                   <ContractRows contracts={[contract]} />
                   <ErrorBanner error={sign.error} />
-                  {contract.status === "published" && (["org_admin", "approver"].includes(role) ? <Button busy={sign.busy} onClick={() => sign.run()}>خواندم؛ امضا</Button> : <p className="t-small t-muted">امضا با مدیر یا تأییدکننده‌ی شرکت است.</p>)}
+                  {contract.status === "published" && (["org_admin", "approver"].includes(role) ? <Button busy={sign.busy} onClick={() => sign.run()}>خواندم؛ تأیید با رمز پیامکی</Button> : <p className="t-small t-muted">تأیید با مدیر یا تأییدکننده‌ی شرکت است.</p>)}
                   {contract.status === "signed" && !contract.slots && <Banner tone="info">تأیید شما ثبت شد. کارشناس صندوق چند زمان برای امضای حضوری و تحویل وثایق پیشنهاد می‌دهد.</Banner>}
                   {contract.status === "signed" && contract.slots && (contract.slot_chosen === null
                     ? <><b>زمان امضای حضوری را انتخاب کنید</b><SlotPick slots={contract.slots} busy={pick.busy} onPick={(b) => pick.run(b)} /></>

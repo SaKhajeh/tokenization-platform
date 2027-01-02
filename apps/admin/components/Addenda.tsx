@@ -115,7 +115,7 @@ function One({ a, onEdit, onDone }: { a: Addendum; onEdit: () => void; onDone: (
       <details className="faq"><summary>متن کامل الحاقیه</summary><Text id={a.id} rev={`${a.revision}:${a.status}`} />{a.document_id && <button type="button" className="linklike" onClick={() => word.run()}>دریافت فایل Word</button>}</details>
       {a.status === "review" && (can("addendum.approve") ? (mine ? <Banner tone="info">شما در تهیه‌ی این الحاقیه نقش داشته‌اید؛ تأیید با همکار دیگری است.</Banner> : <>
         <TextInput label="توضیح (اگر برای اصلاح برمی‌گردانید)" value={note} onValue={setNote} />
-        <div className="row"><Button busy={act.busy} onClick={() => act.run("الحاقیه برای امضا به شرکت فرستاده شد", "decision", { revision: a.revision, decision: "approve" }, "تأیید الحاقیه")}>تأیید و ارسال به شرکت</Button>
+        <div className="row"><Button busy={act.busy} onClick={() => act.run("الحاقیه برای تأیید به شرکت فرستاده شد", "decision", { revision: a.revision, decision: "approve" }, "تأیید الحاقیه")}>تأیید و ارسال به شرکت</Button>
           <Button variant="outline" busy={act.busy} disabled={note.trim().length < 3} onClick={() => act.run("برای اصلاح برگشت", "decision", { revision: a.revision, decision: "return", note: note.trim() }, "برگرداندن الحاقیه")}>برگرداندن برای اصلاح</Button></div>
       </>) : <p className="t-small t-muted">تأیید با مدیر اعتبارات یا مدیر صندوق است.</p>)}
       {a.status === "signed" && prep && <Slots path={`/admin/addenda/${a.id}/slots`} onDone={onDone} />}

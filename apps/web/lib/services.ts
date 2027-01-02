@@ -28,12 +28,12 @@ export const REQUEST_FA: Record<string, [string, string]> = {
   commitments: ["امضای تعهدات", "warning"], contract: ["قرارداد — پیگیری حضوری", "success"], completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
   // debt purchase, the contract steps, payment and guarantees (doc 10)
   debt_scoring: ["امتیازدهی صندوق", "info"], debt_rate: ["تعیین نرخ", "info"], cheques: ["چک‌ها را ثبت کنید", "warning"], cheque_review: ["بررسی چک‌ها", "info"],
-  contract_draft: ["تهیه‌ی قرارداد", "info"], contract_review: ["تأیید قرارداد در صندوق", "info"], signing: ["قرارداد آماده‌ی امضاست", "warning"], slots: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان امضا را انتخاب کنید", "warning"],
+  contract_draft: ["تهیه‌ی قرارداد", "info"], contract_review: ["تأیید قرارداد در صندوق", "info"], signing: ["قرارداد آماده‌ی تأیید شماست", "warning"], slots: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان امضا را انتخاب کنید", "warning"],
   in_person: ["امضای حضوری", "info"], activation: ["فعال‌سازی قرارداد دفعات", "info"], payout: ["پرداخت", "info"], stages: ["در جریان؛ مرحله‌ی بعد با شما", "info"], stage_review: ["بررسی مرحله‌ی بعد", "info"], stage_approval: ["بررسی مرحله‌ی بعد", "info"], deposit: ["ودیعه و کارمزد را بپردازید", "warning"], issue: ["صدور ضمانت‌نامه", "info"], fw_check: ["بررسی سقف قرارداد دفعات", "info"],
 };
 /** What waits for the company, with the words of its one next step. */
 export const COMPANY_TURN: Record<string, { title: string; label: string }> = {
-  signing: { title: "قرارداد آماده‌ی امضای شماست", label: "خواندن و امضا" }, slot_pick: { title: "زمان امضای حضوری را انتخاب کنید", label: "انتخاب زمان" },
+  signing: { title: "قرارداد آماده‌ی تأیید شماست", label: "خواندن و تأیید" }, slot_pick: { title: "زمان امضای حضوری را انتخاب کنید", label: "انتخاب زمان" },
   cheques: { title: "چک‌های خرید دین را ثبت کنید", label: "ثبت چک‌ها" }, deposit: { title: "ودیعه و کارمزد ضمانت‌نامه را بپردازید", label: "پرداخت از کیف پول" },
 };
 export const JOURNEY = ["درخواست بررسی", "بررسی غزال و باز شدن خدمات", "نامه‌ی درخواست", "تعیین حد اعتباری", "تکمیل کاربرگ", "بررسی و کمیته", "قرارداد، امضا و پرداخت"];

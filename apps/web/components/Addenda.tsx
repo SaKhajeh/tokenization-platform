@@ -6,7 +6,7 @@ import { DocLink, Meeting, SlotPick, type SlotList } from "@/components/Contract
 import { useMe } from "@/lib/me";
 
 interface A { id: string; seq: number; title: string; status: "published" | "signed" | "slot_pick" | "in_person" | "final" | "declined"; in_person: boolean; slots: SlotList | null; slot_chosen: number | null; document_id: string | null; final_on: string | null; company_note: string | null }
-const ST: Record<A["status"], [string, "warning" | "info" | "success" | "neutral"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان را انتخاب کنید", "warning"], in_person: ["در انتظار امضای حضوری", "info"], final: ["نافذ", "success"], declined: ["نپذیرفتید", "neutral"] };
+const ST: Record<A["status"], [string, "warning" | "info" | "success" | "neutral"]> = { published: ["آماده‌ی تأیید شما", "warning"], signed: ["تعیین زمان امضای حضوری", "info"], slot_pick: ["زمان را انتخاب کنید", "warning"], in_person: ["در انتظار امضای حضوری", "info"], final: ["نافذ", "success"], declined: ["نپذیرفتید", "neutral"] };
 
 function One({ a, onDone }: { a: A; onDone: () => void }) {
   const api = useApi();
@@ -16,7 +16,7 @@ function One({ a, onDone }: { a: A; onDone: () => void }) {
   const [read, setRead] = useState(a.status === "published");
   const q = useQuery(org && read ? `addendum:${a.id}` : null, () => api.get<{ blocks: ContractBlock[] }>(`/addenda/${a.id}/preview`));
   const act = useAction(async (idem, accept: boolean) => {
-    await stepUp("POST", `/addenda/${a.id}/answer`, { accept, ...(accept ? {} : { note: no!.trim() }) }, { idem, title: accept ? "امضای الحاقیه" : "نپذیرفتن الحاقیه" });
+    await stepUp("POST", `/addenda/${a.id}/answer`, { accept, ...(accept ? {} : { note: no!.trim() }) }, { idem, title: accept ? "تأیید الحاقیه" : "نپذیرفتن الحاقیه" });
     onDone();
   });
   const pick = useAction(async (idem, body: object) => { await api.post(`/addenda/${a.id}/slot`, body, { idem }); onDone(); });
@@ -32,7 +32,7 @@ function One({ a, onDone }: { a: A; onDone: () => void }) {
       {q.data && <ContractText blocks={q.data.blocks} />}
       <div className="row">{!read && <Button size="sm" variant="outline" onClick={() => setRead(true)}>خواندن متن</Button>}{a.document_id && <DocLink id={a.document_id}>دریافت فایل Word</DocLink>}</div>
       {a.status === "published" && (no === null
-        ? <div className="row"><Button busy={act.busy} disabled={!q.data} onClick={() => act.run(true)}>امضا با رمز یکبارمصرف</Button><Button variant="outline" onClick={() => setNo("")}>نمی‌پذیرم</Button></div>
+        ? <div className="row"><Button busy={act.busy} disabled={!q.data} onClick={() => act.run(true)}>تأیید با رمز پیامکی</Button><Button variant="outline" onClick={() => setNo("")}>نمی‌پذیرم</Button></div>
         : <div className="stack-sm"><TextInput label="دلیل نپذیرفتن" value={no} onValue={setNo} /><div className="row"><Button variant="danger" busy={act.busy} disabled={no.trim().length < 3} onClick={() => act.run(false)}>ثبت نپذیرفتن</Button><Button variant="ghost" onClick={() => setNo(null)}>انصراف</Button></div></div>)}
     </div>
   );

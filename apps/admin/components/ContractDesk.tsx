@@ -13,7 +13,7 @@ import { useStaff } from "@/lib/me";
 export interface CField { label: string; source: FieldSource; value: string | string[]; missing: boolean; editable: boolean }
 export interface SContract { id: string; contract_no: string; template: string; title: string; role: "main" | "framework"; status: string; version: number; document_id: string | null; collateral: CollateralItem[]; slots: List["slots"]; slot_chosen: number | null; return_note: string | null; prepared_by: string | null; approved_at: string | null; signed_at: string | null; fields: CField[]; versions: { version: number; created_at: string }[]; framework: { id: string; kind: string; ceiling: string; valid_to: string; status: string } | null; text_changes?: TextChange[] | null; text_editors?: string[] }
 interface List { status: string; slots: { place: string | null; items: { date: string; from: string; to: string }[] } | null; slot_chosen: number | null; contracts: SContract[] }
-export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["برای امضای شرکت", "info"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
+export const CONTRACT_FA: Record<string, [string, "neutral" | "warning" | "info" | "success"]> = { draft: ["پیش‌نویس", "neutral"], review: ["در انتظار تأیید", "warning"], published: ["در انتظار تأیید شرکت", "info"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
 const ORDER: FieldSource[] = ["party", "manual", "company", "fund", "rows", "request", "calc", "committee", "system"];
 const text = (v: string | string[]) => (Array.isArray(v) ? v.join("، ") : v);
 
@@ -100,15 +100,15 @@ const complete = (cs: SContract[]) => cs.length > 0 && cs.every((c) => c.version
 export function ContractDecision({ path, preparedByMe, onDone }: { path: string; preparedByMe: boolean; onDone: (m: string) => void }) {
   const api = useApi();
   const [note, setNote] = useState("");
-  const go = useAction(async (idem, decision: "approve" | "return") => { await api.post(path, { decision, ...(decision === "return" ? { note: note.trim() } : {}) }, { idem }); onDone(decision === "approve" ? "قرارداد تأیید و برای امضا به شرکت فرستاده شد" : "برای اصلاح برگشت"); });
+  const go = useAction(async (idem, decision: "approve" | "return") => { await api.post(path, { decision, ...(decision === "return" ? { note: note.trim() } : {}) }, { idem }); onDone(decision === "approve" ? "قرارداد تأیید و برای شرکت فرستاده شد" : "برای اصلاح برگشت"); });
   return (
     <Card title="تأیید قرارداد" highlight>
       <div className="stack">
         {preparedByMe ? <Banner tone="warning">این قرارداد را خود شما تهیه کرده‌اید؛ تأیید با همکار دیگری است.</Banner> : <>
-          <p className="t-small t-muted">متن و فایل Word هر قرارداد را بخوانید. با تأیید، همین نسخه بدون تغییر برای امضا به شرکت فرستاده می‌شود.</p>
+          <p className="t-small t-muted">متن و فایل Word هر قرارداد را بخوانید. با تأیید، همین نسخه بدون تغییر برای شرکت فرستاده می‌شود تا با رمز پیامکی تأیید کند.</p>
           <TextArea label="برای برگشت: چه چیزی باید اصلاح شود؟" rows={2} value={note} onValue={setNote} />
           <ErrorBanner error={go.error} />
-          <div className="row"><Button busy={go.busy} onClick={() => go.run("approve")}>تأیید و ارسال برای امضا</Button><Button variant="outline" busy={go.busy} disabled={note.trim().length < 3} onClick={() => go.run("return")}>برگشت برای اصلاح</Button></div>
+          <div className="row"><Button busy={go.busy} onClick={() => go.run("approve")}>تأیید و ارسال به شرکت</Button><Button variant="outline" busy={go.busy} disabled={note.trim().length < 3} onClick={() => go.run("return")}>برگشت برای اصلاح</Button></div>
         </>}
       </div>
     </Card>

@@ -179,7 +179,7 @@ await p.locator(".contract-text p").first().waitFor();
 await p.goBack();
 await p.getByRole("button", { name: "ارسال برای تأیید" }).click(); await next();
 await enter("۴");
-await p.getByRole("button", { name: "تأیید و ارسال برای امضا" }).click(); await next();
+await p.getByRole("button", { name: "تأیید و ارسال به شرکت" }).click(); await next();
 await enter("۵");
 await p.getByLabel("تاریخ ۱").fill(jtext(days[0])); await p.getByLabel("تاریخ ۲").fill(jtext(days[1]));
 await p.getByRole("button", { name: "ارسال زمان‌ها به شرکت" }).click();

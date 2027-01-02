@@ -7,7 +7,7 @@ export const REQUEST_FA: Record<string, [string, "neutral" | "info" | "warning" 
   submitted: ["ارسال شد — غربالگری", "warning"], screening: ["غربالگری", "warning"], returned: ["برگشت برای رفع نقص", "neutral"], limitcheck: ["بررسی حد طرح", "warning"],
   visit: ["بازدید", "warning"], predefense: ["پیش‌دفاع", "warning"], committee: ["کمیته", "warning"], innov: ["تأییدیه‌ی صندوق نوآوری", "warning"],
   commitments: ["امضای تعهدات (شرکت)", "info"], contract: ["قرارداد — پیگیری حضوری", "info"], debt_scoring: ["خرید دین — امتیازدهی", "warning"], debt_rate: ["خرید دین — تعیین نرخ", "warning"], cheques: ["چک‌ها در دست شرکت", "neutral"], cheque_review: ["بررسی چک‌ها", "warning"],
-  contract_draft: ["تنظیم قرارداد", "warning"], contract_review: ["تأیید قرارداد", "warning"], signing: ["امضای شرکت", "neutral"], slots: ["پیشنهاد زمان امضا", "warning"], slot_pick: ["انتخاب زمان (شرکت)", "neutral"],
+  contract_draft: ["تنظیم قرارداد", "warning"], contract_review: ["تأیید قرارداد", "warning"], signing: ["تأیید شرکت با رمز پیامکی", "neutral"], slots: ["پیشنهاد زمان امضا", "warning"], slot_pick: ["انتخاب زمان (شرکت)", "neutral"],
   in_person: ["امضای حضوری", "warning"], activation: ["فعال‌سازی قرارداد دفعات", "warning"], payout: ["پرداخت", "warning"], stages: ["منتظر درخواست مرحله‌ی بعد", "neutral"], stage_review: ["بررسی مرحله‌ی پرداخت", "warning"], stage_approval: ["تأیید مرحله‌ی پرداخت", "warning"], deposit: ["ودیعه و کارمزد (شرکت)", "neutral"], issue: ["صدور ضمانت‌نامه", "warning"], fw_check: ["بررسی سقف قرارداد دفعات", "warning"],
   completed: ["انجام شد", "success"], rejected: ["پذیرفته نشد", "danger"],
 };

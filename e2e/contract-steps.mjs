@@ -66,14 +66,14 @@ export async function approveContracts(cm, url, name) {
   await cm.goto(url);
   await cm.getByRole("heading", { name: "تأیید قرارداد" }).waitFor();
   await shot(cm, `${name}-4-approval`);
-  await cm.getByRole("button", { name: "تأیید و ارسال برای امضا" }).click();
+  await cm.getByRole("button", { name: "تأیید و ارسال به شرکت" }).click();
   await cm.getByText("منتظر تأیید شرکت با رمز پیامکی").waitFor();
 }
 export async function companySigns(p, mobile, id, name) {
   await p.goto(`${WEB}/services/requests/${id}`);
-  await p.getByRole("button", { name: /خواندم؛ امضا/ }).waitFor();
+  await p.getByRole("button", { name: /خواندم؛ تأیید با رمز پیامکی/ }).waitFor();
   await shot(p, `${name}-5-company-sign`);
-  await stepUp(p, mobile, () => p.getByRole("button", { name: /خواندم؛ امضا/ }).click());
+  await stepUp(p, mobile, () => p.getByRole("button", { name: /خواندم؛ تأیید با رمز پیامکی/ }).click());
   await p.locator(".chip", { hasText: "تعیین زمان امضای حضوری" }).first().waitFor();
 }
 /** The fund's next `n` working days, as days from today. */

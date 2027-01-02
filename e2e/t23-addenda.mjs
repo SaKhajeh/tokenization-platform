@@ -59,7 +59,7 @@ const approve = async () => {
   await an.locator(".chip", { hasText: "منتظر تأیید" }).waitFor();
   await cm.goto(page1);
   await stepUp(cm, CM, () => cm.getByRole("button", { name: "تأیید و ارسال به شرکت" }).click());
-  await cm.getByText("الحاقیه برای امضا به شرکت فرستاده شد").waitFor();
+  await cm.getByText("الحاقیه برای تأیید به شرکت فرستاده شد").waitFor();
 };
 await an.goto(page1);
 await an.getByText("نوبت گزارش را روشن‌تر بنویسید").waitFor();
@@ -73,7 +73,7 @@ await approve();
 
 // the company reads it from its notification, declines once with a reason, then signs the corrected one
 await p.goto(`${WEB}/notifications`);
-await p.getByText("الحاقیه‌ی قرارداد آماده‌ی امضاست").first().waitFor();
+await p.getByText("الحاقیه‌ی قرارداد آماده‌ی تأیید شماست").first().waitFor();
 await p.goto(mine);
 await p.locator(".contract-text", { hasText: "تا دهم هر ماه" }).first().waitFor();
 await shot(p, "240-add-23-company");
@@ -95,7 +95,7 @@ await an.getByLabel("سررسید تازه‌ی ۲").fill(jtext(300));
 await an.getByRole("button", { name: "ذخیره‌ی پیش‌نویس" }).click();
 await approve();
 await p.goto(mine);
-await stepUp(p, M, () => p.getByRole("button", { name: "امضا با رمز یکبارمصرف" }).click());
+await stepUp(p, M, () => p.getByRole("button", { name: "تأیید با رمز پیامکی" }).click());
 await p.locator(".chip", { hasText: "تعیین زمان امضای حضوری" }).waitFor();
 // the time of the signing in person, as for the contract: none fits, then others, then one is picked
 const propose = async (from) => {

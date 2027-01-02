@@ -168,10 +168,10 @@ await an.getByRole("button", { name: "ارسال برای تأیید" }).click()
 await an.locator(".chip", { hasText: "منتظر تأیید" }).waitFor();
 await decide(fm, FM, "196-problem-5-approve");
 await p.goto(`${WEB}/services/requests/${id}`);
-await p.getByRole("button", { name: "می‌پذیرم؛ امضا" }).waitFor();
+await p.getByRole("button", { name: "می‌پذیرم؛ تأیید با رمز پیامکی" }).waitFor();
 await shot(p, "196-problem-6-offer");
-await stepUp(p, M, () => p.getByRole("button", { name: "می‌پذیرم؛ امضا" }).click());
-await p.getByRole("button", { name: "می‌پذیرم؛ امضا" }).waitFor({ state: "detached" });
+await stepUp(p, M, () => p.getByRole("button", { name: "می‌پذیرم؛ تأیید با رمز پیامکی" }).click());
+await p.getByRole("button", { name: "می‌پذیرم؛ تأیید با رمز پیامکی" }).waitFor({ state: "detached" });
 await an.goto(url);
 await an.getByRole("button", { name: "بخشش وجه التزام" }).click();
 await an.getByLabel(/^دلیل \(شرکت نمی‌بیند/).fill("تأخیر به دلیل سیل در کارگاه");

@@ -9,7 +9,7 @@ import type { ServiceRequest } from "@/lib/services";
 export interface Contract { id: string; contract_no: string; title: string; role: "main" | "framework"; status: "published" | "signed" | "final"; document_id: string | null; signed_at: string | null; request_id: string | null; application_id: string | null; request_no: string | null; service: string; slots: SlotList | null; slot_chosen: number | null }
 export interface Framework { id: string; kind: "services" | "guarantee"; ceiling: string; used: string; valid_to: string; status: "pending" | "signed" | "active" | "closed" }
 export const FRAMEWORK_FA = { services: "خدمات مالی به دفعات", guarantee: "ضمانت‌نامه به دفعات" } as const;
-export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی امضا", "warning"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
+export const CONTRACT_FA: Record<string, [string, "warning" | "info" | "success"]> = { published: ["آماده‌ی تأیید شما", "warning"], signed: ["با رمز پیامکی تأیید شد", "info"], final: ["نهایی", "success"] };
 const WD = ["یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"];
 const weekday = (d: string) => WD[new Date(`${d}T00:00:00Z`).getUTCDay()];
 export const TAIL = ["contract_draft", "contract_review", "signing", "slots", "slot_pick", "in_person", "activation", "payout", "stages", "stage_review", "stage_approval", "deposit", "issue"];
@@ -74,7 +74,7 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
   const canSign = ["org_admin", "approver"].includes(org?.my_role ?? "");
   const list = cs.data ?? [];
   const sign = useAction(async (idem) => {
-    await stepUp("POST", `/service-requests/${d.id}/contracts/sign`, {}, { idem, title: list.length > 1 ? `امضای ${fa(list.length)} قرارداد` : "امضای قرارداد", summary: <span>{list.map((c) => c.title).join("، ")}</span> });
+    await stepUp("POST", `/service-requests/${d.id}/contracts/sign`, {}, { idem, title: list.length > 1 ? `تأیید ${fa(list.length)} قرارداد` : "تأیید قرارداد", summary: <span>{list.map((c) => c.title).join("، ")}</span> });
     reload();
   });
   const pick = useAction(async (idem, body: object) => { await api.post(`/service-requests/${d.id}/slot`, body, { idem }); reload(); });
@@ -97,10 +97,10 @@ export function ContractSteps({ d, reload }: { d: ServiceRequest; reload: () => 
     <>
       <ErrorBanner error={cs.error ?? sign.error ?? pick.error ?? deposit.error} />
       {d.status === "signing" && (
-        <Card title={list.length > 1 ? `${fa(list.length)} قرارداد آماده‌ی امضای شماست` : "قرارداد آماده‌ی امضای شماست"} highlight>
+        <Card title={list.length > 1 ? `${fa(list.length)} قرارداد آماده‌ی تأیید شماست` : "قرارداد آماده‌ی تأیید شماست"} highlight>
           <ContractRows contracts={list} />
-          <p className="t-small t-muted">متن هر قرارداد را بخوانید. اگر چیزی نادرست است، امضا نکنید و از <Link href="/tickets">پشتیبانی</Link> بخواهید اصلاح شود.</p>
-          {canSign ? <Button busy={sign.busy} disabled={!list.length} onClick={() => sign.run()}>{list.length > 1 ? "همه را خواندم؛ امضا" : "خواندم؛ امضا"}</Button> : <p className="t-small t-muted">امضا با مدیر یا تأییدکننده‌ی شرکت است.</p>}
+          <p className="t-small t-muted">متن هر قرارداد را بخوانید. اگر چیزی نادرست است، تأیید نکنید و از <Link href="/tickets">پشتیبانی</Link> بخواهید اصلاح شود.</p>
+          {canSign ? <Button busy={sign.busy} disabled={!list.length} onClick={() => sign.run()}>{list.length > 1 ? "همه را خواندم؛ تأیید با رمز پیامکی" : "خواندم؛ تأیید با رمز پیامکی"}</Button> : <p className="t-small t-muted">تأیید با مدیر یا تأییدکننده‌ی شرکت است.</p>}
         </Card>
       )}
       {d.status === "slot_pick" && d.slots && <Card title="زمان امضای حضوری را انتخاب کنید" highlight><SlotPick slots={d.slots} busy={pick.busy} onPick={(b) => pick.run(b)} /></Card>}
