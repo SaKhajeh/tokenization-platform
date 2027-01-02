@@ -190,7 +190,7 @@ export class MoneyController {
   @HttpCode(200)
   @StaffOnly("compliance_officer")
   resolve(@Req() req: AppRequest, @Param() p: unknown, @Body() body: unknown) {
-    const b = parse(z.object({ action: z.enum(["credit", "refund"]), org_id: zUuid.optional(), reason: z.string().trim().min(3).max(1000) }), body);
+    const b = parse(z.object({ action: z.enum(["credit", "refund", "fund", "internal"]), org_id: zUuid.optional(), reason: z.string().trim().min(3).max(1000) }), body);
     return this.deposits.resolve(req, parse(zId, p).id, b);
   }
 

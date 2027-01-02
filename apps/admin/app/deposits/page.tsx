@@ -10,6 +10,8 @@ const REASON_FA: Record<string, string> = {
   source_account_not_verified: "از حسابی واریز شده که حساب تأییدشده‌ی این شرکت نیست",
   unknown_source_account: "این حساب برای هیچ شرکتی ثبت و تأیید نشده است؛ شرکت را انتخاب کنید یا مبلغ را برگردانید",
   no_source_account: "بانک شماره‌ی حساب واریزکننده را اعلام نکرده است؛ شرکت را انتخاب کنید یا مبلغ را برگردانید",
+  fund_account_no_transfer: "از حساب دیگر صندوق رسیده، ولی انتقالی با این مبلغ در سامانه ثبت نشده است",
+  no_fund_org: "سازمان صندوق در سامانه تعریف نشده است",
   kyb_not_valid_or_org_inactive: "احراز هویت شرکت معتبر نیست یا سازمان غیرفعال است",
 };
 
@@ -27,7 +29,8 @@ export default function HeldDeposits() {
   const unknown = f === "suspense" && can("money.deposits") && !!q.data?.some((l) => !l.org_id);
   const companies = useQuery(unknown ? "deposit-companies" : null, () => api.get<{ id: string; legal_name: string; national_id: string }[]>("/admin/deposits/companies"));
   const target = (l: Line) => l.org_id ?? (org[l.id] || null);
-  const resolve = useAction(async (_k, l: Line, action: "credit" | "refund") => {
+  const act = (l: Line) => (["fund", "internal"].includes(target(l) ?? "") ? target(l) as "fund" | "internal" : "credit");
+  const resolve = useAction(async (_k, l: Line, action: "credit" | "refund" | "fund" | "internal") => {
     await api.post(`/admin/deposits/lines/${l.id}/resolve`, { action, ...(action === "credit" && target(l) ? { org_id: target(l) } : {}), reason: (why[l.id] ?? "").trim() });
     q.reload();
   });
@@ -48,10 +51,10 @@ export default function HeldDeposits() {
                 </div>
                 {l.status === "suspense" && can("money.deposits") ? (
                   <div className="stack-sm" style={{ minWidth: 280 }}>
-                    {!l.org_id && <Select label="این پول برای کدام شرکت است؟" value={org[l.id] ?? ""} onValue={(v) => setOrg({ ...org, [l.id]: v })} placeholder="انتخاب شرکت" options={(companies.data ?? []).map((c) => [c.id, `${c.legal_name} (${c.national_id})`])} />}
+                    {!l.org_id && <Select label="این پول برای کیست؟" value={org[l.id] ?? ""} onValue={(v) => setOrg({ ...org, [l.id]: v })} placeholder="انتخاب کنید" options={[["fund", "کیف پول صندوق"], ["internal", "انتقال بین حساب‌های صندوق"], ...(companies.data ?? []).map((c) => [c.id, `${c.legal_name} (${c.national_id})`] as [string, string])]} />}
                     <TextInput label="دلیل تصمیم" value={why[l.id] ?? ""} onValue={(v) => setWhy({ ...why, [l.id]: v })} />
                     <div className="row">
-                      <Button size="sm" busy={resolve.busy} disabled={(why[l.id] ?? "").trim().length < 3 || !target(l)} onClick={() => resolve.run(l, "credit")}>واریز به حساب {l.legal_name ?? "شرکت"}</Button>
+                      <Button size="sm" busy={resolve.busy} disabled={(why[l.id] ?? "").trim().length < 3 || !target(l)} onClick={() => resolve.run(l, act(l))}>{act(l) === "fund" ? "واریز به کیف پول صندوق" : act(l) === "internal" ? "ثبت رسیدن انتقال" : `واریز به حساب ${l.legal_name ?? "شرکت"}`}</Button>
                       <Button size="sm" variant="danger" busy={resolve.busy} disabled={(why[l.id] ?? "").trim().length < 3} onClick={() => resolve.run(l, "refund")}>برگشت به واریزکننده</Button>
                     </div>
                   </div>

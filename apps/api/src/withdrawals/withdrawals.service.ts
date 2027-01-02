@@ -21,6 +21,7 @@ import { DB, type Db, type Queryable } from "../db/db.js";
 import { CONFIG } from "../common/tokens.js";
 import type { AppConfig } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
+import { FundAccountsService } from "../fund/accounts.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { COBANK, type CobankProvider, SettlementStatus, TransferType } from "../integrations/cobank.js";
@@ -68,6 +69,7 @@ export class WithdrawalsService {
     @Inject(CONFIG) private readonly cfg: AppConfig,
     @Inject(COBANK) private readonly cobank: CobankProvider,
     private readonly ledger: LedgerService,
+    private readonly accounts: FundAccountsService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
   ) {}
@@ -239,8 +241,8 @@ export class WithdrawalsService {
     if (!canTransition(WITHDRAWAL, w.status, "sent")) throw err.transition(w.status, "sent");
 
     const amount = BigInt(w.amount);
-    const collection = this.cfg.collection.iban;
     let st: SettlementStatus | null = await this.cobank.settlementStatus(w.id); // already sent by an earlier attempt?
+    const from = st ? await this.accounts.payerOf(st) : await this.accounts.payer(amount), collection: string = from.iban;
     let transferType: TransferType = "NORMAL";
     if (!st) {
       transferType = bankCode(w.destination_iban) === bankCode(collection) ? "NORMAL" : amount >= this.cfg.withdrawals.satnaThreshold ? "RTGS" : "ACH";
@@ -260,10 +262,11 @@ export class WithdrawalsService {
     return this.db.tx(async (q) => {
       const cur = await this.load(q, id);
       if (cur.status === "sent") return this.fresh(q, cur.id);
-      await this.move(q, cur, "sent", ", sent_by = $3, sent_at = now(), transfer_type = coalesce(transfer_type, $4), transfer_reason = $5, jibit_state = $6", [
-        req.user!.id, transferType, this.cfg.withdrawals.transferReason, st!.state,
+      await this.move(q, cur, "sent", ", sent_by = $3, sent_at = now(), transfer_type = coalesce(transfer_type, $4), transfer_reason = $5, jibit_state = $6, from_account_id = $7", [
+        req.user!.id, transferType, this.cfg.withdrawals.transferReason, st!.state, from.id,
       ]);
       await this.audit.append(q, { ...actor(req), orgId: cur.org_id, action: "withdrawal.sent", entityType: "withdrawal", entityId: id, after: { transfer_type: transferType, jibit_state: st!.state } });
+      cur.from_account_id = cur.from_account_id ?? from.id;
       await this.applyState(q, cur, st!);
       return this.fresh(q, cur.id);
     });
@@ -310,7 +313,7 @@ export class WithdrawalsService {
 
     if (st.state === "TRANSFERRED" && w.status === "sent") {
       const hold = await this.ledger.account(q, "org_withdrawal_hold", w.org_id);
-      const bank = await this.ledger.account(q, "collection_bank");
+      const bank = await this.accounts.bank(q, w.from_account_id);
       const { entryId } = await this.ledger.post(q, {
         entryType: "withdrawal_completed", refType: "withdrawal", refId: w.id, idempotencyKey: `withdrawal-done:${w.id}`,
         description: `واریز به حساب ${iban_tail}${st.bankReferenceNumber ? ` (مرجع ${st.bankReferenceNumber})` : ""}`,
@@ -327,7 +330,7 @@ export class WithdrawalsService {
       await this.audit.append(q, { actorType: "system", orgId: w.org_id, action: "withdrawal.failed", entityType: "withdrawal", entityId: w.id, after: { state: st.state, fail_reason: st.failReason } });
     } else if (st.state === "TRANSFERRED_REVERTED" && w.status === "completed") {
       // The money came back into the collection account: the org gets it back, compliance looks at why.
-      const bank = await this.ledger.account(q, "collection_bank");
+      const bank = await this.accounts.bank(q, w.from_account_id);
       const avail = await this.ledger.account(q, "org_available", w.org_id);
       await this.ledger.post(q, {
         entryType: "withdrawal_reverted", refType: "withdrawal", refId: w.id, idempotencyKey: `withdrawal-reverted:${w.id}`,

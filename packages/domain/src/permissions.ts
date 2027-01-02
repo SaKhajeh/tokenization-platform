@@ -102,6 +102,14 @@ export const CAPABILITIES: Capability[] = [
   C("money.withdrawApprove", "تأیید برداشت", "پول و هویت", ["POST admin/withdrawals/:id/fund-approve"]),
   C("money.deposits", "تعیین تکلیف واریزهای در انتظار", "پول و هویت", ["GET admin/deposits/companies", "POST admin/deposits/lines/:id/resolve"]),
   C("money.depositsView", "دیدن واریزهای در انتظار", "پول و هویت", ["GET admin/deposits/lines"]),
+  // the fund's own accounts and wallet (doc 10 C32–C33)
+  C("fund.view", "دیدن کیف پول و حساب‌های صندوق", "کیف پول صندوق", ["GET admin/fund-wallet", "GET admin/fund-wallet/entries", "GET admin/fund-accounts", "GET admin/fund-transfers", "GET admin/fund-transfers/:id/file", "GET admin/fund-payees"]),
+  C("fund.accounts", "افزودن و تغییر حساب بانکی صندوق", "کیف پول صندوق", ["POST admin/fund-accounts", "POST admin/fund-accounts/:id/change"]),
+  C("fund.accountApprove", "تأیید حساب بانکی صندوق", "کیف پول صندوق", ["POST admin/fund-accounts/:id/decision"]),
+  C("fund.balance", "خواندن موجودی حساب از بانک", "کیف پول صندوق", ["POST admin/fund-accounts/:id/balance"]),
+  C("fund.transfer", "ثبت و ارسال انتقال از کیف پول صندوق", "کیف پول صندوق", ["POST admin/fund-payees/check", "POST admin/fund-transfers/upload-url", "POST admin/fund-transfers/upload-complete", "POST admin/fund-transfers", "POST admin/fund-transfers/:id/send"]),
+  C("fund.transferApprove", "تأیید انتقال از کیف پول صندوق", "کیف پول صندوق", ["POST admin/fund-transfers/:id/approve"]),
+  C("fund.cancel", "لغو انتقال کیف پول صندوق", "کیف پول صندوق", ["POST admin/fund-transfers/:id/cancel"]),
   C("fees.view", "دیدن صورتحساب‌ها و معافیت‌ها", "پول و هویت", ["GET admin/invoices", "GET admin/invoices/:id", "GET admin/orgs/:id/fee-exemptions"]),
   C("fees.waive", "بخشودن صورتحساب", "پول و هویت", ["POST admin/invoices/:id/waive"]),
   // parameters
@@ -198,6 +206,9 @@ export const WORKFLOW_STEPS: WorkflowStep[] = [
   S("series.fund", "پرداخت و بازپرداخت", "تأمین موجودی برای سررسید سرمایه‌گذاران", "finance_officer", 72, "payout.prepare"),
   S("series.payout", "پرداخت و بازپرداخت", "پرداخت به دارندگان", "finance_officer", 48, "payout.prepare"),
   S("payout.approve", "پرداخت و بازپرداخت", "تأیید پرداخت به دارندگان", "fund_manager", 24, "payout.approve"),
+  S("fund_account.approve", "کیف پول صندوق", "تأیید حساب بانکی صندوق", "fund_manager", 48, "fund.accountApprove"),
+  S("fund_transfer.approve", "کیف پول صندوق", "تأیید انتقال", "finance_manager", 24, "fund.transferApprove"),
+  S("fund_transfer.send", "کیف پول صندوق", "ارسال انتقال", "finance_officer", 24, "fund.transfer"),
   S("withdrawal.finance", "برداشت از کیف پول", "آماده‌سازی", "finance_officer", 24, "money.withdraw"),
   S("withdrawal.fund_approval", "برداشت از کیف پول", "تأیید", "fund_manager", 24, "money.withdrawApprove"),
   S("deposit.review", "برداشت از کیف پول", "واریز در انتظار", "compliance_officer", 24, "money.deposits"),
@@ -233,7 +244,7 @@ export const expandRoles = (roles: readonly string[]): string[] => (roles.includ
 
 /** The page an action is done on: granting the action brings its reading with it. */
 const PAGE: [RegExp, string][] = [
-  [/^kyb\./, "kyb.view"], [/^srpay\./, "srpay.view"], [/^money\.deposits$/, "money.depositsView"], [/^money\.withdraw/, "money.view"], [/^tickets$/, "tickets.view"], [/^chain\.ops$/, "chain.view"], [/^ctype\./, "ctype.view"],
+  [/^kyb\./, "kyb.view"], [/^srpay\./, "srpay.view"], [/^fund\./, "fund.view"], [/^money\.deposits$/, "money.depositsView"], [/^money\.withdraw/, "money.view"], [/^tickets$/, "tickets.view"], [/^chain\.ops$/, "chain.view"], [/^ctype\./, "ctype.view"],
   [/^request\./, "sr.view"], [/^(contract|addendum|stage|guarantee|collateral)\./, "contract.view"], [/^(repay|loan)\./, "repay.view"], [/^sr\./, "sr.view"], [/^cases\./, "cases.view"], [/^apps\./, "apps.view"], [/^(series|payout)\./, "series.view"], [/^vp\./, "vp.view"], [/^inv\./, "inv.view"], [/^inq\./, "inq.view"], [/^consult\./, "consult.view"], [/^param\./, "param.view"], [/^fees\./, "fees.view"],
 ];
 export const pageOf = (cap: string): string | null => { const v = PAGE.find(([re]) => re.test(cap))?.[1] ?? null; return v === cap ? null : v; };
@@ -241,7 +252,7 @@ export const pageOf = (cap: string): string | null => { const v = PAGE.find(([re
 /** Work that one person prepares and another approves: two different active people are needed (maker–checker). */
 export const MAKER_CHECKER: [string, string][] = [
   ["contract.draft", "contract.approve"], ["contract.text", "contract.approve"], ["request.end", "request.endApprove"], ["ctype.prepare", "ctype.approve"], ["addendum.prepare", "addendum.approve"], ["stage.review", "stage.approve"], ["srpay.prepare", "srpay.approve"],
-  ["repay.outside", "repay.confirm"], ["loan.propose", "loan.decide"], ["loan.propose", "loan.waive"], ["payout.prepare", "payout.approve"], ["series.prepare", "series.publish"],
+  ["repay.outside", "repay.confirm"], ["fund.accounts", "fund.accountApprove"], ["fund.transfer", "fund.transferApprove"], ["loan.propose", "loan.decide"], ["loan.propose", "loan.waive"], ["payout.prepare", "payout.approve"], ["series.prepare", "series.publish"],
 ];
 export type AccessIssue =
   | { kind: "nobody"; cap: string }                              // no active person holds it

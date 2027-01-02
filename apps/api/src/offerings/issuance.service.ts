@@ -19,6 +19,7 @@ import { DB, type Db, type Queryable } from "../db/db.js";
 import { CONFIG } from "../common/tokens.js";
 import type { AppConfig } from "../config.js";
 import { AuditService } from "../audit/audit.service.js";
+import { FundAccountsService } from "../fund/accounts.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { RepaymentsService } from "../contracts/repayments.service.js";
@@ -60,6 +61,7 @@ export class IssuanceService {
     @Inject(CONFIG) private readonly cfg: AppConfig,
     @Inject(COBANK) private readonly cobank: CobankProvider,
     private readonly ledger: LedgerService,
+    private readonly accounts: FundAccountsService,
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly repayments: RepaymentsService,
@@ -215,8 +217,8 @@ export class IssuanceService {
     if (!d) throw Errors.notFound("Disbursement");
     if (d.status !== "approved") throw err.state("Sending", d.status);
     const amount = BigInt(d.amount);
-    const collection = this.cfg.collection.iban;
     let st: SettlementStatus | null = await this.cobank.settlementStatus(d.id);
+    const from = st ? await this.accounts.payerOf(st) : await this.accounts.payer(amount), collection: string = from.iban;
     let transferType: TransferType = "NORMAL";
     if (!st) {
       transferType = bankCode(d.destination_iban) === bankCode(collection) ? "NORMAL" : amount >= this.cfg.withdrawals.satnaThreshold ? "RTGS" : "ACH";
@@ -231,7 +233,8 @@ export class IssuanceService {
     }
     return this.db.tx(async (q) => {
       const cur = await this.loadDisb(q, id);
-      if (cur.status === "approved") await this.moveDisb(q, cur, "sent", ", sent_by = $3, sent_at = now(), transfer_type = $4, jibit_state = $5", [req.user!.id, transferType, st!.state]);
+      if (cur.status === "approved") await this.moveDisb(q, cur, "sent", ", sent_by = $3, sent_at = now(), transfer_type = $4, jibit_state = $5, from_account_id = $6", [req.user!.id, transferType, st!.state, from.id]);
+      cur.from_account_id = cur.from_account_id ?? from.id;
       await closeWorkflowTasks(q, "disbursement", id, req.user!.id);
       await this.audit.append(q, { ...actor(req), orgId: cur.org_id, action: "disbursement.sent", entityType: "disbursement", entityId: id, after: { transfer_type: transferType, jibit_state: st!.state } });
       await this.applySettlement(q, cur, st!);
@@ -246,7 +249,7 @@ export class IssuanceService {
       const amount = BigInt(d.amount);
       const { entryId } = await this.ledger.post(q, {
         entryType: "disbursement", refType: "disbursement", refId: d.id, idempotencyKey: `disbursement:${d.id}`,
-        description: `پرداخت به شرکت طرح …${d.destination_iban.slice(-4)}`, lines: [{ account: await this.escrow(q, d.series_id), amount }, { account: await this.ledger.account(q, "collection_bank"), amount: -amount }],
+        description: `پرداخت به شرکت طرح …${d.destination_iban.slice(-4)}`, lines: [{ account: await this.escrow(q, d.series_id), amount }, { account: await this.accounts.bank(q, d.from_account_id), amount: -amount }],
       });
       await this.moveDisb(q, d, "completed", ", completed_at = now(), final_entry_id = $3", [entryId]);
       await this.repayments.openSeries(q, (await q.query(`select * from series where id = $1`, [d.series_id])).rows[0]);

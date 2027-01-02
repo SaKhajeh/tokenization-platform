@@ -60,11 +60,17 @@ export class DevCobankController {
   @HttpCode(201)
   deposit(@Body() body: any) {
     const ref = this.cobank.deposit({
-      payId: body?.pay_id ?? null, amount: BigInt(String(body?.amount ?? "0")), sourceIban: String(body?.source_iban ?? ""),
-      sourceName: body?.source_name ?? "واریزکننده", ...(body?.kyt ? { kyt: body.kyt } : {}),
+      payId: body?.pay_id ?? null, amount: BigInt(String(body?.amount ?? "0")), sourceIban: body?.source_iban ? String(body.source_iban) : null,
+      sourceName: body?.source_name ?? "واریزکننده", ...(body?.kyt ? { kyt: body.kyt } : {}), ...(body?.account_iban ? { accountIban: String(body.account_iban) } : {}),
     });
     return { reference: ref };
   }
+
+  /** What the bank says is in an account of the fund. */
+  @Post("balance")
+  @Public()
+  @HttpCode(200)
+  balance(@Body() body: any) { this.cobank.balances.set(String(body?.iban), BigInt(String(body?.amount ?? "0"))); return { ok: true }; }
 
   /** Moves every outgoing transfer still in the bank's queue to `state` (default TRANSFERRED = paid). */
   @Post("settle")

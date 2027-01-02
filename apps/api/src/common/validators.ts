@@ -47,3 +47,14 @@ export function isValidLegalNationalId(input: string): boolean {
   if (r === 10) r = 0;
   return r === d[10];
 }
+
+/** Normalises and checks an Iranian IBAN (شبا): IR + 24 digits, ISO 13616 mod-97 check. */
+export function normalizeIban(input: string): string | null {
+  const s = normalizeDigits(input).toUpperCase().replace(/[\s-]/g, "");
+  const iban = /^\d{24}$/.test(s) ? `IR${s}` : s;
+  if (!/^IR\d{24}$/.test(iban)) return null;
+  const rearranged = iban.slice(4) + "1827" + iban.slice(2, 4); // I=18, R=27
+  let rem = 0;
+  for (const ch of rearranged) rem = (rem * 10 + Number(ch)) % 97;
+  return rem === 1 ? iban : null;
+}

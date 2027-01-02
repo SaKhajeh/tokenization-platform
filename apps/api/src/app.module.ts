@@ -58,6 +58,9 @@ import { BankAccountsController, ChainController, KybController, MoneyController
 import { ApplicationsController, JobsController, NotificationsController } from "./mc.controllers.js";
 import { NotificationsService } from "./notifications/notifications.service.js";
 import { WithdrawalsService } from "./withdrawals/withdrawals.service.js";
+import { FundAccountsService } from "./fund/accounts.service.js";
+import { FundWalletService } from "./fund/wallet.service.js";
+import { FundController } from "./fund.controllers.js";
 import { WithdrawalsController } from "./withdrawals/withdrawals.controller.js";
 import { ApplicationsService } from "./applications/applications.service.js";
 import { PricingService } from "./pricing/pricing.service.js";
@@ -95,7 +98,7 @@ export class AppModule {
         KybController, BankAccountsController, MoneyController, ChainController, StaffTasksController,
         ApplicationsController, NotificationsController, JobsController, WithdrawalsController,
         PricingController, InvoicesController, CasesController, TicketsController, ServicesController, InvestmentsController, OfferingsController, WorksheetsController, ConsultationsController, VpController, AccessController, GuideController,
-        ContractTypesController, AddendaController, ContractsController, DebtController, PayoutsController, StagesController, RepaymentsController, EndingsController, GuaranteesController,
+        ContractTypesController, AddendaController, ContractsController, DebtController, PayoutsController, StagesController, RepaymentsController, EndingsController, GuaranteesController, FundController,
         // Local development with in-memory storage only (never in staging or production).
         ...(deps.config.env === "development" && deps.storage instanceof MemoryStorage ? [DevStorageController] : []),
         ...(deps.config.env === "development" && deps.cobank instanceof MockCobank ? [DevCobankController] : []),
@@ -129,6 +132,7 @@ export class AppModule {
         TasksService,
         DocumentsService,
         LedgerService,
+        FundAccountsService, FundWalletService,
         ChainService,
         DepositsService,
         KybService,

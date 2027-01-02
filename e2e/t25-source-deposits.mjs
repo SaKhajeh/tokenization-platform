@@ -34,8 +34,8 @@ await c.getByText("برای هیچ شرکتی ثبت و تأیید نشده اس
 await c.getByLabel("دلیل تصمیم").fill("نامه‌ی شرکت پیوست شد");
 const credit = c.getByRole("button", { name: /واریز به حساب/ });
 if (!(await credit.isDisabled())) throw new Error("credit without a company");
-const pick = c.getByLabel("این پول برای کدام شرکت است؟");
-await pick.selectOption({ index: 1 });
+const pick = c.getByLabel("این پول برای کیست؟");
+await pick.selectOption({ index: await pick.locator("option").count() - 1 });
 await snap(c, "t25-2-unknown-deposit");
 await credit.click();
 await c.getByText("واریزکننده‌ی ناشناس").waitFor({ state: "detached" });

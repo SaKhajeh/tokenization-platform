@@ -8,7 +8,7 @@ import { useMe } from "@/lib/me";
 import { SERIES_FA, SUB_FA, ratePct, type Portfolio, type Subscription } from "@/lib/opportunities";
 
 interface Balances { available: string; reserved_total: string; withdrawal_hold: string; guarantee_deposit: string; total: string }
-interface Instructions { payment_id: string | null; collection_iban: string; bank_name: string; account_holder: string; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
+interface Instructions { payment_id: string | null; collection_iban: string; bank_name: string; account_holder: string; other_accounts?: { iban: string; bank_name: string | null; account_holder: string }[]; allowed_source_accounts: { iban: string; bank_name: string }[]; notes_fa: string[] }
 interface Deposit { id: string; amount: string; status: string; source_iban: string | null; received_at?: string; created_at: string }
 interface Withdrawal { id: string; amount: string; status: string; iban?: string; bank_account_id: string; created_at: string; failure_reason?: string | null }
 interface Account { id: string; iban: string; status: string; withdraw_enabled_at: string | null }
@@ -70,6 +70,7 @@ export default function WalletPage() {
                 <div className="stack">
                   {ins.data.payment_id && <CopyField label="شناسه‌ی پرداخت (حتماً وارد کنید)" value={ins.data.payment_id} />}
                   <CopyField label={`شبای حساب ${ins.data.account_holder} — ${ins.data.bank_name}`} value={ins.data.collection_iban} />
+                  {!!ins.data.other_accounts?.length && <details><summary className="t-small">حساب‌های دیگر صندوق</summary><div className="stack-sm" style={{ marginTop: 8 }}>{ins.data.other_accounts.map((o) => <CopyField key={o.iban} label={`شبای حساب ${o.account_holder}${o.bank_name ? ` — ${o.bank_name}` : ""}`} value={o.iban} />)}</div></details>}
                   <ul className="stack-sm t-small" style={{ margin: 0, paddingInlineStart: 18 }}>{ins.data.notes_fa.map((n) => <li key={n}>{n}</li>)}</ul>
                   {!ins.data.allowed_source_accounts.length && <Banner tone="warning">ابتدا <Link href="/bank">حساب بانکی سازمان</Link> را ثبت کنید.</Banner>}
                 </div>

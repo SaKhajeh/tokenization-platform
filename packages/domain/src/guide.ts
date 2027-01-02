@@ -19,6 +19,7 @@ export const GUIDE_LESSONS: GuideLesson[] = [
   L("contract", "work", 4, "قرارداد، از پیش‌نویس تا امضای حضوری", "فیلدها، نسخه‌ی Word، تأیید، تغییر متن و الحاقیه.", ["contract.draft", "contract.approve", "addendum.prepare", "addendum.approve"]),
   L("endings", "work", 3, "پایان دادن به درخواست پیش از پرداخت", "انصراف شرکت، پایان با دو نفر و آنچه برمی‌گردد.", ["request.end", "request.endApprove", "apps.committee"]),
   L("repayment", "work", 4, "اقساط، تأخیر و وجه التزام", "وصول، پرداخت بیرون از کیف پول و تسهیلات مشکل‌دار.", ["repay.collect", "repay.outside", "repay.confirm", "loan.propose", "loan.decide", "loan.waive"]),
+  L("fund_wallet", "work", 4, "کیف پول و حساب‌های صندوق", "حساب بانکی تازه، پرداخت از کیف پول، گردش و تطبیق با بانک.", ["fund.view"]),
   L("crowdfunding", "work", 5, "تأمین مالی جمعی: دو بدهی جدا", "از معرفی طرح تا سررسید سرمایه‌گذاران.", ["inv.decide", "inv.recommend", "apps.committee", "series.prepare", "series.publish", "payout.prepare", "payout.approve"]),
   L("users", "admin", 3, "کاربران و نقش‌ها", "افزودن همکار، چند نقش برای یک نفر، تعلیق.", ["admin.users"]),
   L("permissions", "admin", 4, "مجوزها، نقش سفارشی و بررسی دسترسی‌ها", "ماتریس مجوزها و پیدا کردن آنچه کار را متوقف می‌کند.", ["admin.users"]),

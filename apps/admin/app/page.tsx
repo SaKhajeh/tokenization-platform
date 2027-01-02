@@ -12,7 +12,7 @@ interface Note { id: string; body: string; case_id?: string; case_no?: string; c
 const LINK: Record<string, (id: string) => string> = {
   kyb_case: (id) => `/kyb/${id}`, case: (id) => `/cases/${id}`, application: (id) => `/applications/${id}`, withdrawal: () => "/withdrawals", bank_account: () => "/bank",
   service_request: (id) => `/service-requests/${id}`, contract: (id) => `/contracts/${id}`, service_inquiry: (id) => `/inquiries/${id}`, vp_letter: (id) => `/vp-letters/${id}`, consultation: () => "/consultations",
-  investment_request: () => "/investments", service_payout: () => "/payouts", ticket: (id) => `/tickets/${id}`, series: (id) => `/series/${id}`, access: () => "/access", bank_statement_line: () => "/deposits", contract_type: (id) => `/contract-types/${id}`,
+  investment_request: () => "/investments", service_payout: () => "/payouts", fund_account: () => "/fund-wallet?tab=accounts", fund_transfer: () => "/fund-wallet?tab=transfers", ticket: (id) => `/tickets/${id}`, series: (id) => `/series/${id}`, access: () => "/access", bank_statement_line: () => "/deposits", contract_type: (id) => `/contract-types/${id}`,
 };
 
 /** S-01: the staff member's queue (tasks for their roles) and internal notes addressed to them. */

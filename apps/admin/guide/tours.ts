@@ -33,6 +33,7 @@ const ROLE: Record<string, StaffStep[]> = {
     { path: "/contract-types", target: "main .card", caps: ["ctype.view"], title: "انواع قرارداد", text: "متن و قواعد هر نوع قرارداد را مدیر اعتبارات آماده می‌کند و شما با رمز یکبارمصرف تأیید می‌کنید. قرارداد پیش‌فرض هر خدمت هم با شماست." },
     { path: "/service-rules", target: tab("rates"), press: true, caps: ["param.rates"], title: "نرخ خدمات", text: "نرخ سود و کارمزد هر خدمت را فقط شما تغییر می‌دهید. شرکت‌ها همین عدد را در صفحه‌ی خدمت می‌بینند." },
     { path: "/access", target: TABS, caps: ["admin.users"], title: "کاربران و دسترسی‌ها", text: "افزودن همکار، جانشینی، زنجیره‌های تأیید و بررسی دسترسی‌ها. برای هر کدام یک درس کوتاه در راهنما هست." },
+    { path: "/fund-wallet", target: tab("accounts"), press: true, caps: ["fund.view"], title: "حساب‌ها و کیف پول صندوق", text: "موجودی صندوق، پول دیگران نزد صندوق و حساب‌های بانکی. حساب تازه یا تغییر آن را شما تأیید می‌کنید." },
   ],
   credit_manager: [
     { path: "/service-requests", target: tab("mine"), press: true, caps: ["sr.view"], title: "قراردادهای منتظر تأیید شما", text: "کارشناس قرارداد را تنظیم می‌کند و شما متن و فایل Word را می‌خوانید؛ یا تأیید می‌کنید یا با توضیح برمی‌گردانید. قراردادی را که خودتان تهیه کرده‌اید، همکار دیگری تأیید می‌کند." },
@@ -74,12 +75,14 @@ const ROLE: Record<string, StaffStep[]> = {
     { path: "/series", target: tab("done"), press: true, caps: ["series.view"], title: "پول لازم برای سرمایه‌گذاران", text: "در برگه‌ی «جاری و پایان‌یافته» می‌بینید چه مبلغی باید تا سررسید سرمایه‌گذاران در کیف پول صندوق بماند و چه مبلغی آزاد است." },
     { path: "/invoices", target: TABS, caps: ["fees.view"], title: "صورتحساب‌ها", text: "کارمزدهایی که شرکت‌ها پرداخته‌اند یا باید بپردازند." },
     { path: "/ops", target: TABS, caps: ["ledger.view"], title: "تراز دفتر کل", text: "جمع همه‌ی ثبت‌ها باید صفر باشد. اگر پیام مغایرت دیدید، فوری به مدیر سامانه خبر دهید." },
+    { path: "/fund-wallet", target: tab("transfers"), press: true, caps: ["fund.view"], title: "کیف پول صندوق", text: "پرداخت از کیف پول صندوق، انتقال بین حساب‌ها و حساب بانکی تازه را اینجا ثبت می‌کنید. پس از تأیید، خودتان به بانک می‌فرستید." },
   ],
   finance_manager: [
     { path: "/payouts", target: tab("prepared"), press: true, caps: ["srpay.view"], title: "پرداخت‌های منتظر تأیید شما", text: "مبلغ، شبا و قرارداد را ببینید و با رمز یکبارمصرف تأیید کنید. دستوری را که خودتان تهیه کرده باشید نمی‌توانید تأیید کنید." },
     { path: "/repayments", target: tab("active"), press: true, caps: ["repay.view"], title: "پرداخت‌های بیرون از کیف پول", text: "اگر شرکت قسط را به حساب دیگری داده باشد، کارشناس مالی با سند ثبت می‌کند و شما تأیید می‌کنید." },
     { path: "/series", target: tab("done"), press: true, caps: ["series.view"], title: "پول لازم برای سرمایه‌گذاران", text: "می‌بینید چه مبلغی باید تا سررسید سرمایه‌گذاران در کیف پول صندوق بماند. ۳۰، ۷ و ۱ روز مانده، اگر کم باشد هشدار می‌آید." },
     { path: "/contracts", target: TABS, caps: ["contract.view"], title: "قراردادها", text: "قرارداد، وثایق و ودیعه‌ی هر پرداخت را از اینجا ببینید." },
+    { path: "/fund-wallet", target: tab("transfers"), press: true, caps: ["fund.view"], title: "کیف پول صندوق", text: "انتقال‌هایی را که کارشناس مالی ثبت کرده با رمز پیامکی تأیید می‌کنید. در «گردش» همه‌ی ثبت‌ها را می‌بینید و فایل اکسل می‌گیرید." },
   ],
   tokenisation_officer: [
     { path: "/investments", target: tab("open"), press: true, caps: ["inv.view"], title: "طرح‌های تازه", text: "شرکت‌ها طرح خود را معرفی می‌کنند. مدارک بیشتر می‌خواهید، به اعتبارسنجی می‌فرستید، رد می‌کنید یا برای تأمین مالی جمعی به مدیر صندوق پیشنهاد می‌دهید." },
@@ -94,6 +97,7 @@ const ROLE: Record<string, StaffStep[]> = {
     { path: "/repayments", target: TABS, caps: ["repay.view"], title: "تسهیلات و معوقات", text: "مانده، تأخیر و وجه التزام هر قرارداد و تصمیم‌هایی که درباره‌ی آن گرفته شده است." },
     { path: "/ops", target: TABS, caps: ["ledger.view", "chain.view"], title: "دفتر کل و سابقه‌ی ممیزی", text: "تراز دفتر کل، تراکنش‌های زنجیره و «سابقه‌ی ممیزی»: چه کسی، چه زمانی، چه کرده است. با «بررسی سلامت زنجیره» مطمئن می‌شوید سابقه دست نخورده است." },
     { path: "/deposits", target: TABS, caps: ["money.depositsView"], title: "واریزها", text: "واریزهای شناسایی‌نشده و تصمیمی که برای هر کدام گرفته شده است." },
+    { path: "/fund-wallet", target: TABS, caps: ["fund.view"], title: "کیف پول صندوق", text: "موجودی، حساب‌های بانکی و همه‌ی گردش‌ها، فقط برای دیدن." },
   ],
 };
 export const TOUR_ROLES = Object.keys(ROLE);

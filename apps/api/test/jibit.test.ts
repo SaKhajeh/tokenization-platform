@@ -62,6 +62,20 @@ describe("Jibit: accounts and transfers", () => {
   });
 });
 
+describe("Jibit: several accounts of the fund (doc 10 C32)", () => {
+  it("which accounts Jibit serves, the balance at the bank, and each account's own list of deposits", async () => {
+    let state = "SUCCESSFUL";
+    const j = jibit((_m, p) => [200, p === "/cobank/v1/accounts/" ? [{ iban: IB, active: true }, { iban: "IR2", active: false }] : p.includes("submit-balance-order") ? { state, totalBalance: 1200, remainingBalance: 1000 } : { elements: [], hasNext: false }]);
+    const c = new JibitCobank(j.http, products.cobank, "pay_id");
+    expect([await c.connected(IB), await c.connected("IR2"), await c.connected("IR3")]).toEqual([true, false, false]);
+    expect(await c.balance(IB)).toBe(1200n);
+    state = "PROCESSING";
+    expect(await c.balance(IB)).toBeNull(); // the last known balance stays
+    await c.waitingForVerify(IB, 0, 50, "source_account");
+    expect(j.calls.at(-1)!.path).toContain("/variz/waitingForVerify");
+  });
+});
+
 describe("Jibit: inquiries and SMS", () => {
   it("a company without announced signatories is still found", async () => {
     const j = jibit((_m, p) => (p.includes("signHolders") ? [404, { code: "legal_sign_holder.not_found" }] : [200, { nationalCode: "10380284790", legalIdentityInfo: { name: "نمونه" } }]));

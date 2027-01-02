@@ -2,6 +2,7 @@ import "reflect-metadata";
 import { loadConfig } from "./config.js";
 import { buildDeps, createApp } from "./app.module.js";
 import { migrate } from "./db/migrate.js";
+import { FundAccountsService } from "./fund/accounts.service.js";
 import { devSeedFund, devSeedStaff } from "./dev-seed.js";
 
 async function main() {
@@ -12,9 +13,9 @@ async function main() {
   if (config.env === "development") {
     const staff = await devSeedStaff(deps.db, process.env.DEV_STAFF);
     if (staff.length) console.log(`dev staff: ${staff.join("; ")}`);
-    if (await devSeedFund(deps.db, process.env.DEV_FUND_BALANCE)) console.log("dev fund organisation created");
   }
   const app = await createApp(deps);
+  if (config.env === "development" && await devSeedFund(deps.db, process.env.DEV_FUND_BALANCE, (q) => app.get(FundAccountsService).bank(q, null))) console.log("dev fund organisation created");
   app.enableShutdownHooks();
   // the web apps keep their connections to the API open; closing an idle one first (Node: 5 s) would now and then drop a request
   const http = app.getHttpServer();

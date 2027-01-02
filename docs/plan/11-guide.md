@@ -11,7 +11,7 @@ practice mode. The aim is that an administrator can run the platform without a t
 |---|---|---|
 | **Tour** | One for each role: مدیر سازمان، تهیه‌کننده، تأییدکننده، مشاهده‌گر | One for each of the ten roles; a custom role gets the pages its permissions open; several roles give one tour without repeats |
 | **When** | Offered on the first visit to the home page; «بعداً» or closing it means it is not offered again. Again from «حساب ← راهنما» | The same on the dashboard; again from «راهنما و آموزش» in the menu. A new role is offered its own part |
-| **Lessons** | — | 15 lessons in three groups (for all, daily work, administration), each with «نشانم بده» on the real page and a few questions. Learned = every question answered right |
+| **Lessons** | — | 16 lessons in three groups (for all, daily work, administration), each with «نشانم بده» on the real page and a few questions. Learned = every question answered right |
 | **Practice** | — | (1) one request from review to payment, sitting in each role's chair in turn; (2) users and permissions over sample staff, eight tasks |
 | **Progress** | — | Administrators see who has seen the tour and which lessons are left |
 

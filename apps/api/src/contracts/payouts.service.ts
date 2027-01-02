@@ -18,6 +18,7 @@ import { PAYMENT_STAGE, SERVICE_PAYOUT, firstPayment, transition, type PayoutSta
 import { DB, type Db, type Queryable } from "../db/db.js";
 import { AuditService } from "../audit/audit.service.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
+import { FundAccountsService } from "../fund/accounts.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { ApiError, Errors } from "../common/errors.js";
 import { actor, type AppRequest } from "../common/context.js";
@@ -54,6 +55,7 @@ export class PayoutsService {
     private readonly audit: AuditService,
     private readonly notifications: NotificationsService,
     private readonly ledger: LedgerService,
+    private readonly accounts: FundAccountsService,
     private readonly contracts: ContractsService,
     private readonly repayments: RepaymentsService,
     @Inject(COBANK) private readonly cobank: CobankProvider,
@@ -209,8 +211,8 @@ export class PayoutsService {
     if (!p) throw Errors.notFound("Payout");
     if (p.status !== "approved") throw err.state("Sending", p.status);
     const amount = toBank(p);
-    const collection = this.cfg.collection.iban;
     let st: SettlementStatus | null = await this.cobank.settlementStatus(p.id);
+    const from = st ? await this.accounts.payerOf(st) : await this.accounts.payer(amount), collection: string = from.iban;
     let transferType: TransferType = "NORMAL";
     if (!st) {
       transferType = bankCode(p.iban) === bankCode(collection) ? "NORMAL" : amount >= this.cfg.withdrawals.satnaThreshold ? "RTGS" : "ACH";
@@ -225,7 +227,8 @@ export class PayoutsService {
     }
     return this.db.tx(async (q) => {
       const cur = await this.load(q, id);
-      if (cur.status === "approved") await this.move(q, cur, "sent", ", sent_by = $3, jibit_state = $4", [req.user!.id, st!.state]);
+      if (cur.status === "approved") await this.move(q, cur, "sent", ", sent_by = $3, jibit_state = $4, from_account_id = $5", [req.user!.id, st!.state, from.id]);
+      cur.from_account_id = cur.from_account_id ?? from.id;
       await closeWorkflowTasks(q, "service_payout", id, req.user!.id);
       await this.audit.append(q, { ...actor(req), orgId: cur.org_id, action: "payout.sent", entityType: "service_payout", entityId: id, after: { transfer_type: transferType, jibit_state: st!.state } });
       await this.apply(q, cur, st!);
@@ -262,7 +265,7 @@ export class PayoutsService {
     if (st.state === "TRANSFERRED") {
       const { entryId } = await this.ledger.post(q, {
         entryType: "service_payout", refType: "service_payout", refId: p.id, idempotencyKey: `service_payout:${p.id}:sent`,
-        description: `پرداخت به شرکت …${p.iban.slice(-4)}`, lines: [{ account: await this.ledger.account(q, "org_withdrawal_hold", fund), amount }, { account: await this.ledger.account(q, "collection_bank"), amount: -amount }],
+        description: `پرداخت به شرکت …${p.iban.slice(-4)}`, lines: [{ account: await this.ledger.account(q, "org_withdrawal_hold", fund), amount }, { account: await this.accounts.bank(q, p.from_account_id), amount: -amount }],
       });
       await this.move(q, p, "completed", ", send_entry_id = $3", [entryId]);
       await this.paid(q, p, st.bankReferenceNumber ?? p.id.slice(-12));

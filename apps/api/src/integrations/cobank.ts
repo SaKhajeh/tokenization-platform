@@ -53,20 +53,30 @@ export interface SettlementStatus {
   failReason: string | null;
   bankReferenceNumber: string | null;
   estimatedSettleAt: string | null;
+  /** The account it leaves from, as Jibit has it. */
+  sourceIban?: string | null;
   raw: unknown;
 }
 
+/**
+ * The fund may have several accounts; `match` says which of Jibit's two deposit lists an account uses (default: the
+ * server settings).
+ */
 export interface CobankProvider {
+  /** Is this account one that Jibit serves for us, and active? */
+  connected(iban: string): Promise<boolean>;
+  /** The balance at the bank now; null when the bank has not answered yet. */
+  balance(iban: string): Promise<bigint | null>;
   /** Remaining outgoing-transfer allowance on the collection account (plan/04 §2.5 step 1). */
   transferLimits(collectionIban: string, transferType: TransferType): Promise<{ dailyRemaining: bigint; monthlyRemaining: bigint }>;
   createSettlement(req: SettlementRequest): Promise<SettlementStatus>;
   /** null when Jibit has no settlement with this track id. */
   settlementStatus(trackId: string): Promise<SettlementStatus | null>;
   createPayId(collectionIban: string): Promise<string>;
-  waitingForVerify(collectionIban: string, pageNumber: number, pageSize: number): Promise<{ items: DepositRecord[]; hasNext: boolean }>;
-  verify(collectionIban: string, referenceNumber: string): Promise<void>;
-  toBeDecided(collectionIban: string, referenceNumber: string): Promise<void>;
-  fullRefund(collectionIban: string, referenceNumber: string): Promise<void>;
+  waitingForVerify(collectionIban: string, pageNumber: number, pageSize: number, match?: DepositMatch): Promise<{ items: DepositRecord[]; hasNext: boolean }>;
+  verify(collectionIban: string, referenceNumber: string, match?: DepositMatch): Promise<void>;
+  toBeDecided(collectionIban: string, referenceNumber: string, match?: DepositMatch): Promise<void>;
+  fullRefund(collectionIban: string, referenceNumber: string, match?: DepositMatch): Promise<void>;
 }
 export const COBANK = Symbol("COBANK");
 
@@ -97,13 +107,26 @@ function mapSettlement(r: any): SettlementStatus {
     failReason: rec.failReason ?? null,
     bankReferenceNumber: rec.bankReferenceNumber ?? null,
     estimatedSettleAt: rec.estimatedSettleAt ?? null,
+    sourceIban: r.sourceIban ?? null,
     raw: r,
   };
 }
 
 export class JibitCobank implements CobankProvider {
-  private readonly variz: "variz" | "variz-pid";
-  constructor(private readonly http: JibitHttp, private readonly product: JibitProduct, match: DepositMatch) { this.variz = match === "pay_id" ? "variz-pid" : "variz"; }
+  constructor(private readonly http: JibitHttp, private readonly product: JibitProduct, private readonly match: DepositMatch) {}
+  private list(match: DepositMatch = this.match) { return match === "pay_id" ? "variz-pid" : "variz"; }
+
+  async connected(iban: string) {
+    const r = await this.http.call<any[]>(this.product, "GET", "/cobank/v1/accounts/");
+    if (!Array.isArray(r)) throw new JibitError(502, null, "Cobank returned no list of accounts", r);
+    return r.some((a) => a.iban === iban && a.active === true);
+  }
+  async balance(iban: string) {
+    const r = await this.http.call<any>(this.product, "POST", `/cobank/v1/orders/balance/${iban}/submit-balance-order`);
+    if (r?.state !== "SUCCESSFUL") return null; // still being asked, or the bank refused: the last known one stays
+    const v = r.totalBalance ?? r.remainingBalance;
+    return v === null || v === undefined ? null : BigInt(v);
+  }
 
   /**
    * An account may have one limit, separate ones for its own bank and the others, or none at all (transferLimitMode).
@@ -145,19 +168,19 @@ export class JibitCobank implements CobankProvider {
     if (!r.paymentId) throw new Error("Cobank returned no paymentId");
     return String(r.paymentId);
   }
-  async waitingForVerify(iban: string, pageNumber: number, pageSize: number) {
+  async waitingForVerify(iban: string, pageNumber: number, pageSize: number, match?: DepositMatch) {
     const q = new URLSearchParams({ pageNumber: String(pageNumber), pageSize: String(pageSize) });
-    const r = await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/waitingForVerify?${q}`);
+    const r = await this.http.call<any>(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.list(match)}/waitingForVerify?${q}`);
     return { items: (r.elements ?? []).map(mapRecord), hasNext: r.hasNext === true };
   }
-  async verify(iban: string, ref: string) {
-    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/verify`);
+  async verify(iban: string, ref: string, match?: DepositMatch) {
+    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.list(match)}/${ref}/verify`);
   }
-  async toBeDecided(iban: string, ref: string) {
-    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/to-be-decided`);
+  async toBeDecided(iban: string, ref: string, match?: DepositMatch) {
+    await this.http.call(this.product, "GET", `/cobank/v1/orders/aug-statement/${iban}/${this.list(match)}/${ref}/to-be-decided`);
   }
-  async fullRefund(iban: string, ref: string) {
-    await this.http.call(this.product, "POST", `/cobank/v1/orders/aug-statement/${iban}/${this.variz}/${ref}/full-refund`);
+  async fullRefund(iban: string, ref: string, match?: DepositMatch) {
+    await this.http.call(this.product, "POST", `/cobank/v1/orders/aug-statement/${iban}/${this.list(match)}/${ref}/full-refund`);
   }
 }
 
@@ -170,13 +193,19 @@ export class MockCobank implements CobankProvider {
   /** Test hook: the next createSettlement reaches Jibit but the response is lost (timeout after success). */
   loseNextSettlementResponse = false;
 
+  /** Test hooks: accounts Jibit does not serve, and balances at the bank. */
+  readonly unconnected = new Set<string>();
+  readonly balances = new Map<string, bigint>();
+  async connected(iban: string) { return !this.unconnected.has(iban); }
+  async balance(iban: string) { return this.balances.get(iban) ?? null; }
+
   async transferLimits(_iban: string, _type: TransferType) {
     return { ...this.limits };
   }
   async createSettlement(req: SettlementRequest) {
     const existing = this.settlements.get(req.trackId);
     if (existing) throw Object.assign(new Error("duplicate recordTrackId"), { status: 400 });
-    const st = { trackId: req.trackId, state: "RECEIVED" as SettlementState, failReason: null, bankReferenceNumber: null, estimatedSettleAt: null, raw: { mock: true }, req };
+    const st = { trackId: req.trackId, state: "RECEIVED" as SettlementState, failReason: null, bankReferenceNumber: null, estimatedSettleAt: null, sourceIban: req.sourceIban, raw: { mock: true }, req };
     this.settlements.set(req.trackId, st);
     this.limits.dailyRemaining -= req.amount;
     this.limits.monthlyRemaining -= req.amount;
@@ -212,12 +241,12 @@ export class MockCobank implements CobankProvider {
     return id;
   }
 
-  deposit(input: { payId: string | null; amount: bigint; sourceIban: string; kyt?: DepositRecord["kytStatus"]; sourceName?: string }): string {
+  deposit(input: { payId: string | null; amount: bigint; sourceIban: string | null; /** which account of the fund; default: the first one read */ accountIban?: string; kyt?: DepositRecord["kytStatus"]; sourceName?: string }): string {
     const ref = `JB${Date.now()}${++this.seq}`;
     this.records.set(ref, {
       state: "WAITING",
       rec: {
-        referenceNumber: ref, accountIban: "", amount: input.amount, sourceIban: input.sourceIban, sourceName: input.sourceName ?? "واریزکننده",
+        referenceNumber: ref, accountIban: input.accountIban ?? "", amount: input.amount, sourceIban: input.sourceIban, sourceName: input.sourceName ?? "واریزکننده",
         payId: input.payId, kytStatus: input.kyt ?? "MATCH_IBAN_AND_NATIONAL_ID", merchantVerificationStatus: "SYSTEM_REVIEW",
         bankReferenceNumber: `B${this.seq}`, recordType: "VARIZ_ACH", timestamp: new Date().toISOString(), raw: { mock: true },
       },
@@ -225,8 +254,8 @@ export class MockCobank implements CobankProvider {
     return ref;
   }
 
-  async waitingForVerify(_iban: string, pageNumber: number, pageSize: number) {
-    const all = [...this.records.values()].filter((r) => r.state === "WAITING").map((r) => r.rec);
+  async waitingForVerify(iban: string, pageNumber: number, pageSize: number) {
+    const all = [...this.records.values()].filter((r) => r.state === "WAITING" && (!r.rec.accountIban || r.rec.accountIban === iban)).map((r) => r.rec);
     const items = all.slice(pageNumber * pageSize, (pageNumber + 1) * pageSize);
     return { items, hasNext: (pageNumber + 1) * pageSize < all.length };
   }

@@ -14,21 +14,10 @@ import { REGISTRY, type RegistryProvider } from "../integrations/registry.js";
 import { ApiError, Errors } from "../common/errors.js";
 import { actor, type AppRequest } from "../common/context.js";
 import { uuidv7 } from "../common/ids.js";
-import { normalizeDigits } from "../common/validators.js";
+import { normalizeDigits, normalizeIban } from "../common/validators.js";
 import { closeWorkflowTasks, staffTask } from "../common/workflow.js";
 import { NotificationsService } from "../notifications/notifications.service.js";
 import { CasesService } from "../cases/cases.service.js";
-
-/** Normalises and checks an Iranian IBAN (شبا): IR + 24 digits, ISO 13616 mod-97 check. */
-export function normalizeIban(input: string): string | null {
-  const s = normalizeDigits(input).toUpperCase().replace(/[\s-]/g, "");
-  const iban = /^\d{24}$/.test(s) ? `IR${s}` : s;
-  if (!/^IR\d{24}$/.test(iban)) return null;
-  const rearranged = iban.slice(4) + "1827" + iban.slice(2, 4); // I=18, R=27
-  let rem = 0;
-  for (const ch of rearranged) rem = (rem * 10 + Number(ch)) % 97;
-  return rem === 1 ? iban : null;
-}
 
 const err = {
   invalid: () => new ApiError(422, "IBAN_INVALID", "Invalid IBAN", "شماره شبا معتبر نیست."),

@@ -1,6 +1,7 @@
-# Tokenization Platform — Master Plan (v0.63)
+# Tokenization Platform — Master Plan (v0.64)
 
 _Status: draft for review · Date: 2026-11-25 · Owner: Salman Khajeh_
+_Changes from v0.63 (2027-01-02): the fund's bank accounts and wallet in the fund panel (§6 item 72, doc 10 C32–C33)._
 _Changes from v0.62 (2027-01-02): the company «confirms with an SMS code» (تأیید با رمز پیامکی) everywhere a contract said «امضا» for the online step (§6 item 71)._
 _Changes from v0.61 (2026-12-31): the limit is freed as the debt is repaid, and a new facility may settle an old one (§6 item 70, doc 10 C30–C31)._
 _Changes from v0.60 (2026-12-30): one facility ceiling for everything lent (§6 item 69, doc 10 C29)._
@@ -227,7 +228,8 @@ _Changes from v0.17: milestone M-C done — the D14 change is in the code (compa
 69. ~~One facility ceiling for everything lent~~ (2026-12-30, product owner; doc 10 C29). Facilities in use come off the facility ceiling for every new facility, not only crowdfunding: at the letter, at the limit check and again at the committee, where guarantees are checked again too. A letter stopped by the limit goes on by itself when enough is freed. The company's limit page and the staff request page show what is in use. Tests: domain 204, API 196 passed (2 skipped); the whole browser run.
 70. ~~The limit follows the debt; settling an old facility with a new one~~ (2026-12-31, product owner; doc 10 C30–C31; migration `042_limit_frees.sql`). A facility holds what is still owed of what was lent, so the ceiling and the overall limit are freed with the principal. The expert marks a request as settling an older facility; the same debt is then counted once, and the payouts must settle it first. Tests: domain 207, API 197 passed (2 skipped); browser script `t20-flexible` and the whole browser run.
 71. ~~Wording of the online confirmation~~ (2027-01-02, product owner). Contracts, addenda and new instalment plans say «تأیید با رمز پیامکی» in both apps, the notices, the help and the guide; «امضا» is kept for the signing in person. Tests: domain 207, API 197 passed (2 skipped).
-72. **Later** (needs the fund or a decision): consent-form PDFs (the fund's templates), Excel import for facility / guarantee / contract lists, the **D23 import path** for pre-assessed projects and how it meets credit limits, frontend screens for the case, and the PRD M-D pieces doc 07 leaves open (due diligence, committee, contracts — D-C22). Waiting on the fund: the Rc/Ra/Re rubric (Q11), the rule for companies with fewer than 3 years (Q4), the actual tariff amounts.
+72. ~~The fund's bank accounts and wallet~~ (2027-01-02, product owner; doc 10 C32–C33; migration `043_fund_wallet.sql`). Several accounts with a use each, added by the finance officer and approved by the fund manager; deposits read from all of them, payments from the one that has the money; a ledger account for each. The wallet page with the fund's own money apart from others', transfers (to others, between accounts, fee income, bank records) with two people and an SMS code, every movement with its balance and a file for Excel, and the bank's balance beside the books. Tests: domain 210, API 211 passed (2 skipped); browser script `t28-fund-wallet` and the whole browser run.
+73. **Later** (needs the fund or a decision): consent-form PDFs (the fund's templates), Excel import for facility / guarantee / contract lists, the **D23 import path** for pre-assessed projects and how it meets credit limits, frontend screens for the case, and the PRD M-D pieces doc 07 leaves open (due diligence, committee, contracts — D-C22). Waiting on the fund: the Rc/Ra/Re rubric (Q11), the rule for companies with fewer than 3 years (Q4), the actual tariff amounts.
 
 ## 7. Keeping these documents current
 

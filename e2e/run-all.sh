@@ -11,7 +11,7 @@ E2E="$ROOT/e2e"
 export E2E_DIR="${E2E_DIR:-/tmp/tp-e2e}" API_LOG="${API_LOG:-/tmp/tp-api.log}"
 export SHOTS_DIR="${SHOTS_DIR:-$E2E_DIR/shots}"   # t8 also saves its phone and desktop screenshots
 STAFF="09350000001:analyst,finance_officer;09350000002:fund_manager,technical_expert;09350000003:compliance_officer,super_admin;09350000004:credit_manager;09350000005:tokenisation_officer;09350000006:finance_manager;09350000007:finance_officer"
-ORDER=(t1 t2 t3 t4 t5 t5b-offering investor:t1 investor:t2 t10-invest t11-issuance t6 t7 t8 t9-services t12-fund-services t13-consultation t14-vp t18-contracts t19-debt t20-flexible t26-endings t21-contract-types t22-contract-text t23-addenda t24-fields t15-access t17-withdrawal t16-staff-pages t27-guide t0-phone-fit)
+ORDER=(t1 t2 t3 t4 t5 t5b-offering investor:t1 investor:t2 t10-invest t11-issuance t6 t7 t8 t9-services t12-fund-services t13-consultation t14-vp t18-contracts t19-debt t20-flexible t26-endings t21-contract-types t22-contract-text t23-addenda t28-fund-wallet t24-fields t15-access t17-withdrawal t16-staff-pages t27-guide t0-phone-fit)
 [ -n "${SCRIPTS:-}" ] && read -ra ORDER <<< "$SCRIPTS"
 PIDS=()
 

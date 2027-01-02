@@ -12,6 +12,8 @@
  *   disbursements.poll      every 120 s  — track disbursements to project companies at Jibit (doc 09 S18)
  *   repayments.daily        every hour   — instalment reminders and overdue notices, staff tasks, cheques that fell due (doc 10 C15)
  *   service_payouts.poll    every 120 s  — track payouts after contracts (debt price, a facility's first stage) at Jibit (doc 10 C10)
+ *   fund_transfers.poll     every 120 s  — track the fund's own transfers at Jibit (doc 10 C33)
+ *   fund.balances           every hour   — the balance of each of the fund's accounts at the bank, about once a day (doc 10 C32)
  *   series.maturity         every 3600 s — repayment notices T-30/T-7/T-1; active → matured (doc 09 S19)
  *   consultations.remind    every 3600 s — the day before a confirmed consultation (doc 09 S27)
  *   tasks.escalate          every 3600 s — staff tasks past their chain deadline → the fund manager's list (doc 09 S29)
@@ -44,6 +46,8 @@ import { VpService } from "./services/vp.service.js";
 import { RepaymentsService } from "./contracts/repayments.service.js";
 import { PayoutsService } from "./contracts/payouts.service.js";
 import { AccessService } from "./access/access.service.js";
+import { FundAccountsService } from "./fund/accounts.service.js";
+import { FundWalletService } from "./fund/wallet.service.js";
 import { OrgsService } from "./orgs/orgs.service.js";
 
 const log = new Logger("worker");
@@ -69,6 +73,8 @@ async function main() {
   const payouts = ctx.get(PayoutsService);
   const repayments = ctx.get(RepaymentsService);
   const orgs = ctx.get(OrgsService);
+  const fundAccounts = ctx.get(FundAccountsService);
+  const fundWallet = ctx.get(FundWalletService);
 
   let stopping = false;
   const every = (name: string, ms: number, fn: () => Promise<unknown>) => {
@@ -99,6 +105,8 @@ async function main() {
   every("series.close", 600_000, () => offerings.closeDue());
   every("disbursements.poll", 120_000, () => issuance.pollDisbursements());
   every("service_payouts.poll", 120_000, () => payouts.poll());
+  every("fund_transfers.poll", 120_000, () => fundWallet.poll());
+  every("fund.balances", 3_600_000, () => fundAccounts.refreshAll());
   every("repayments.daily", 3_600_000, () => repayments.daily());
   every("series.maturity", 3_600_000, () => issuance.maturityJob());
   every("consultations.remind", 3_600_000, () => consultations.remind());

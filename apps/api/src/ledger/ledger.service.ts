@@ -17,7 +17,8 @@ export type Side = "debit" | "credit";
 
 /** Account kinds and their normal side. */
 export const KINDS: Record<string, { owner: OwnerType; side: Side; overdraft?: boolean }> = {
-  collection_bank: { owner: "platform", side: "debit" },   // money in the fund's collection account
+  collection_bank: { owner: "platform", side: "debit" },   // money in a bank account of the fund: one for each (doc 10 C32)
+  bank_transit: { owner: "platform", side: "debit", overdraft: true }, // left one account of the fund, not yet seen in the other (or seen first)
   suspense: { owner: "platform", side: "credit" },         // received, not yet attributable
   org_available: { owner: "org", side: "credit" },         // what the platform owes the org, free to use
   org_reserved: { owner: "org", side: "credit" },          // committed to a series (M-C)
@@ -55,24 +56,27 @@ export class LedgerService {
   constructor(@Inject(DB) private readonly db: Db) {}
 
   /** Finds or creates the account; safe under concurrency (unique index + on conflict). */
-  async account(q: Queryable, kind: keyof typeof KINDS, ownerId: string | null = null, seriesId: string | null = null): Promise<string> {
+  async account(q: Queryable, kind: keyof typeof KINDS, ownerId: string | null = null, seriesId: string | null = null, fundAccountId: string | null = null): Promise<string> {
     const k = KINDS[kind];
     if (!k) throw new Error(`unknown ledger kind ${kind}`);
     if ((k.owner === "platform") !== (ownerId === null)) throw new Error(`ledger kind ${kind} owner mismatch`);
+    if ((kind === "collection_bank") !== (fundAccountId !== null)) throw new Error(`ledger kind ${kind}: bank account mismatch`);
     const found = await q.query(
-      `select id from ledger_accounts where owner_type = $1 and owner_id is not distinct from $2 and kind = $3 and series_id is not distinct from $4`,
-      [k.owner, ownerId, kind, seriesId],
+      `select id from ledger_accounts where owner_type = $1 and owner_id is not distinct from $2 and kind = $3 and series_id is not distinct from $4 and fund_account_id is not distinct from $5`,
+      [k.owner, ownerId, kind, seriesId, fundAccountId],
     );
     if (found.rows[0]) return found.rows[0].id;
     const id = uuidv7();
     const ins = await q.query(
-      `insert into ledger_accounts (id, owner_type, owner_id, kind, series_id, normal_side, allow_overdraft)
-       values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id`,
-      [id, k.owner, ownerId, kind, seriesId, k.side, k.overdraft ?? false],
+      `insert into ledger_accounts (id, owner_type, owner_id, kind, series_id, normal_side, allow_overdraft, fund_account_id)
+       values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict do nothing returning id`,
+      [id, k.owner, ownerId, kind, seriesId, k.side, k.overdraft ?? false, fundAccountId],
     );
     if (ins.rows[0]) return ins.rows[0].id;
-    return this.account(q, kind, ownerId, seriesId);
+    return this.account(q, kind, ownerId, seriesId, fundAccountId);
   }
+  /** The money in one bank account of the fund. */
+  bank(q: Queryable, fundAccountId: string): Promise<string> { return this.account(q, "collection_bank", null, null, fundAccountId); }
 
   /** Posts a balanced entry inside the caller's transaction. Returns the entry id (existing one on replay). */
   async post(q: Queryable, p: PostInput): Promise<{ entryId: string; replayed: boolean }> {

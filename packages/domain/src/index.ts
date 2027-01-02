@@ -20,3 +20,4 @@ export * from "./repayments.js";
 export * from "./contractTypes.js";
 export * from "./addenda.js";
 export * from "./guide.js";
+export * from "./fundWallet.js";
